@@ -126,14 +126,14 @@ interface Command {
 }
 
 // The "Go to" commands; their shortcut column is the registry's `go.*` rows (keyboard-shortcuts "Registry drives the guide and the palette").
-type RouteCommand = { label: string; route: Route; icon: IconName; shortcut?: string; keywords?: string }
+type RouteCommand = { label: string; route: Route; icon: IconName; shortcut?: string; keywords?: string; action?: string }
 const ROUTES: RouteCommand[] = translatedList<RouteCommand, 'label'>([
   { label: msg('Go to Inbox'), route: { view: 'inbox' }, icon: 'inbox', shortcut: keysOf('go.inbox') },
   { label: msg('Go to Today'), route: { view: 'today' }, icon: 'calendar-check', shortcut: keysOf('go.today') },
   { label: msg('Go to Upcoming'), route: { view: 'upcoming' }, icon: 'calendar-days', shortcut: keysOf('go.upcoming') },
   { label: msg('Go to Anytime'), route: { view: 'anytime' }, icon: 'coffee', shortcut: keysOf('go.anytime') },
   // The list once called Next (fewer-destinations D1): Anytime's First task per project.
-  { label: msg('Go to next actions'), route: { view: 'anytime', first: true }, icon: 'arrow-right', keywords: 'next actions first task per project contexts open loops' },
+  { label: msg('Go to next actions'), route: { view: 'anytime', first: true }, action: 'first', icon: 'arrow-right', keywords: 'next actions first task per project contexts open loops' },
   { label: msg('Go to Someday'), route: { view: 'someday' }, icon: 'archive', shortcut: keysOf('go.someday') },
   { label: msg('Go to Assigned to me'), route: { view: 'assigned' }, icon: 'user-check', shortcut: keysOf('go.assigned') },
   { label: msg('Go to Calendar (Day)'), route: { view: 'day' }, icon: 'clock', shortcut: keysOf('go.day'), keywords: 'day calendar' },
@@ -149,17 +149,17 @@ const ROUTES: RouteCommand[] = translatedList<RouteCommand, 'label'>([
   // Saved locations (task-locations D7): a command without a default key.
   { label: msg('Go to Locations'), route: { view: 'places' }, icon: 'map-pin', keywords: 'places map addresses' },
   { label: msg('Go to Routines'), route: { view: 'rules' }, icon: 'zap', keywords: 'rules automations automation triggers' },
-  { label: msg('New routine'), route: { view: 'rules', create: true }, icon: 'zap', keywords: 'rule automation create' },
+  { label: msg('New routine'), route: { view: 'rules', create: true }, action: 'create', icon: 'zap', keywords: 'rule automation create' },
   { label: msg('Go to Updates'), route: { view: 'feed' }, icon: 'newspaper', shortcut: keysOf('go.feed'), keywords: 'activity feed changes' },
   { label: msg('Go to Assistant'), route: { view: 'ask' }, icon: 'message-circle', shortcut: keysOf('go.ask') },
   { label: msg('Open Help'), route: { view: 'help' }, icon: 'list', shortcut: keysOf('go.help') },
   { label: msg('Go to Review'), route: { view: 'review' }, icon: 'clipboard-check', shortcut: keysOf('go.review'), keywords: 'weekly review' },
-  { label: msg('Close the day'), route: { view: 'review', step: 'close' }, icon: 'moon', shortcut: keysOf('go.close'), keywords: 'end of day evening tomorrow carry over' },
+  { label: msg('Close the day'), route: { view: 'review', step: 'close' }, action: 'close', icon: 'moon', shortcut: keysOf('go.close'), keywords: 'end of day evening tomorrow carry over' },
   { label: msg('Go to Waiting'), route: { view: 'waiting' }, icon: 'hourglass', shortcut: keysOf('go.waiting'), keywords: 'waiting for delegated blocked open loops' },
   { label: msg('Go to Focus'), route: { view: 'focus' }, icon: 'clock', shortcut: keysOf('go.focus'), keywords: 'focus timer pomodoro flowtime countdown session' },
   // Notes (notes-overview D5); New note is a command (capture-to-note D2).
   { label: msg('Go to Notes'), route: { view: 'notes' }, icon: 'notebook-pen', shortcut: keysOf('go.notes'), keywords: 'notes notebook memo standalone' },
-  { label: msg('Resurface'), route: { view: 'notes', resurface: true }, icon: 'history', shortcut: keysOf('go.resurface'), keywords: 'resurface notes review older remember bring back' },
+  { label: msg('Resurface'), route: { view: 'notes', resurface: true }, action: 'resurface', icon: 'history', shortcut: keysOf('go.resurface'), keywords: 'resurface notes review older remember bring back' },
   { label: msg('Go to Statistics'), route: { view: 'stats' }, icon: 'chart-column', shortcut: keysOf('go.stats'), keywords: 'stats productivity completed' },
   { label: msg('Import data'), route: { view: 'import' }, icon: 'upload', shortcut: keysOf('go.import') },
   { label: msg('Go to Settings'), route: { view: 'settings' }, icon: 'settings', shortcut: keysOf('go.settings') },
@@ -481,7 +481,7 @@ export function commands(ctx: PaletteContext): Command[] {
     // Routines (routines-engine "Run a routine from the palette"): the open task goes along.
     { id: 'routine:run', label: t('Run routine…'), icon: 'zap', keywords: 'routine rule automation run now', run: async () => (await import('./routineCommand')).runRoutineStep(ctx.task) },
     { id: 'new:slot', label: t('New slot'), icon: 'layers', keywords: 'slot calendar batch small tasks admin errands checklist add create', run: () => act(newSlotNow()) },
-    ...ROUTES.filter((r) => on(ROUTE_FEATURES[r.route.view])).map((r): Command => ({ id: `go:${r.route.view}${'step' in r.route && r.route.step ? `:${r.route.step}` : ''}`, label: r.label, icon: r.icon, shortcut: r.shortcut, keywords: r.keywords, run: () => navigate(r.route) })),
+    ...ROUTES.filter((r) => on(ROUTE_FEATURES[r.route.view])).map((r): Command => ({ id: `go:${r.route.view}${r.action ? `:${r.action}` : ''}`, label: r.label, icon: r.icon, shortcut: r.shortcut, keywords: r.keywords, run: () => navigate(r.route) })),
     ...(ctx.user ? visibleSections(ctx.user) : []).map((s): Command => ({ id: `go:settings:${s.id}`, label: t('Open Settings: {section}', { section: s.label }), icon: s.icon, run: () => navigate({ view: 'settings', section: s.id }) })),
     // Workspaces (workspaces D6): one switch command per other workspace and New workspace; no keys.
     ...(ctx.workspaces?.list ?? []).filter((w) => ctx.workspaces?.all || w.id !== ctx.workspaces?.current).map((w): Command => ({

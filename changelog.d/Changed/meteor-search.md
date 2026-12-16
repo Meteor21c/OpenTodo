@@ -1,0 +1,1 @@
+- Meteor Search opens with your work and keeps advanced commands in a separate view. You can narrow results to tasks, projects or categories without retyping.

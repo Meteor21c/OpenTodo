@@ -32,7 +32,7 @@ import { currentFilter, listState } from '../listActions'
 import { NamePrompt } from '../NamePrompt'
 import { moveTargets } from '../ProjectHeader'
 import { useRoute } from '../router'
-import { useStartView, useToday, useViews } from '../useViews'
+import { useStartView, useToday, useViewerZone, useViews } from '../useViews'
 import { useVimEnabled } from '../vim/prefs'
 import { groupOf, isStep, KIND_ICON, labelOf, secondaryOf, type Entry, type Step } from './entries'
 import { filterEntries } from './filterEntries'
@@ -51,14 +51,19 @@ import { useResetOnChange } from '../../lib/useResetOnChange'
 import { Snippet, usePaletteNotes } from './notesSection'
 import { perfMark, SEARCH_RESULTS } from '../../lib/perfMarks'
 import { composing } from '../../lib/composeKey'
+import { focusMeteorInput } from '../../lib/meteorRequest'
+import MeteorSearch from '../meteor/Search'
+import { categoryResults, searchContent, searchDetail, searchSuggestions, type ContentScope } from '../meteor/searchResults'
+import { searchGroups } from '../meteor/messages'
 
 /** At most this many entries are listed; the rest are counted. */
 export const PALETTE_LIMIT = 50
 const DEBOUNCE_MS = 150
 const RECENT = 10
 
-export default function CommandPalette({ user, onClose, showShortcuts, initialMode = 'search', initialText, logWin }: {
+export default function CommandPalette({ user, onClose, showShortcuts, initialMode = 'search', initialText, logWin, meteor = false }: {
   user: User | null; onClose: () => void; showShortcuts: () => void; initialMode?: BarMode
+  meteor?: boolean
   /** Text Add mode starts with (the workbench shows the chips with it). */
   initialText?: string
   /** Opened by "Log a win" (today-closed-list D6): Add mode with "Log as done" on. */
@@ -66,6 +71,9 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
 }) {
   const route = useRoute()
   const today = useToday()
+  const zone = useViewerZone()
+  const finding = meteor && initialMode === 'search'
+  const [scope, setScope] = useState<ContentScope>('all')
   const vimEnabled = useVimEnabled()
   const workspaceState = useWorkspaceState()
   const startView = useStartView()
@@ -119,7 +127,7 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
     return {
       route, user, today, list, task, filterQuery: route.view === 'filter' ? currentFilter() : null, query, vimEnabled, showShortcuts,
       workspaces: { list: workspaceState.list, current: workspaceState.current, all: workspaceState.all },
-      focusQuickAdd: () => list?.focusQuickAdd(null) ?? false,
+      focusQuickAdd: () => finding ? focusMeteorInput() : list?.focusQuickAdd(null) ?? false,
       project: project && canEditProject(role) ? {
         row: project, role, shared: !!memberships?.get(project.id), targets: moveTargets(project, projects),
         subCount: projects.filter((p) => p.parent_id === project.id).length,
@@ -144,12 +152,25 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
       history,
       features,
     }
-  }, [route, user, today, list, task, query, vimEnabled, showShortcuts, projects, memberships, views, labels, tasks, startView, sectionInfo, prefs, agentExclusions, reviewEvery, workspaceState, missedBlocks, earlier, habitsOn, history, features, review])
+  }, [route, user, today, list, task, query, vimEnabled, showShortcuts, projects, memberships, views, labels, tasks, startView, sectionInfo, prefs, agentExclusions, reviewEvery, workspaceState, missedBlocks, earlier, habitsOn, history, features, review, finding])
 
   const taskEntry = useMemo(() => makeTaskEntry(projects, today), [projects, today])
   const entities = usePaletteEntities(user, today, projects, labels, views, tasks)
-  const source = useMemo(() => [...commandEntries(ctx), ...entities], [ctx, entities])
+  const content = useMemo(() => finding ? searchContent(entities, scope) : entities, [finding, entities, scope])
+  const commandsMode = bar === 'commands'
+  const category = useMemo(() => finding && !commandsMode ? categoryResults(typed, content, labels, tasks) : null,
+    [finding, commandsMode, typed, content, labels, tasks])
+  const commandsOnly = useMemo(() => {
+    if (!finding) return commandEntries(ctx)
+    // The Meteor sidebar's Find entry already opens this dialog.
+    return commandsMode ? commandEntries(ctx).filter(e => e.key !== 'cmd:app:sidebar-find') : []
+  }, [ctx, finding, commandsMode])
+  const commandSource = useMemo(() => finding && commandsMode ? [...commandsOnly, ...entities.filter(e => e.kind === 'settings')] : commandsOnly, [finding, commandsMode, commandsOnly, entities])
+  const source = useMemo(() => finding ? content : [...commandsOnly, ...entities], [finding, content, commandsOnly, entities])
+  const suggestions = useMemo(() => finding ? searchSuggestions(content, scope, scores, tasks, projects, today, zone, me) : [],
+    [finding, content, scope, scores, tasks, projects, today, zone, me])
   const emptySource = useMemo(() => {
+    if (finding) return suggestions
     const context = contextEntries(ctx)
     const seen = new Set(context.map((e) => e.key))
     // Recent picks (from the pick history) sit under their own heading.
@@ -159,21 +180,20 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
     // Never an empty box: general commands (new task, go to…) fill it up to ten.
     const general = source.filter((e) => e.kind === 'command' && !seen.has(e.key)).slice(0, Math.max(0, RECENT - context.length - recent.length))
     return [...context, ...recent, ...general]
-  }, [ctx, scores, source])
+  }, [ctx, scores, source, suggestions, finding])
   const fieldDefs = useFieldDefs()
   const wsFilter = useWorkspaceFilter()
   const prefix = useMemo(() => filterEntries(query, tasks, { today, labels, projects, sections, fields: fieldDefs, ...wsFilter }, taskEntry), [query, tasks, today, labels, projects, sections, fieldDefs, wsFilter, taskEntry])
 
-  const trailing = useMemo(() => trailingEntries(ctx), [ctx])
+  const trailing = useMemo(() => finding ? [] : trailingEntries(ctx), [ctx, finding])
   // Notes (notes-overview D5): after the text matches, before the trailing commands.
   const notes = usePaletteNotes(query, tasks, projects)
   // Search's last entry: the text as a new task, never first, so Enter never adds by surprise.
   const addLine = async (line: string) => { await addFromBar(await lineToInput(line, projects, labels), route, user?.id) }
-  const addEntry = useMemo<Entry | null>(() => (query.trim() ? {
+  const addEntry = useMemo<Entry | null>(() => (!finding && query.trim() ? {
     kind: 'command', key: 'bar:add-task', label: t('Add “{text}” as a task', { text: query.trim() }), icon: 'plus', shortcut: 'Ctrl+Enter', group: t('Add'),
     run: () => addLine(query.trim()),
-  } : null), [query]) // eslint-disable-line react-hooks/exhaustive-deps -- addLine reads the current projects, labels and route
-  const commandsOnly = useMemo(() => commandEntries(ctx), [ctx])
+  } : null), [query, finding]) // eslint-disable-line react-hooks/exhaustive-deps -- addLine reads the current projects, labels and route
   const runEntry = (e: Pick<Entry, 'run'>) => {
     // The box closes first, so the action's own focus (quick add, a prompt) wins.
     keepOpen.current = true
@@ -182,16 +202,20 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
       void Promise.resolve(e.run()).then((r) => (isStep(r) ? setMode(r) : onClose()), () => onClose())
     }, 0)
   }
-  const commandsMode = bar === 'commands'
   const keepOpen = useRef(false)
+  const current = !finding || typed === query
+  const inlineMatches = !commandsMode && current && scope === 'all' && !category
   const state = useCombobox<Entry>({
-    source: commandsMode ? commandsOnly : source, emptySource: commandsMode ? commandsOnly : emptySource, prefix: commandsMode ? [] : prefix,
-    suffix: commandsMode ? [] : [...notes.entries, ...trailing, ...(addEntry ? [addEntry] : [])], limit: PALETTE_LIMIT, rankContext: 'palette',
-    getKey: (e) => e.key, getLabel: labelOf, getSecondary: (e) => secondaryOf(e, false), getKeywords: (e) => e.keywords, getGroup: groupOf,
+    source: commandsMode ? commandSource : category ? [] : source, emptySource: commandsMode ? commandsOnly : emptySource,
+    prefix: category ?? (inlineMatches && !(finding && /^[#＃][^&|()]*$/u.test(query.trim())) ? prefix : undefined),
+    suffix: inlineMatches ? [...notes.entries, ...trailing, ...(addEntry ? [addEntry] : [])] : undefined,
+    limit: PALETTE_LIMIT, rankContext: 'palette',
+    getKey: (e) => e.key, getLabel: labelOf, getSecondary: finding ? searchDetail : (e) => secondaryOf(e, false), getKeywords: (e) => e.keywords,
+    getGroup: finding ? (e) => e.group ?? searchGroups[e.kind] : groupOf,
     // Completed tasks and archived projects come after the rest of their kind (GitHub issue #2426).
     getDemoted: (e) => !!e.marker?.split(' · ').some((m) => m === 'completed' || m === 'archived'),
     onPick: (e) => runEntry(e),
-    onClose: () => { if (keepOpen.current) keepOpen.current = false; else onClose() },
+    onClose: () => { if (keepOpen.current) keepOpen.current = false; else if (finding && commandsMode) leaveCommands(); else onClose() },
   })
   useResetOnChange([state.query], () => setTyped(state.query))
   // The results for the text typed so far are on screen (performance-10k D4): once per typed
@@ -201,8 +225,9 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
   const field = { ...state, setQuery: (next: SetStateAction<string>) => {
     const v = typeof next === 'function' ? next(state.query) : next
     const sw = prefixSwitch(bar, state.query, v, askAvailable)
-    if (sw) { setBar(sw.mode); state.setQuery(sw.text) } else state.setQuery(v)
+    if (sw && (!finding || sw.mode === 'commands' || sw.mode === 'search')) { setBar(sw.mode); state.setQuery(sw.text) } else state.setQuery(v)
   } }
+  const leaveCommands = () => { setBar('search'); state.setActive(0); state.setQuery('') }
   const toMode = (m: BarMode) => { setBar(m); if (m === 'search' || m === 'commands') state.setQuery('') }
   // In Add and Ask the field is their own: the same prefix in it while empty returns to Search with the character.
   const onKeyDownCapture = (e: KeyboardEvent) => {
@@ -247,6 +272,11 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
       <Icon name="check" size="xs" className="shrink-0" /><span className="truncate">{task.title || t('Untitled')}</span>
     </span>
   ) : undefined
+  if (finding) return <MeteorSearch state={field} scope={commandsMode ? 'commands' : scope} notes={notes} context={context}
+    change={value => {
+      if (value !== 'commands') setScope(value)
+      setBar(value === 'commands' ? 'commands' : 'search')
+    }} onClose={onClose} onEscape={commandsMode ? leaveCommands : onClose} />
   return (
     <Dialog title={t('Search and commands')} label={t('Search and commands')} onClose={onClose} testId="command-palette" motion="fade" placement="palette"
       onEscape={escape}>

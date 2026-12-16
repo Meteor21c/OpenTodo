@@ -1,0 +1,139 @@
+/* The palette is portalled beside the workspace. Keep its colors local to
+   this dialog, including the selection and keyboard focus inherited by rows. */
+[data-overlay-root]:has(> [data-meteor-search]) {
+  background: light-dark(rgb(29 45 73 / 21%), rgb(0 6 16 / 49%));
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+[data-meteor-search] {
+  --search-ink: var(--ot-text-strong);
+  --search-key: var(--ot-accent-text);
+  --search-fill: color-mix(in srgb, var(--mt-accent) 11%, var(--ot-raised));
+  --search-line: color-mix(in srgb, var(--ot-muted) 16%, transparent);
+  --search-faint: var(--ot-muted);
+  --ot-selected-row: var(--search-fill);
+  --ot-focus: var(--mt-accent);
+  color: var(--search-ink);
+  background: var(--ot-raised);
+  -webkit-font-smoothing: antialiased;
+}
+[data-meteor-search] [data-palette] {display:flex; min-height:0; flex:1; flex-direction:column}
+[data-meteor-search] > :first-child {background:transparent; border:0}
+[data-meteor-search] [data-overlay-close] {
+  background:var(--ot-sunken); color:var(--search-faint); border-radius:50%;
+  width:29px; height:29px; min-height:0; padding:0; margin:0; display:grid; place-items:center;
+}
+[data-meteor-search] [data-overlay-close] svg {width:17px; height:17px}
+[data-meteor-search] button {cursor:pointer; touch-action:manipulation}
+[data-meteor-search] button:focus-visible {outline:2px solid var(--mt-accent); outline-offset:2px}
+[data-meteor-search] .mt-search-field > div {
+  padding:0 61px 0 23px; gap:13px; min-height:66px; border:none; box-shadow:none;
+}
+[data-meteor-search] .mt-search-field > div > span:first-child {color:var(--search-faint)}
+[data-meteor-search] .mt-search-field:focus-within > div > span:first-child {color:var(--search-key)}
+[data-meteor-search] .mt-search-field > div > span:first-child svg {height:23px; width:23px; stroke-width:1.85}
+[data-meteor-search] input[role=combobox] {
+  padding:0; height:48px; font:inherit; font-size:19px; letter-spacing:-.35px; color:var(--search-ink);
+  caret-color:var(--mt-accent); background:transparent; outline:none; border:0; box-shadow:none;
+}
+[data-meteor-search] input[role=combobox]::placeholder {color:var(--search-faint); opacity:.86}
+[data-meteor-search] .mt-search-clear {
+  display:grid; place-items:center; padding:0; flex:none;
+  color:var(--search-key); font-size:13px; height:40px;
+}
+[data-meteor-search] .mt-search-clear svg, [data-meteor-search] .mt-search-cancel {display:none}
+[data-meteor-search] .mt-search-scopes {
+  display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:0 18px 13px;
+  border-bottom:1px solid var(--search-line);
+}
+[data-meteor-search] .mt-search-scopes button {
+  display:inline-flex; align-items:center; justify-content:center; position:relative; min-width:0;
+  gap:6px; padding:5px 14px; border-radius:50px; font-size:13px; line-height:20px; font-weight:500;
+  color:var(--search-faint); background:transparent; white-space:nowrap;
+}
+[data-meteor-search] .mt-search-scopes [data-scope=commands] {margin-inline-start:auto}
+[data-meteor-search] .mt-search-scopes [aria-pressed=true] {background:var(--search-fill); color:var(--search-key); font-weight:650}
+[data-meteor-search] [role=listbox]:not(.sr-only) {
+  padding:6px 11px 11px; scrollbar-width:thin;
+  scrollbar-color:color-mix(in srgb,var(--ot-muted) 24%,transparent) transparent;
+}
+[data-meteor-search] [data-group-heading] {
+  font-size:12px; font-weight:560; color:var(--search-faint); padding:11px 13px 5px; line-height:18px;
+}
+[data-meteor-search] [role=option] {
+  min-height:48px !important; cursor:pointer; padding:7px 13px !important; gap:12px; border-radius:13px;
+  font-size:15px; line-height:1.42; color:var(--search-ink);
+}
+[data-meteor-search] [role=option] .text-meta {font-size:12.5px; color:var(--search-faint)}
+[data-meteor-search] [role=option][data-active] {background:var(--search-fill)}
+[data-meteor-search] [role=option][data-active]::before {display:none}
+[data-meteor-search] [role=option] > span:last-child:empty {display:none}
+[data-meteor-search] [role=option] mark {color:var(--search-key); background:transparent; font-weight:650}
+[data-meteor-search] .mt-search-symbol {
+  display:grid; width:30px; height:30px; border-radius:9px; place-items:center;
+  color:var(--search-key); background:color-mix(in srgb,var(--mt-accent) 10%,var(--ot-raised));
+}
+[data-meteor-search] .mt-search-symbol[data-kind=project] {
+  background:light-dark(#efedff,#373353); color:light-dark(#7061cb,#b5aaff);
+}
+[data-meteor-search] .mt-search-symbol[data-kind=label] {
+  background:light-dark(#e7f6f4,#1d413f); color:light-dark(#147d74,#75d9c2);
+}
+[data-meteor-search] [data-kind=command], [data-meteor-search] [data-kind=settings] {color:var(--search-faint); background:var(--ot-sunken)}
+[data-meteor-search] [data-active] .mt-search-symbol {color:var(--search-key); background:var(--ot-raised)}
+[data-meteor-search] [role=listbox] + p {padding:37px 20px; text-align:center; font-size:14px; color:var(--search-faint)}
+[data-meteor-search] .mt-search-all {align-self:center; color:var(--search-key); font-size:14px; padding:12px; margin:-29px 0 21px}
+[data-meteor-search] .mt-search-keys {
+  display:flex; align-items:center; gap:18px; border-top:1px solid var(--search-line); padding:12px 23px;
+  background:color-mix(in srgb, var(--ot-sunken) 44%, transparent); font-size:12px; color:var(--search-faint);
+}
+[data-meteor-search] .mt-search-keys span {display:inline-flex; align-items:center; gap:3px}
+[data-meteor-search] .mt-search-keys span:last-child {margin-inline-start:auto}
+[data-meteor-search] .mt-search-keys kbd {font:inherit; line-height:1; margin-inline-end:3px; background:transparent; border:0; padding:0; box-shadow:none; color:inherit}
+[data-meteor-search] .mt-search-keys span:nth-child(2) kbd {font-size:16px}
+@media (hover:hover) {
+  [data-meteor-search] .mt-search-scopes button[aria-pressed=false]:hover,
+  [data-meteor-search] [data-overlay-close]:hover {color:var(--search-ink); background:var(--ot-sunken)}
+}
+@media (min-width:640px) {
+  [data-meteor-search] {
+    width:min(600px,100%); border-radius:24px; border:1px solid light-dark(#ffffffae,#ffffff1a);
+    box-shadow:0 23px 76px light-dark(#14284933,#0008),0 2px 12px light-dark(#1428490d,#0002);
+    margin-top:clamp(24px,13vh,154px);
+  }
+  [data-meteor-search] > :first-child {inset-inline-end:20px; top:19px}
+  [data-meteor-search] [role=listbox]:not(.sr-only) {max-height:min(46dvh,440px)}
+  [data-meteor-search] [data-bar-mode-current=search]:not([data-has-query]) [role=option] > span:nth-child(2) {
+    display:flex; align-items:center; gap:14px;
+  }
+  [data-meteor-search] [data-bar-mode-current=search]:not([data-has-query]) [role=option] .text-meta {
+    margin-inline-start:auto; flex:0 1 auto; max-width:46%; font-variant-numeric:tabular-nums;
+  }
+}
+@media (max-width:639px), (pointer:coarse) {
+  [data-meteor-search] .mt-search-keys {display:none}
+  [data-meteor-search] .mt-search-scopes button {min-height:44px}
+  [data-meteor-search] .mt-search-scopes [aria-pressed=true] {background:transparent; isolation:isolate}
+  [data-meteor-search] .mt-search-scopes [aria-pressed=true]::before {content:''; position:absolute; inset:5px 0; border-radius:22px; background:var(--search-fill); z-index:-1}
+}
+@media (max-width:639px) {
+  [data-meteor-search] {padding-top:var(--safe-top)}
+  [data-meteor-search] > :first-child {display:none}
+  [data-meteor-search] .mt-search-field {display:flex; align-items:center; margin:12px 9px 3px 14px; gap:7px}
+  [data-meteor-search] .mt-search-field > div {min-height:44px; min-width:0; flex:1; background:var(--ot-sunken); border-radius:13px; padding:0 0 0 12px; gap:8px}
+  [data-meteor-search] .mt-search-cancel {display:block; min-width:44px; min-height:44px; text-align:center; color:var(--search-key); font-size:16px}
+  [data-meteor-search] .mt-search-clear {min-height:44px; min-width:44px; color:var(--ot-raised)}
+  [data-meteor-search] .mt-search-clear span {display:none}
+  [data-meteor-search] .mt-search-clear svg {display:block; width:18px; height:18px; border-radius:50%; padding:2px; background:var(--search-faint)}
+  [data-meteor-search] .mt-search-field > div > span:first-child svg {height:18px; width:18px}
+  [data-meteor-search] input[role=combobox] {font-size:16px; height:41px}
+  [data-meteor-search] .mt-search-scopes {padding:4px 12px 6px; gap:2px}
+  [data-meteor-search] .mt-search-scopes button {font-size:14px; padding:6px clamp(6px,2.8vw,14px); gap:4px}
+  [data-meteor-search] [role=listbox]:not(.sr-only) {padding:4px 9px 12px}
+  [data-meteor-search] [role=option] {min-height:54px !important; padding:8px 11px !important; font-size:16px}
+  [data-meteor-search] [role=option] .text-meta {font-size:13px}
+  [data-meteor-search] [data-palette-context], [data-meteor-search] [data-shortcut-keys] {display:none}
+}
+@media (forced-colors:active) {
+  [data-meteor-search] [aria-pressed=true], [data-meteor-search] [data-active], [data-meteor-search] .mt-search-field:focus-within {outline:2px solid Highlight; outline-offset:-2px}
+}

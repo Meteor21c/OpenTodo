@@ -257,11 +257,11 @@ function useRootBack(drawer: { open: boolean; closed: boolean }, setSidebarOpen:
 }
 
 /** The command bar when open, and its search index prepared before (list-rendering-at-scale D6). */
-function CommandBar({ palette, user, showShortcuts }: { palette: ReturnType<typeof useCommandBar>; user: User; showShortcuts: () => void }) {
+function CommandBar({ palette, user, showShortcuts, meteor }: { palette: ReturnType<typeof useCommandBar>; user: User; showShortcuts: () => void; meteor: boolean }) {
   return (
     <>
       {palette.warm && <PanelBoundary><Suspense fallback={null}><PaletteWarmer user={user} onDone={palette.warmed} /></Suspense></PanelBoundary>}
-      {palette.loaded && palette.open && <PanelBoundary resetKey={palette.open}><Suspense fallback={null}><CommandPalette user={user} initialMode={palette.mode} logWin={palette.win} onClose={palette.close} showShortcuts={showShortcuts} /></Suspense></PanelBoundary>}
+      {palette.loaded && palette.open && <PanelBoundary resetKey={palette.open}><Suspense fallback={null}><CommandPalette user={user} meteor={meteor} initialMode={palette.mode} logWin={palette.win} onClose={palette.close} showShortcuts={showShortcuts} /></Suspense></PanelBoundary>}
     </>
   )
 }
@@ -556,7 +556,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       {/* The Connections dialog (notes-graph D6), its chunk loaded by openConnections. */}
       {connections && <PanelBoundary><connections.Dialog key={`${connections.kind}:${connections.id}`} kind={connections.kind} id={connections.id} onClose={closeConnections} /></PanelBoundary>}
       {assistantLoaded && <PanelBoundary><Suspense fallback={null}><AssistantRoot name={user.name} onPage={route.view === 'ask'} context={() => ({ view: route.view, projectId: route.view === 'project' ? route.id : undefined })} /></Suspense></PanelBoundary>}
-      <CommandBar palette={palette} user={user} showShortcuts={() => setShowHelp(true)} />
+      <CommandBar palette={palette} user={user} meteor={meteor} showShortcuts={() => setShowHelp(true)} />
       {/* The owner's one-time thank-you on a new server (welcome-note); after a consent or app sign-in confirmation that is waiting, never on top of it. */}
       {!consentPending && <WelcomeDialog user={user} />}<FeedbackHost /><MeteorCaptureHost user={user} />
       {/* The start guide after it (first-run "Three-step first run"); never a row of the list. */}

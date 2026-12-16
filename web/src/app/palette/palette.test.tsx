@@ -167,6 +167,11 @@ function listFor(t: Task, readOnly = false): ListState {
 }
 
 describe('registry (4.1, 4.2)', () => {
+  it('distinguishes secondary route actions from their destinations in the list and pick history', () => {
+    const keys = commands(ctxFor()).map(c => c.id)
+    expect(keys).toEqual([...new Set(keys)])
+    expect(keys).toEqual(expect.arrayContaining(['go:rules', 'go:rules:create', 'go:notes', 'go:notes:resurface', 'go:anytime', 'go:anytime:first', 'go:review:close']))
+  })
   it('Save filter as view only on the Filter view; Go to Upcoming navigates', () => {
     expect(commands(ctxFor()).some((c) => c.id === 'filter:save')).toBe(false)
     expect(commands(ctxFor({ route: { view: 'filter' }, filterQuery: 'p1' })).some((c) => c.id === 'filter:save')).toBe(true)
