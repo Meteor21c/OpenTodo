@@ -20,6 +20,8 @@ const norm = (v: unknown) => (v === undefined ? null : v)
 
 export interface BatchOptions {
   source: 'assistant' | 'bulk' | 'action'
+  /** Use exactly the reminders shown in the preview, even when that list is empty. */
+  remindersReviewed?: boolean
   /** What the undo toast says ("3 tasks completed"). */
   label?: string
   /** `assistant` writes with device assistant:<device-id>. */
@@ -69,7 +71,7 @@ export async function applyBatch(changes: ProposedChange[], opts: BatchOptions):
   // Default reminders join the batch here, so one Undo removes them with the dates
   // (default-reminders D3); mutateMany then finds them in the batch and adds none.
   const switched: ProposedChange[] = []
-  for (const d of await defaultReminderChanges(batch)) {
+  for (const d of opts.remindersReviewed ? [] : await defaultReminderChanges(batch)) {
     batch.push(d)
     const local = (await tableOf('reminder').get(d.entityId)) as Record<string, unknown> | undefined
     if (!local || local.deleted_at) {
@@ -81,7 +83,7 @@ export async function applyBatch(changes: ProposedChange[], opts: BatchOptions):
   }
   // Scheduled while the Inbox is on screen: held before the write, so the row never leaves (inbox-scheduled-held D2).
   const held = inboxShown() ? await holdScheduled(changes, await deviceFor()) : null
-  await mutateMany(batch, opts.origin ? { origin: opts.origin } : undefined)
+  await mutateMany(batch, { origin: opts.origin, remindersReviewed: opts.remindersReviewed })
   if (unreadable) return null
   const clocks: AssistantUndo['clocks'] = []
   for (const c of [...changes, ...switched]) {

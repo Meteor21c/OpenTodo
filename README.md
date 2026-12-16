@@ -5,6 +5,11 @@
   </picture>
 </h1>
 
+## 中文智能录入版 · MeteorTodo
+
+在电脑侧栏或手机加号菜单中打开「智能录入」，把一段中文整理成多条带分类、备注、日期和独立提醒的事项。支持本地规则和自选模型。请查看[使用及自部署说明](deploy/meteor/README.md)。以下保留上游项目介绍。
+
+
 <p align="center"><strong>Plan your day without renting your to-do list.</strong></p>
 
 <p align="center">A free, open-source to-do app you run on your own server or have hosted for you. It works on your phone and your computer, even offline, shares lists with your family or your team, and keeps your data with you.</p>

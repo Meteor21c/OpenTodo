@@ -64,6 +64,7 @@ import { closeConnections, useConnectionsRequest } from './signals'
 import { assistantStatus, openAssistant, refreshAssistantStatus, showLauncher, useAssistantOpen, useAssistantStatus } from '../lib/assistantStatus'
 import { t } from '../lib/i18n'
 import { onRootBack } from '../lib/shell'
+import { meteorRequest } from '../lib/meteorRequest'
 import { useRunningRepair } from '../lib/timeEntries'
 import { TrackingPill } from './TrackingIndicator'
 import { BreakReminder } from './focus/BreakReminder'
@@ -73,6 +74,12 @@ import { inlineDelta, inlineKey } from '../lib/direction'
 
 // A page of a feature the workspace has off (workspace-feature-switches D4), loaded when one is opened.
 const FeatureOff = lazy(() => import('./FeatureOff'))
+const MeteorCapture = lazy(() => import('./MeteorCapture'))
+function MeteorCaptureHost({ user }: { user: User }) {
+  const capture = meteorRequest.use()
+  if (!capture) return null
+  return <PanelBoundary><Suspense fallback={null}><MeteorCapture key={user.id} user={user} fromSheet={capture === 'sheet'} /></Suspense></PanelBoundary>
+}
 // Optional Vim layer (vim-keybindings): its own chunk, fetched only while the
 // per-device switch is on, so the default bundle carries just this boundary.
 const VimLayer = lazy(() => import('./vim/VimLayer'))
@@ -512,7 +519,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       {assistantLoaded && <PanelBoundary><Suspense fallback={null}><AssistantRoot name={user.name} onPage={route.view === 'ask'} context={() => ({ view: route.view, projectId: route.view === 'project' ? route.id : undefined })} /></Suspense></PanelBoundary>}
       <CommandBar palette={palette} user={user} showShortcuts={() => setShowHelp(true)} />
       {/* The owner's one-time thank-you on a new server (welcome-note); after a consent or app sign-in confirmation that is waiting, never on top of it. */}
-      {!consentPending && <WelcomeDialog user={user} />}<FeedbackHost />
+      {!consentPending && <WelcomeDialog user={user} />}<FeedbackHost /><MeteorCaptureHost user={user} />
       {/* The start guide after it (first-run "Three-step first run"); never a row of the list. */}
       {!consentPending && <PanelBoundary><Suspense fallback={null}><FirstRunGuide user={user} /></Suspense></PanelBoundary>}
       {habitForm && <PanelBoundary><Suspense fallback={null}><HabitFormHost /></Suspense></PanelBoundary>}

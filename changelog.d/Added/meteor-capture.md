@@ -1,0 +1,1 @@
+- **Chinese smart capture.** Turn a note into editable tasks with dates, categories and individual reminders. Use local rules offline or opt in to the model configured by your server owner.

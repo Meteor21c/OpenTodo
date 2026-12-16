@@ -368,6 +368,8 @@ export interface MutateOptions {
    * Trash): it adds no default reminder (default-reminders D6).
    */
   restore?: boolean
+  /** The creator has reviewed every reminder, including explicit choices of none. */
+  remindersReviewed?: boolean
   /** When to push the batch: 'deferred' only for the note editor's timed save (default 'now'). */
   push?: PushTiming
   /** The batch is an encrypted import's content: its ops leave the device only sealed (encrypted-reimport D4). */
@@ -494,7 +496,7 @@ export async function mutateMany(changes: Change[], opts: MutateOptions = {}): P
   // Dating a task that holds a time sector clears it in the same batch (time-sectors D2).
   if (!opts.restore) changes = await withSectorClears(changes)
   // A task that gets a due date gets the person's default reminder (default-reminders D3).
-  if (!opts.restore) changes = [...changes, ...(await defaultReminderChanges(changes))]
+  if (!opts.restore && !opts.remindersReviewed) changes = [...changes, ...(await defaultReminderChanges(changes))]
   changes = [...changes, ...(await reminderFollowUps(changes))]
   if (!changes.some((c) => Object.keys(c.patch).length > 0)) return
   const rt = await richTextFor(changes)

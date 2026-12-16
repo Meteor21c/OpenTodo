@@ -1,0 +1,220 @@
+import { ApiError, request } from '../lib/api'
+import { encryptionSnapshot } from '../lib/e2ee'
+
+export interface CaptureTask {
+  title: string
+  notes: string
+  project: string
+  /** Shanghai civil time, YYYY-MM-DD, YYYY-MM-DDTHH:mm or empty. */
+  due: string
+  /** Minutes BEFORE the due time. Null disables reminders. */
+  reminderMinutes: number | null
+  urgent: boolean
+}
+
+export interface CaptureOptions {
+  text: string
+  projects: string[]
+  autoClassify: boolean
+  defaultMinutes: number | null
+  defaultUrgent: boolean
+  useAI: boolean
+  signal?: AbortSignal
+}
+
+interface CaptureResult {
+  tasks: CaptureTask[]
+  source: 'ai' | 'local'
+  warning?: string
+}
+
+const dayMs = 86_400_000
+const chineseDigits = '零一二三四五六七八九'
+const numberWord = '[0-9零〇一二两三四五六七八九十百]+'
+const duration = '(' + numberWord + '个半|' + numberWord + '|半)\\s*个?\\s*(分钟|分|小时|钟头|天|刻钟)'
+const before = new RegExp('提前\\s*' + duration)
+const later = new RegExp(duration + '\\s*(?:之)?后')
+const clock = new RegExp('(凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|今晚|今早|夜里)?\\s*(' + numberWord + ')\\s*(?:[:：]\\s*([0-9]{1,2})(?![0-9])|[时点](?:\\s*(半|一刻|三刻|' + numberWord + ')\\s*分?)?)')
+const relative = /大后天|今天|今日|明天|明日|后天|今晚|明晚|今早|明早/
+const weekday = /(下下|下|本|这)?(?:个)?(?:周|星期|礼拜)([一二三四五六日天末1-7])/
+const calendar = /(?:(\d{4})[年./-])?(\d{1,2})[月./-](\d{1,2})[日号]?/
+const hasSchedule = /^(?:大后天|今天|今日|明天|明日|后天|今晚|明晚|今早|明早|(?:下下|下|本|这)?个?(?:周|星期|礼拜)|凌晨|早上|上午|中午|下午|傍晚|晚上|[零一二两三四五六七八九十]{1,3}[时点]|\d{1,2}[:：点时月]|\d{4}[年./-])/
+const urgentWords = /(?:强提醒|紧急提醒|响铃|闹钟|叫醒我|叫我)/
+const clean = (s: string) => s.replace(/^[，,、\s。；;：:!！]+|[，,、\s。；;：:!！]+$/g, '').trim()
+
+function numeric(raw: string): number {
+  if (/^\d+$/.test(raw)) return Number(raw)
+  if (raw === '半') return 0.5
+  if (raw.endsWith('个半')) return numeric(raw.slice(0, -2)) + 0.5
+  const s = raw.replaceAll('两', '二').replaceAll('〇', '零')
+  for (const [unit, multiple] of [['百', 100], ['十', 10]] as const) {
+    const i = s.indexOf(unit)
+    if (i >= 0) {
+      const left = s.slice(0, i)
+      const right = s.slice(i + 1)
+      if (right.includes(unit)) return NaN
+      return (left ? numeric(left) : 1) * multiple + (right ? numeric(right) : 0)
+    }
+  }
+  return Number([...s].map(c => chineseDigits.indexOf(c)).join(''))
+}
+
+function minutes(match: RegExpMatchArray): number {
+  const factor = ({ 小时: 60, 钟头: 60, 天: 1440, 刻钟: 15 } as Record<string, number>)[match[2]] ?? 1
+  return Math.floor(numeric(match[1]) * factor)
+}
+
+function parseDate(s: string, now: Date): { rest: string; due: string } {
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+  let when = today
+  let hasDate = false
+  let rest = s
+  const after = s.match(later)
+  if (after && minutes(after) <= 525600) {
+    const instant = new Date(now.getTime() + minutes(after) * 60_000)
+    return { rest: s.replace(after[0], ''), due: instant.toISOString().slice(0, 16) }
+  }
+  const day = s.match(relative)
+  const week = s.match(weekday)
+  const date = s.match(calendar)
+  if (date) {
+    const year = date[1] ? Number(date[1]) : now.getUTCFullYear()
+    const month = Number(date[2]) - 1
+    const d = Number(date[3])
+    when = Date.UTC(year, month, d)
+    if (!date[1] && when < today) when = Date.UTC(year + 1, month, d)
+    const check = new Date(when)
+    if (check.getUTCMonth() !== month || check.getUTCDate() !== d || year < 1000 || year >= 9999) return { rest: s, due: '' }
+    rest = rest.replace(date[0], '')
+    hasDate = true
+  } else if (day) {
+    const n = day[0] === '大后天' ? 3 : day[0] === '后天' ? 2 : day[0].startsWith('明') ? 1 : 0
+    when += n * dayMs
+    rest = rest.replace(day[0], day[0].endsWith('晚') ? '晚上' : day[0].endsWith('早') ? '早上' : '')
+    hasDate = true
+  } else if (week) {
+    const target = '日天末'.includes(week[2]) ? (week[2] === '末' ? 6 : 7) : numeric(week[2])
+    const delta = target - (now.getUTCDay() || 7)
+    const weeks = week[1] === '下下' ? 2 : week[1] === '下' || (!week[1] && delta < 0) ? 1 : 0
+    when += (delta + weeks * 7) * dayMs
+    rest = rest.replace(week[0], '')
+    hasDate = true
+  }
+  const time = rest.match(clock)
+  let suffix = ''
+  if (time) {
+    const part = time[1] ?? ''
+    let h = numeric(time[2])
+    let m = 0
+    if (time[3]) m = Number(time[3])
+    if (time[4]) m = ({ 半: 30, 一刻: 15, 三刻: 45 } as Record<string, number>)[time[4]] ?? numeric(time[4].replace('分', ''))
+    if (/下午|傍晚|晚上|夜里|今晚/.test(part) && h < 12) h += 12
+    if (part === '中午' && h < 6) h += 12
+    if (part === '凌晨' && h === 12) h = 0
+    if (!(h >= 0 && h < 24 && m >= 0 && m < 60)) return { rest: s, due: '' }
+    if (!hasDate && h * 60 + m <= now.getUTCHours() * 60 + now.getUTCMinutes()) when += dayMs
+    suffix = 'T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')
+    rest = rest.replace(time[0], '')
+  }
+  if (!hasDate && !time) return { rest: s, due: '' }
+  return { rest: clean(rest).replace(/^(?:之前|以前|前|当天|的时候要|的时候)/, ''), due: new Date(when).toISOString().slice(0, 10) + suffix }
+}
+
+const categoryRules: [string, RegExp][] = [
+  ['科研', /论文|科研|实验|组会|导师|课题|投稿|答辩|文献|研究|消融|开题/],
+  ['教学', /上课|学生|辅导|备课|授课|讲课|课件|助教|批改/],
+  ['学习', /课程|学习|考试|复习|作业|背单词|刷题|听课|阅读|预习|看书/],
+  ['工作', /面试|实习|汇报|工作|周报|开会|会议|客户|报销|开发|项目|上线|部署|代码/],
+  ['生活', /取件|快递|买|吃|喝|水电|交费|缴费|洗|打扫|预约|医院|运动|健身|跑步|睡|起床|回家|出门|旅行|车票|机票/],
+]
+
+function classify(text: string, options: CaptureOptions): string {
+  if (!options.autoClassify) return ''
+  const available = options.projects.filter(Boolean)
+  const exact = [...available].sort((a, b) => b.length - a.length).find(p => text.includes(p))
+  return exact ?? categoryRules.find(([name, rule]) => available.includes(name) && rule.test(text))?.[0] ?? (available.includes('其他') ? '其他' : '')
+}
+
+function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask {
+  const without = /不(?:用|要|需|需要)?提醒|无需提醒|取消提醒/.test(raw)
+  const normal = /普通提醒|不(?:用|要)?(?:响铃|闹钟)|勿响铃/.test(raw)
+  const alarm = urgentWords.test(raw)
+  const lead = raw.match(before)
+  let reminderMinutes = options.defaultMinutes
+  if (lead) reminderMinutes = minutes(lead)
+  else if (later.test(raw) || /准时|到时|到点|正点/.test(raw) || ((alarm || raw.includes('提醒')) && reminderMinutes === null)) reminderMinutes = 0
+  const main = lead ? raw.replace(lead[0], '') : raw
+  const [subject, ...note] = main.split(/(?:[，,\s]*备注(?:是|为)?[：:\s]*)/)
+  const { rest, due } = parseDate(subject, now)
+  if (due.length === 10 && !lead) reminderMinutes = alarm || raw.includes('提醒') ? 0 : null
+  let title = clean(rest)
+    .replace(/(?:设置|设个|设为|设|用)?(?:不要|不用|不需要|无需|不需|取消|不|勿|普通|紧急|强|到时|到点|准时|正点)?(?:闹钟|提醒|响铃|叫醒我|叫我)(?:一下)?(?:我)?/g, '')
+    .replace(/^(?:请|帮我|我要|记得|记一下|安排|给我|让我|需要|要|把)+/, '')
+  title = clean(title)
+  if (/[，,]/.test(title) && /[，,]\s*(?:提前|提醒|闹钟|叫我)/.test(raw)) {
+    const parts = title.split(/[，,]/)
+    if (parts[0].trim() && parts.slice(1).join('').trim()) {
+      title = parts[0]
+      note.unshift(parts.slice(1).join('，'))
+    }
+  }
+  if (without || !due || (reminderMinutes !== null && !(reminderMinutes >= 0 && reminderMinutes <= 525600))) reminderMinutes = null
+  return { title: clean(title) || clean(raw), notes: clean(note.join('，')), project: classify(raw, options), due, reminderMinutes, urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent) }
+}
+
+function localCapture(options: CaptureOptions, warning?: string): CaptureResult {
+  // Shift once, then use UTC calendar arithmetic so the host time zone and
+  // daylight-saving transitions never alter the Shanghai civil date.
+  const now = new Date(Date.now() + 8 * 3600_000)
+  const pieces: string[] = []
+  for (const sentence of options.text.split(/[\n。；;！？!?]+/)) {
+    const clauses = sentence.replace(/^\s*(?:[-*•]|\d+[.、])\s*/, '').split(/[，,]/)
+    let part = ''
+    for (const clause of clauses) {
+      const current = clean(clause)
+      if (!current) continue
+      if (part && hasSchedule.test(current) && !/^(?:备注|提醒|记得|请|帮我|给我)$/.test(part) &&
+        clean(parseDate(part, now).rest)) {
+        pieces.push(part)
+        part = ''
+      }
+      part += (part ? '，' : '') + current
+    }
+    if (!part) continue
+    if (pieces.length && /^(?:提前|备注|无需提醒|不用提醒|设为闹钟|到点提醒)/.test(part)) pieces[pieces.length - 1] += '，' + part
+    else pieces.push(part)
+  }
+  return { tasks: pieces.map(raw => localTask(raw, now, options)), source: 'local', warning }
+}
+
+const errorHints: Record<string, string> = {
+  assistant_disabled: '服务器尚未配置 AI，已使用本地解析。',
+  encryption_enabled: '加密账户仅使用本地解析。',
+  rate_limited: 'AI 请求次数已达上限，已使用本地解析。',
+  assistant_busy: 'AI 正在处理另一条输入，已使用本地解析。',
+  forbidden: '此账户无权调用服务端模型，已使用本地解析。',
+}
+
+/** No mutation is made until the user reviews the returned drafts. */
+export async function parseCapture(options: CaptureOptions): Promise<CaptureResult> {
+  options.signal?.throwIfAborted()
+  if (!options.text.trim()) return { tasks: [], source: 'local' }
+  if (!options.useAI) return localCapture(options)
+  const enc = encryptionSnapshot()
+  if (enc.enabled || enc.migration || enc.recordMissing) return localCapture(options, errorHints.encryption_enabled)
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return localCapture(options, '当前离线，已使用本地解析。')
+  if (options.text.length > 2000) return localCapture(options, '输入超过 2000 字，已使用本地解析。')
+  const { text, autoClassify, defaultMinutes, defaultUrgent, signal } = options
+  const projects = autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
+  try {
+    const data = await request<{ tasks: CaptureTask[] }>('POST', '/api/meteor/parse', {
+      text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
+    }, false, { signal, timeoutMs: 38_000 })
+    signal?.throwIfAborted()
+    if (Array.isArray(data?.tasks) && data.tasks.length) return { source: 'ai', tasks: data.tasks }
+  } catch (err) {
+    signal?.throwIfAborted()
+    if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])
+  }
+  return localCapture(options, 'AI 暂时无响应，已使用本地解析，请核对日期和提醒。')
+}

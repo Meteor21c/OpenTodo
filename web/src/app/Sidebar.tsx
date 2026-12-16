@@ -27,6 +27,7 @@ import { SidebarSchedule } from './calendar/SidebarSchedule'
 import { useShownSpace } from '../lib/sidebarSpace'
 import { shell } from '../lib/shell'
 import { SpaceSwitch } from './SpaceSwitch'
+import { meteorRequest } from '../lib/meteorRequest'
 import { useFeatures } from '../lib/features'
 import { MoreMenu, useDestinations } from './sidebarDestinations'
 import { ProjectsGroup, useProjectEdits, useRevealProject } from './SidebarProjects'
@@ -148,6 +149,9 @@ export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedb
       {/* The block above the groups: its top padding, not the scroller's, keeps a focus ring's room at the top edge while the group headers stick at 0. */}
       <div className="pt-1">
         <SpaceSwitch space={space} collapsed={collapsed} />
+        {!all && space === 'tasks' && (
+          <SidebarItem icon="sparkles" label="智能录入" collapsed={collapsed} onClick={() => meteorRequest.set('sidebar')} data-meteor-launch />
+        )}
         {space === 'notes' ? (
           <nav className="space-y-0.5" aria-label={t('Notes')} data-sidebar-primary>
             {item({ view: 'notes', graph: false }, t('All notes'), 'notebook-pen')}{prefsRow?.daily_notes === true && item({ view: 'notes', day: logicalToday() }, t('Today\'s note'), 'calendar-days') /* daily-notes D5: under All notes */}

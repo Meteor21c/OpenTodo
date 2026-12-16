@@ -1,0 +1,37 @@
+name: meteortodo
+services:
+  opentodo:
+    image: ghcr.io/opentodoapp/opentodo@sha256:a053d895dc991ae4b26a8bc0741a1d7c45b8be57742d6e7942c2fc232dd23c14
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:17321:8080'
+    environment:
+      OPENTODO_BASE_URL: https://${TODO_DOMAIN:?set TODO_DOMAIN}
+      OPENTODO_ALLOW_SIGNUP: 'false'
+      OPENTODO_SETUP_CODE: required
+      OPENTODO_SETUP_TOKEN: ${SETUP_TOKEN:-}
+      OPENTODO_BACKUP_DESTINATION: local
+      OPENTODO_BACKUP_SCHEDULE: daily
+      OPENTODO_BACKUP_TIME: '19:15'
+      OPENTODO_BACKUP_KEEP: '5'
+      OPENTODO_BACKUP_PASSPHRASE_FILE: /run/secrets/backup
+      GOMEMLIMIT: 360MiB
+      GOMAXPROCS: '1'
+      TZ: UTC
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: 0.8
+    pids_limit: 100
+    tmpfs:
+      - /tmp:size=32m,mode=1777,nosuid,nodev,noexec
+    volumes:
+      - ./data:/data
+      - ./secrets/backup:/run/secrets/backup:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: '3'
