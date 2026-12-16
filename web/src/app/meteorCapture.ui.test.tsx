@@ -5,7 +5,8 @@ import { act } from 'react'
 import { db, useDatabase } from '../lib/db'
 import { logicalToday } from '../lib/dates'
 import { createProject, createTask, resetDeviceId } from '../lib/ops'
-import { meteorRequest } from '../lib/meteorRequest'
+import { createLabel } from '../lib/labels'
+import { classicDesktop, classicPhone, meteorRequest } from '../lib/meteorRequest'
 import type { User } from '../lib/types'
 import { click, minWidthPx, render, type, waitFor } from '../ui/test-utils'
 import { Shell } from './Shell'
@@ -46,6 +47,98 @@ afterEach(() => {
   meteorRequest.set(null)
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+})
+
+describe('Desktop agenda', () => {
+  const rail = () => document.querySelector<HTMLElement>('[data-meteor-rail]')!
+  const button = (label: string) => [...rail().querySelectorAll('button')].find(b => b.textContent === label)!
+  const home = () => document.querySelector<HTMLElement>('.mt-desktop')!
+  const desktop = async () => {
+    vi.stubEnv('VITE_METEOR_DESKTOP', '1')
+    navigate({ view: 'today' })
+    const r = await render(<Shell user={user} onLogout={() => {}} />)
+    await waitFor(() => !!rail(), 'docked capture')
+    return r
+  }
+
+  it('keeps an editable local review across day, label, task detail and route changes until confirmation', async () => {
+    const label = await createLabel({ name: '科研' })
+    await createTask({ title: '今天的任务', due: { date: logicalToday() }, labels: [label] })
+    const r = await desktop()
+    await waitFor(() => !!home().querySelector('.mt-item') && !!home().querySelector('.mt-cat'))
+    expect(home().querySelector('.mt-sidenav b')?.textContent).toBe('1')
+    expect(home().querySelector('.mt-cat b')?.textContent).toBe('1')
+    await click(button('试用示例'))
+    await click(button('本地整理'))
+    await waitFor(() => rail().querySelectorAll('.mt-draft').length === 2)
+    await click(home().querySelector('[aria-label="下一周"]')!)
+    expect(home().querySelector('.mt-item')).toBeNull()
+    await click(home().querySelector('.mt-cat')!)
+    expect(home().querySelector('h1')?.textContent).toBe('科研')
+    await click(home().querySelector('.mt-item')!)
+    await waitFor(() => home().hasAttribute('data-detail'))
+    await click(home().querySelector('.mt-compose')!)
+    await waitFor(() => !home().hasAttribute('data-detail'))
+    await click(rail().querySelector('.mt-draft')!)
+    await type(rail().querySelector('fieldset input')!, '复查开题材料')
+    await type(rail().querySelector('input[type=number]')!, '45')
+    await act(async () => navigate({ view: 'inbox' }))
+    await waitFor(() => !home())
+    await act(async () => navigate({ view: 'today' }))
+    await waitFor(() => !!rail()?.querySelector('fieldset input'))
+    expect(rail().querySelector<HTMLInputElement>('fieldset input')?.value).toBe('复查开题材料')
+    await click(button('完成修改'))
+    expect(rail().textContent).toContain('14:15 闹钟')
+    expect(await db.tasks.count()).toBe(1)
+    expect(JSON.stringify(localStorage)).not.toContain('复查开题材料')
+    await click(button('确认添加 2 项'))
+    await waitFor(async () => (await db.tasks.count()) === 3 && !!rail().querySelector('textarea'))
+    expect(rail().querySelector('textarea')?.value).toBe('')
+    expect((await db.reminders.toArray()).some(t => t.urgent && t.offset_minutes === -45)).toBe(true)
+    expect(providerCalls).toEqual([])
+    await r.unmount()
+  })
+
+  it('keeps the classic choice independent and exposes the original routes', async () => {
+    vi.stubEnv('VITE_METEOR_PHONE', '1')
+    const r = await desktop()
+    await click(home().querySelector('[aria-label="全部功能"]')!)
+    expect(home().querySelector('[data-sidebar-primary]')).not.toBeNull()
+    await click(home().querySelector('.mt-side-back')!)
+    await click(home().querySelector('.mt-account')!)
+    const change = [...document.querySelectorAll('[data-meteor-sheet] button')].find(b => b.textContent === '切换到经典界面')
+    await click(change!)
+    await waitFor(() => !home() && !!document.querySelector('[data-meteor-launch]'))
+    expect(classicDesktop.get()).toBe(true)
+    expect(classicPhone.get()).toBe(false)
+    await click([...document.querySelectorAll('[data-sidebar-item]')].find(b => b.textContent?.includes('切换到流星日程'))!)
+    await waitFor(() => !!rail())
+    expect(classicDesktop.get()).toBe(false)
+    await r.unmount()
+  })
+
+  it('does not mount a desktop review for a member', async () => {
+    vi.stubEnv('VITE_METEOR_DESKTOP', '1')
+    navigate({ view: 'today' })
+    const r = await render(<Shell user={{ ...user, role: 'member' }} onLogout={() => {}} />)
+    await waitFor(() => !!document.querySelector('[data-meteor-launch]'))
+    expect(rail()).toBeNull()
+    await r.unmount()
+  })
+
+  it('retains offline local capture and never silently submits to AI', async () => {
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const r = await desktop()
+      await type(rail().querySelector('textarea')!, '周五下午五点开会')
+      expect(button('AI 整理')).toBeUndefined()
+      await click(button('本地整理'))
+      await waitFor(() => !!rail().querySelector('.mt-draft'))
+      expect(await db.tasks.count()).toBe(0)
+      expect(providerCalls).toHaveLength(0)
+      await r.unmount()
+    } finally { network.mockRestore() }
+  })
 })
 
 describe('Chinese capture', () => {

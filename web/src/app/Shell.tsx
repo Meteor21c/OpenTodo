@@ -9,7 +9,7 @@ import { useNoteComposer } from './notes/noteComposer'
 import { takeRecordLaunch, useVoiceNote } from './notes/voiceNote'
 import { DESKTOP_HEADER_QUERY, IconButton, PageActions, PageBarTitle, Skeleton, TruncatedText, trapTab, useMediaQuery, useOverlay, pageBar, usePageBar, useOverlayDepth } from '../ui'
 import { useCommandBar } from './palette/useCommandBar'
-import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { lazy, preloadable } from '../lib/lazy'
 import type { User } from '../lib/types'
 import { openStartView, recordList } from './startView'
@@ -64,7 +64,7 @@ import { closeConnections, useConnectionsRequest } from './signals'
 import { assistantStatus, openAssistant, refreshAssistantStatus, showLauncher, useAssistantOpen, useAssistantStatus } from '../lib/assistantStatus'
 import { t } from '../lib/i18n'
 import { onRootBack } from '../lib/shell'
-import { classicPhone, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
+import { classicDesktop, classicPhone, createReview, meteorDesktopBuild, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useRunningRepair } from '../lib/timeEntries'
 import { TrackingPill } from './TrackingIndicator'
 import { BreakReminder } from './focus/BreakReminder'
@@ -289,16 +289,18 @@ function scrollerRoom(phoneChrome: boolean, addRoom: boolean): CSSProperties | u
 function useMeteorHome(user: User, today: boolean) {
   const phoneUi = usePhoneUi()
   const framed = useFrameState()
-  const classic = classicPhone.use()
+  const classic = (phoneUi ? classicPhone : classicDesktop).use()
   const { current: workspaceId, all } = useWorkspaceState()
-  const enabled = meteorPhoneBuild() && phoneUi && !framed.hosted && !classic && user.role === 'owner' && !all
+  const session = useMemo(() => ({ key: user.id + '/' + workspaceId + '/' + all, review: createReview() }), [user.id, workspaceId, all])
+  const available = phoneUi ? meteorPhoneBuild() : meteorDesktopBuild()
+  const enabled = available && !framed.hosted && !framed.sidebar && !classic && user.role === 'owner' && !all
   useEffect(() => { meteorSelection.set({ day: null, mode: 'day' }) }, [user.id, workspaceId, all])
-  return { phoneUi, framed, meteorDay: enabled && today, preferToday: enabled }
+  return { phoneUi, framed, session, meteorDay: enabled && today, desktopHome: enabled && today && !phoneUi, preferToday: enabled }
 }
 
-function useStartView(preferPhoneDay: boolean) {
+function useStartView(preferDay: boolean) {
   const launching = useRef(false)
-  const preferToday = useRef(preferPhoneDay)
+  const preferToday = useRef(preferDay)
   // Start view (per device, OpenSpec `custom-views`): applied once per launch, and only
   // when the app opens at its root, so deep links and reloads keep their page.
   useEffect(() => {
@@ -350,7 +352,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // Offline doubles converge: one running time entry (time-tracking D2), one item per title in a reusable list (reusable-lists D4).
   useRunningRepair()
   useDuplicateCollapse()
-  const { phoneUi, framed, meteorDay, preferToday } = useMeteorHome(user, route.view === 'today')
+  const { phoneUi, framed, session, meteorDay, desktopHome, preferToday } = useMeteorHome(user, route.view === 'today')
   const launching = useStartView(preferToday)
   useEffect(() => { if (meteorDay) setSidebarOpen(false) }, [meteorDay])
 
@@ -408,12 +410,13 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
     'go.focus': go({ view: 'focus' }), 'go.notes': go({ view: 'notes' }), 'go.resurface': go({ view: 'notes', resurface: true }), 'go.close': go({ view: 'review', step: 'close' }),
     'go.habits': () => (habitsOn ? navigate({ view: 'habits' }) : false), 'go.dailyNote': () => (dailyOn && on('notes') ? navigate({ view: 'notes', day: logicalToday() }) : false),
     // `g /` (sidebar-groups): the sidebar's find field; the rail expands and the drawer opens first.
-    'go.find': () => sidebarFind.request('open'),
+    'go.find': () => desktopHome ? palette.openSearch() : sidebarFind.request('open'),
     'global.help': () => setShowHelp((v) => !v),
     // `[` collapses the sidebar to icons from 1024 px (app-shell "Resizable sidebar"); the calendar's and the timeline's own `[` win there.
     'global.sidebar': () => {
       if (!window.matchMedia?.('(min-width: 64rem)').matches) return false
-      toggleSidebar()
+      if (desktopHome) content.current?.querySelector<HTMLButtonElement>('.mt-fold, .mt-side-back')?.click()
+      else toggleSidebar()
     },
     'global.assistant': () => {
       if (!showLauncher(assistantStatus())) return false
@@ -437,18 +440,20 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // The phone's bottom chrome: the tab bar minimises while scrolling down, the toast sits above it (phone-v2 D5, D6).
   const minimised = usePhoneChrome(content, phoneChrome, sidebarOpen) // in the native frame the app draws the bar and the add button (native-chrome-android D3)
 
+  const navigation = <Sidebar route={route} user={user} captureDocked={desktopHome} onSearch={openPalette} onAddTask={palette.quickAdd} onShortcuts={() => setShowHelp(true)} onFeedback={() => { setSidebarOpen(false); openFeedback() }} onSignOut={onLogout} onAssistant={showLauncher(assistant) ? openAssistant : undefined} collapsed={!desktopHome && sidebar.collapsed} />
+
   return (
-    <div className="flex h-full bg-canvas px-safe">
+    <div className="flex h-full bg-canvas px-safe" data-meteor-desktop-shell={desktopHome || undefined}>
       <SkipLink frame={frame} content={content} />
       {/* The sidebar column: a drawer below 768 px, a column from there, resizable and collapsible from 1024 px (app-shell); its colour, shared by the sticky group headers, is --sidebar-bg: the surface in the drawer, the canvas as a column (precision-tokens D1), where it sits beside the inset content surface without an edge (precision-shell D1). */}
       {drawer.open && !framed.sidebar && <DrawerOverlay panel={drawer.drawer} onClose={() => setSidebarOpen(false)} backToClose={!drawerByBack} />}
       {/* With the native tablet frame's sidebar the page leaves out its own (native-tablet-android D1). */}
-      {!framed.sidebar && <aside {...drawer.aside} id="sidebar" data-sidebar data-sidebar-width={sidebar.collapsed ? 'collapsed' : sidebar.width}
+      {!framed.sidebar && !desktopHome && <aside {...drawer.aside} id="sidebar" data-sidebar data-sidebar-width={sidebar.collapsed ? 'collapsed' : sidebar.width}
         style={{ '--sidebar-w': `${sidebar.collapsed ? SIDEBAR_COLLAPSED_REM : sidebar.width}rem` } as React.CSSProperties}
         className={`fixed inset-y-0 inset-s-0 z-drawer flex w-80 max-w-[85vw] max-md:[&_[data-sidebar-item]]:min-h-12 transform max-md:border-e max-md:border-default bg-(--sidebar-bg) [--sidebar-bg:var(--color-surface)] md:[--sidebar-bg:var(--color-canvas)] md:pointer-fine:[--sidebar-bg:var(--color-sidebar)] max-md:ps-safe transition-transform md:relative md:z-sticky md:h-full md:min-h-0 md:w-(--sidebar-w) md:max-w-none md:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full max-md:rtl:translate-x-full'}`}
       >
         <div className="min-w-0 flex-1">
-          <Sidebar route={route} user={user} onSearch={openPalette} onAddTask={palette.quickAdd} onShortcuts={() => setShowHelp(true)} onFeedback={() => { setSidebarOpen(false); openFeedback() }} onSignOut={onLogout} onAssistant={showLauncher(assistant) ? openAssistant : undefined} collapsed={sidebar.collapsed} />
+          {navigation}
         </div>
         {!sidebar.collapsed && <SidebarResizer width={sidebar.width} />}<SidebarEdgeToggle collapsed={sidebar.collapsed} onToggle={toggleSidebar} controls="sidebar" />
       </aside>}
@@ -462,11 +467,11 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
             document below the frame (issue #95). */}
         {/* Below 768 px the add button's footprint is reserved at the end of every page that shows it, so it never covers the last row
             (phone-v2 D2, phone-fab-scroll-room; a page with its own scroller: `.page-fill` in index.css); the room under the selection bar is in index.css (no-layout-jump). */}
-        <div ref={content} id="content" data-main-scroller data-meteor-home={meteorDay || undefined} data-add-room={(!meteorDay && addRoom) || undefined} style={scrollerRoom(!meteorDay && phoneChrome && phoneUi, addRoom)}
+        <div ref={content} id="content" data-main-scroller data-meteor-home={(meteorDay && phoneUi) || undefined} data-meteor-desktop={desktopHome || undefined} data-add-room={(!meteorDay && addRoom) || undefined} style={scrollerRoom(!meteorDay && phoneChrome && phoneUi, addRoom)}
           className={`relative min-h-0 flex-1 overflow-y-auto scroll-pb-(--list-scroll-pad) ${addRoom && !phoneChrome ? 'max-md:pb-(--add-room)' : ''} ${sidebarOpen ? 'max-md:overflow-hidden' : ''}`}>
           {/* One screen failing (a render bug, a chunk gone after an upgrade) leaves the shell usable (client-sync-robustness). */}
           {noneShown ? <AllWorkspacesEmpty /> : <PanelBoundary resetKey={route}>{meteorDay ? (
-            <Suspense fallback={SCREEN_LOADING}><MeteorDay user={user} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
+            <Suspense fallback={SCREEN_LOADING}><MeteorDay key={session.key} review={session.review} user={user} navigation={desktopHome ? navigation : null} onAdd={desktopHome ? palette.quickAdd : undefined} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
           ) : <PhoneOr on={phoneUi} onMenu={openDrawer}>
           {!on(ROUTE_FEATURES[route.view]) ? <Suspense fallback={null}><FeatureOff id={ROUTE_FEATURES[route.view]!} /></Suspense> : route.view === 'help' ? (
             <Suspense fallback={<p className="px-4 py-6 text-body text-muted" role="status">{t('Loading help…')}</p>}><HelpView page={route.page} q={route.q} /></Suspense>

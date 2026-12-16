@@ -5,6 +5,7 @@
 // line, the understood fields as chips and a tool row with send (palette-quick-add D7).
 // It stays open after an add, the field empty and focused for the next task, until
 // the user closes it (quick-add-keep-adding D1).
+import * as words from './meteor/messages'
 import { Button, Popover } from '../ui'
 import { meteorRequest } from '../lib/meteorRequest'
 import type { RefObject } from 'react'
@@ -146,7 +147,7 @@ export function QuickAddSheet({ open, onClose, anchor, route, userId, context }:
         {context && <p className="user-text px-3 pb-2 text-meta text-muted" data-quick-add-section>{t('Add a task to {sectionName}', { sectionName: context.sectionName })}</p>}
         <span className="sr-only" role="status" aria-live="polite" data-sheet-added>{added > 0 && <span key={added}>{t('Added')}</span>}</span>
         <Button variant="ghost" size="sm" icon="sparkles" className="mx-2 mb-2" data-meteor-launch
-          onClick={() => { onClose(); meteorRequest.set('sheet') }}>智能录入</Button>
+          onClick={() => { onClose(); meteorRequest.set('sheet') }}>{words.capture}</Button>
         <QuickAdd layout="sheet" autoFocus hideHint initialValue={prefill?.text} initialDismissed={prefill?.dismissed} draftKey={QUICK_ADD_DRAFT_KEYS.sheet} placeholder={t('Add a task…')} label={t('Add a task')} reuseProjectId={reuseProjectId} projectId={listId} projects={projects} labels={labels} onAdd={onAdd} onAddMany={onAddMany} />
       </div>
     </Popover>

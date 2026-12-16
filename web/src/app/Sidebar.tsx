@@ -1,3 +1,4 @@
+import * as words from './meteor/messages'
 import { Fragment, Suspense, useMemo, useRef, useState } from 'react'
 import { hueFor, Icon, ReadAs, SidebarGroup, SidebarGroupAction, SidebarHeader, SidebarItem, useMediaQuery, useScrollEdges } from '../ui'
 // ProjectHeader imports through this re-export to preserve the entry chunk split (see the bundle budget).
@@ -27,7 +28,7 @@ import { SidebarSchedule } from './calendar/SidebarSchedule'
 import { useShownSpace } from '../lib/sidebarSpace'
 import { shell } from '../lib/shell'
 import { SpaceSwitch } from './SpaceSwitch'
-import { classicPhone, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
+import { classicDesktop, classicPhone, meteorDesktopBuild, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useFeatures } from '../lib/features'
 import { MoreMenu, useDestinations } from './sidebarDestinations'
 import { ProjectsGroup, useProjectEdits, useRevealProject } from './SidebarProjects'
@@ -55,7 +56,8 @@ const HISTORY_SLOT = <><span aria-hidden="true" className="ui-btn ui-btn--icon u
  */
 export const MORE_MENU_QUERY = '(min-width: 48rem) and (pointer: fine)'
 
-export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedback, onAssistant, onSignOut, collapsed = false }: {
+export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedback, onAssistant, onSignOut, captureDocked, collapsed = false }: {
+  captureDocked?: boolean
   route: Route
   user: User
   /** Add task (add-task-button D1): what `q` does here. */
@@ -79,11 +81,12 @@ export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedb
   const space = useShownSpace(route.view)
   // All workspaces shows its three destinations and nothing else (all-workspaces D8).
   const all = workspace.all
-  const classic = classicPhone.use()
   const hints = useShortcutHints()
   const moreAsMenu = useMediaQuery(MORE_MENU_QUERY)
   // Below 768 px the sidebar is the phone drawer, under a tab bar with Today, Inbox and Upcoming (phone-v2 D7).
   const drawer = !useMediaQuery('(min-width: 48rem)')
+  const classicChoice = drawer ? classicPhone : classicDesktop
+  const classic = classicChoice.use()
   // The installed app's own window has no browser bar (installed-app-history D2); a native shell draws its own Back.
   const installed = (useMediaQuery('(display-mode: standalone)') || (navigator as Navigator & { standalone?: boolean }).standalone === true) && shell() === null
   const projectCountMode = useMediaQuery('(pointer: coarse)') ? 'always' : 'hover'
@@ -150,15 +153,15 @@ export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedb
       {/* The block above the groups: its top padding, not the scroller's, keeps a focus ring's room at the top edge while the group headers stick at 0. */}
       <div className="pt-1">
         <SpaceSwitch space={space} collapsed={collapsed} />
-        {meteorPhoneBuild() && drawer && classic && !all && user.role === 'owner' && (
-          <SidebarItem icon="sparkles" label="切换到流星日程" collapsed={collapsed} onClick={() => {
+        {(drawer ? meteorPhoneBuild() : meteorDesktopBuild()) && classic && !all && user.role === 'owner' && (
+          <SidebarItem icon="sparkles" label={words.switchHome} collapsed={collapsed} onClick={() => {
             meteorSelection.set({ mode: 'day', day: null })
-            classicPhone.set(false)
+            classicChoice.set(false)
             navigateFromSidebar({ view: 'today' })
           }} />
         )}
-        {!all && space === 'tasks' && (
-          <SidebarItem icon="sparkles" label="智能录入" collapsed={collapsed} onClick={() => meteorRequest.set('sidebar')} data-meteor-launch />
+        {!all && !captureDocked && space === 'tasks' && (
+          <SidebarItem icon="sparkles" label={words.capture} collapsed={collapsed} onClick={() => meteorRequest.set('sidebar')} data-meteor-launch />
         )}
         {space === 'notes' ? (
           <nav className="space-y-0.5" aria-label={t('Notes')} data-sidebar-primary>

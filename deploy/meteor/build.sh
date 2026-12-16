@@ -19,7 +19,7 @@ fi
 (
     cd web
     npm run typecheck
-    VITE_METEOR_PHONE=1 ./node_modules/.bin/vite build --emptyOutDir false
+    VITE_METEOR_PHONE=1 VITE_METEOR_DESKTOP=1 ./node_modules/.bin/vite build --emptyOutDir false
     node scripts/app-manifest.mjs
     node scripts/compress-dist.mjs
 )
