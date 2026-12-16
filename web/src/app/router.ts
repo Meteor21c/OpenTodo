@@ -27,7 +27,7 @@ export type Route =
   // The Calendar's Plan mode (planner-view D1): the span starts on `date`, today when absent.
   | { view: 'plan'; date?: string }
   | { view: 'completed' }
-  | { view: 'assigned' }
+  | { view: 'assigned'; overview?: boolean }
   | { view: 'project'; id: string }
   | { view: 'task'; id: string; asTask?: boolean }
   | { view: 'label'; id: string }
@@ -44,7 +44,7 @@ export type Route =
     /** The routines of one project (routines-shared D12): the list filtered, or a new routine of it. */
     project?: string }
   // All projects (sidebar-favourites D6): /projects, and /projects#archived with the archived projects open.
-  | { view: 'projects'; archived?: boolean }
+  | { view: 'projects'; archived?: boolean; overview?: boolean }
   | { view: 'filter'; q?: string }
   | { view: 'views' }
   | { view: 'view'; id: string }
@@ -207,6 +207,10 @@ export function parseRoute(pathname: string): Route {
       return { view: 'today' }
     case 'completed':
       return { view: 'completed' }
+    case 'collaboration':
+      return { view: 'assigned', overview: true }
+    case 'lists':
+      return { view: 'projects', overview: true }
     case 'assigned':
       return { view: 'assigned' }
     case 'day':
@@ -437,7 +441,10 @@ export function routePath(r: Route): string {
       return `/settings/appearance/themes/${encodeURIComponent(r.id)}`
     case 'import':
       return '/settings/import'
+    case 'assigned':
+      return r.overview ? '/collaboration' : '/assigned'
     case 'projects':
+      if (r.overview) return '/lists'
       return r.archived ? '/projects#archived' : '/projects'
     case 'feed':
       return '/updates'

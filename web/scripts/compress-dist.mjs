@@ -5,7 +5,7 @@
 // embeds one form only, the server sends it with Content-Encoding: gzip (and
 // decodes it for the rare client without gzip), and the browser, websign and the
 // signed list all see the bytes it decodes to.
-import { readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { constants, gzipSync } from 'node:zlib'
@@ -16,7 +16,7 @@ const MIN_BYTES = 1024
 const MAX_RATIO = 0.9
 
 /** Replaces files under dist/assets by their gzip form; returns the files compressed and the bytes before and after. */
-export function compressDist(dist) {
+export function compressDist(dist, originals = null) {
   const dir = path.join(dist, 'assets')
   let files = 0, raw = 0, packed = 0
   for (const name of readdirSync(dir)) {
@@ -27,13 +27,17 @@ export function compressDist(dist) {
     const gz = gzipSync(body, { level: constants.Z_BEST_COMPRESSION })
     if (gz.length > body.length * MAX_RATIO) continue
     writeFileSync(file + '.gz', gz)
-    unlinkSync(file)
+    if (originals) renameSync(file, path.join(originals, name))
+    else unlinkSync(file)
     files++; raw += body.length; packed += gz.length
   }
   return { files, raw, packed }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { files, raw, packed } = compressDist(path.join(repoRoot, 'internal/web/dist'))
+  const originals = process.argv[2] === '--keep-originals' ? process.argv[3] : null
+  if (process.argv[2] && !originals) throw new Error('expected --keep-originals <empty directory>')
+  if (originals && readdirSync(originals).length !== 0) throw new Error('originals directory must be empty')
+  const { files, raw, packed } = compressDist(path.join(repoRoot, 'internal/web/dist'), originals)
   console.log(`compress-dist: ${files} files, ${(raw / 1e6).toFixed(2)} MB → ${(packed / 1e6).toFixed(2)} MB gzip`)
 }

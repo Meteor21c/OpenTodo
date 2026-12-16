@@ -101,3 +101,24 @@ export function daySummary(rows: AgendaRow[], next: Map<string, Reminder>, day: 
   if (item) return prefix + (item.time ? item.time + ' ' : '') + item.task.title + '。'
   return prefix + '点开查看日程。'
 }
+
+// A task whose only hard date is a deadline deserves an action, even on an
+// empty Today. Never offer to overwrite an existing schedule or duplicate Today.
+export function horizon(tasks: readonly Task[], today: string, zone: string) {
+  const last = addDaysISO(today, 7)
+  const deadlines: AgendaRow[] = [], upcoming: AgendaRow[] = []
+  for (const task of tasks) {
+    if (task.completed_at || task.deleted_at || task.skipped || inToday(task, today)) continue
+    const due = localDueOf(task.due, zone)
+    const deadline = task.deadline
+    if (deadline && deadline > today && deadline <= last && (!due || deadline < due.date)) {
+      deadlines.push({ task, date: deadline, time: '', deadline: true, late: false })
+      continue
+    }
+    const date = due?.date ?? upcomingDate(task, today)
+    if (date && date > today && date <= last) upcoming.push({ task, date, time: due?.time ?? '', deadline: false, late: false })
+  }
+  const order = (a: AgendaRow, b: AgendaRow) => a.date!.localeCompare(b.date!) ||
+    (a.time || '24:00').localeCompare(b.time || '24:00') || a.task.position - b.task.position
+  return { deadlines: deadlines.sort(order), upcoming: upcoming.sort(order) }
+}

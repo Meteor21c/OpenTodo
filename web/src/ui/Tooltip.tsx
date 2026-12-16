@@ -99,7 +99,7 @@ export function Tooltip({ label, shortcut, side = 'bottom', children, delay = 40
   const control = cloneElement(child, {
     ref: (el: HTMLElement | null) => {
       anchor.current = el
-      const r = (child as unknown as { ref?: unknown }).ref ?? (child.props.ref as unknown)
+      const r = child.props.ref
       if (typeof r === 'function') r(el)
       else if (r && typeof r === 'object') (r as { current: HTMLElement | null }).current = el
     },

@@ -21,7 +21,8 @@ fi
     npm run typecheck
     VITE_METEOR_PHONE=1 VITE_METEOR_DESKTOP=1 ./node_modules/.bin/vite build --emptyOutDir false
     node scripts/app-manifest.mjs
-    node scripts/compress-dist.mjs
+    # Archive this build's uncompressed files outside the embedded distribution.
+    node scripts/compress-dist.mjs --keep-originals "$(mktemp -d "$PWD/../bin/original-assets.XXXXXX")"
 )
 go run ./cmd/websign sign internal/web/dist
 node deploy/meteor/verify.mjs

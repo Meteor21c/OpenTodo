@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto'
 import { describe, expect, it } from 'vitest'
 import { useDatabase } from './db'
 import { viewerZone } from './dates'
-import { daySummary, fireLabel, monthDays, moveMonth, nextReminders, schedule, weekDays } from './meteorAgenda'
+import { daySummary, fireLabel, horizon, monthDays, moveMonth, nextReminders, schedule, weekDays } from './meteorAgenda'
 import type { Reminder, Task } from './types'
 import { resolveStartView, setStartView } from './views'
 
@@ -15,6 +15,19 @@ const zone = viewerZone()
 const noon = new Date(2026, 11, 16, 12).getTime()
 
 describe('Meteor phone agenda', () => {
+  it('keeps the next seven days distinct from today and warns once about unplanned or late work', () => {
+    const next = '2026-12-17', last = '2026-12-23', later = '2026-12-24'
+    const rows = [task('今天', { due: { date: day } }), task('未排期', { deadline: next }),
+      task('上限', { deadline: last }), task('来不及', { deadline: next, due: { date: later } }),
+      task('按时', { deadline: last, due: { date: next } }), task('之后', { deadline: later }),
+      task('完成', { deadline: next, completed_at: noon }), task('已删', { deadline: next, deleted_at: noon }),
+      task('最后一天', { due: { date: last } }), task('无时间', {})]
+    const { deadlines, upcoming } = horizon(rows, day, zone)
+    expect(deadlines.map(r => r.task.id)).toEqual(['未排期', '来不及', '上限'])
+    expect(upcoming.map(r => r.task.id)).toEqual(['按时', '最后一天'])
+    expect(horizon([], day, zone)).toEqual({ deadlines: [], upcoming: [] })
+  })
+
   it('keeps a saved start view ahead of the owner phone fallback, without changing desktop defaults', async () => {
     useDatabase('meteor-start-' + Date.now())
     expect(await resolveStartView('today')).toMatchObject({ view: 'today' })

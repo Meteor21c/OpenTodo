@@ -7,6 +7,7 @@
 // prepared before that, in idle moments once the page has been left alone
 // (PaletteWarmer, list-rendering-at-scale D6).
 import { useEffect, useState } from 'react'
+import { focusMeteorInput } from '../../lib/meteorRequest'
 import { overlayDepth } from '../../ui'
 import { listState } from '../listActions'
 import { useShortcutScope } from '../shortcuts'
@@ -51,7 +52,7 @@ export function useCommandBar() {
     // Global entries reach open dialogs: those keep the key.
     'list.quick-add': () => {
       if (overlayDepth() > 0) return false
-      quickAdd()
+      if (!focusMeteorInput()) quickAdd()
     },
     // The same popup from every screen (GitHub issue 2133); the screen still gives its defaults.
     'list.quick-add-bar': () => {
@@ -60,7 +61,7 @@ export function useCommandBar() {
     },
   })
   return {
-    open, loaded, mode, win, openSearch: () => show('search'), quickAdd, close: () => setOpen(false),
+    open, loaded, mode, win, openSearch: () => show('search'), quickAdd, manualAdd: () => show('add'), close: () => setOpen(false),
     /** Prepare the search index now (PaletteWarmer); false again once it is done. */
     warm: warm && !open, warmed: () => setWarm(false),
   }

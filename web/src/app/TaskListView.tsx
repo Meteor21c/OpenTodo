@@ -66,7 +66,7 @@ const NO_DONE: Map<string, Task[]> = new Map()
 const TimelineView = preloadable(() => import('./TimelineView').then((m) => ({ default: m.TimelineView })))
 export const preloadTimeline = TimelineView.preload
 
-export function TaskListView({ route, userId, userRole }: { route: ListRoute; userId?: string; userRole?: AccountRole }) {
+export function TaskListView({ route, userId, userRole, meteor }: { route: ListRoute; userId?: string; userRole?: AccountRole; meteor?: boolean }) {
   const s = useListScreen(route, userId, userRole)
   const {
     m, workspaceName, rows, taskGroups, groups, columns, board, timeline, projectId, today, taskMap, isReadOnly, viewMode,
@@ -95,7 +95,8 @@ export function TaskListView({ route, userId, userRole }: { route: ListRoute; us
   const headerProject = route.view === 'project' ? currentProject : undefined
   const projectCalendar = headerProject && viewMode === 'calendar'
   // Sidebar navigation can replace the header while keeping the quick add row mounted (#2212).
-  const quickAddTop = useStickyQuickAdd(quickAddRow, ready && route.view !== 'completed' && !projectCalendar,
+  const showQuickAdd = route.view !== 'completed' && (!meteor || m.projectReadOnly || isReusable(currentProject))
+  const quickAddTop = useStickyQuickAdd(quickAddRow, ready && showQuickAdd && !projectCalendar,
     headerProject ? `project:${headerProject.id}` : route.view)
   if (route.view === 'project' && m.projects.length > 0 && !currentProject) return <MissingTarget kind="project" />
   if (route.view === 'label' && m.labels.length > 0 && (!currentLabel || currentLabel.deleted_at)) return <MissingTarget kind="label" />
@@ -115,7 +116,7 @@ export function TaskListView({ route, userId, userRole }: { route: ListRoute; us
             <ListHeader route={route} title={title} label={currentLabel} meta={meta} subtitle={methodSubtitle} briefing={briefing} actions={pageActions} phone={phone ? phoneActions : null} agenda={agenda.toggle} upcomingEvents={upcomingCal.toggle} />
           )}
 
-          {route.view !== 'completed' && (
+          {showQuickAdd && (
             // Sticks under the page header from 768 px, so adding never needs a scroll back up (add-position D4).
             <div ref={quickAddRow} style={{ top: quickAddTop.top, '--below-head-gap': `${quickAddTop.gap}px` } as CSSProperties} className={`mb-3 pb-2 ${STICKY_QUICK_ADD}`} data-quick-add-row>
               {m.projectReadOnly ? <ReadOnlyQuickAdd /> : (

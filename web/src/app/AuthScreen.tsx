@@ -1,4 +1,6 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
+import { type FormEvent, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy } from '../lib/lazy'
+import { meteorDesktopBuild, meteorPhoneBuild } from '../lib/meteorRequest'
 import { api, ApiError, OIDC_START_URL } from '../lib/api'
 import { conditionalMediationAvailable, getPasskey, isCancellation, PasskeyDomainError, passkeysSupported } from '../lib/passkeys'
 import { sandboxErrorMessage, startSandbox } from '../lib/demo'
@@ -368,8 +370,11 @@ function OrDivider() {
   )
 }
 
+const MeteorSignIn = lazy(() => import('./meteor/SignInFrame'))
+
 /** The sign-in card frame shared by the password and code steps. */
 export function AuthCard({ children }: { children: React.ReactNode }) {
+  if (meteorDesktopBuild() || meteorPhoneBuild()) return <Suspense fallback={null}><MeteorSignIn>{children}</MeteorSignIn></Suspense>
   return (
     <div className="flex min-h-full items-start justify-center bg-canvas p-6 pt-[max(1.5rem,var(--safe-top))] sm:items-center">
       <div className="w-full max-w-sm rounded-card border border-default bg-surface p-6 shadow-1">

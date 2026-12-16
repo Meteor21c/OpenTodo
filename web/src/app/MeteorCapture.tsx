@@ -1,18 +1,23 @@
-// A Chinese capture starts with plain text. Only the AI button may send it;
-// neither path writes anything until all drafts have been reviewed.
+// The composer never sends keystrokes. A submission may use AI only on an
+// available, consented account. The separate review owns the one write action.
 import * as words from './meteor/messages'
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import { instantToLocalDue, localDueOf, logicalToday } from '../lib/dates'
-import { useEncryption } from '../lib/e2ee'
-import { useLabels } from '../lib/localData'
-import { captureDue, captureError, capturePrefs, saveCapture, saveCapturePrefs, type CapturePrefs } from '../lib/meteorCapture'
-import { classicPhone, createReview, meteorPhoneBuild, meteorRequest, meteorSelection, type CaptureReview } from '../lib/meteorRequest'
-import { useOnline } from '../lib/online'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { instantToLocalDue, viewerZone } from '../lib/dates'
+import { useLabels, useMembershipMapOrLoading, useProjectsLoaded, useWorkspaceState } from '../lib/localData'
+import { DestinationChanged, captureDue, captureError, capturePrefs, saveCapture, saveCapturePrefs, type CapturePrefs } from '../lib/meteorCapture'
+import { meteorRequest, meteorSelection } from '../lib/meteorRequest'
+import { createReview, type Destination } from '../lib/meteorReview'
+import { visibleProjects } from '../lib/projects'
+import { isReusable } from '../lib/reusable'
+import { canEditTask } from '../lib/sharing'
+import type { Route } from './router'
 import { relativeFireAt } from '../lib/reminderTime'
 import type { User } from '../lib/types'
 import { parseCapture, type CaptureTask } from '../meteor/parse'
-import { Button, DESKTOP_HEADER_QUERY, useMediaQuery, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
+import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
 import CaptureCards from './meteor/CaptureCards'
+import { useCaptureAccess } from './meteor/useCaptureAccess'
+import { targetChoices } from './meteor/targets'
 import { showBulkToast } from './bulk/toastStore'
 import { QUICK_ADD_DRAFT_KEYS, readQuickAddDraft, writeQuickAddDraft } from './quickadd/draft'
 
@@ -42,12 +47,12 @@ function Preferences({ value, change }: { value: CapturePrefs; change: (p: Captu
 
 function ReminderPreview({ task }: { task: CaptureTask }) {
   if (task.reminderMinutes === null || captureError(task)) return null
-  const due = captureDue(task.due)
+  const due = captureDue(task.due, task.zone)
   const ms = relativeFireAt(due, -task.reminderMinutes)
   if (!due || ms === null) return null
   const when = instantToLocalDue(ms, due.tz)
   return <p className="text-meta text-muted">
-    {task.urgent ? '闹钟' : '通知'} · {when.date} {when.time}{due.tz ? words.beijing : words.allDayLocal}
+    {task.urgent ? '闹钟' : '通知'} · {when.date} {when.time}{due.tz ? words.zoneName(due.tz) : words.allDayLocal}
     {ms <= Date.now() && <span className="text-danger">{' ' + words.pastReminder}</span>}
   </p>
 }
@@ -56,6 +61,10 @@ function TaskEditor({ task, index, choices, change, remove }: {
   task: CaptureTask; index: number; choices: string; change: (patch: Partial<CaptureTask>) => void; remove: () => void
 }) {
   const [date, time = ''] = task.due.split('T')
+  const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
+  const available = projects && memberships ? visibleProjects(projects).filter(p => !isReusable(p) && canEditTask({ project_id: p.id }, memberships)) : []
+  const members = task.projectId && memberships?.get(task.projectId)?.members
+  const missing = task.projectId && !available.some(p => p.id === task.projectId)
   const mode = task.reminderMinutes === null ? 'none' : task.urgent ? 'alarm' : 'notify'
   const error = captureError(task)
   return <fieldset className="min-w-0 space-y-3 border-t border-default py-4">
@@ -71,7 +80,7 @@ function TaskEditor({ task, index, choices, change, remove }: {
         const next = e.target.value
         change(next ? { due: time ? next + 'T' + time : next } : { due: '', reminderMinutes: null, urgent: false })
       }} /></Field>
-      <Field label={words.time} className="min-w-0">
+      <Field label={words.time + words.zoneName(task.zone)} className="min-w-0">
         <Input type="time" className="min-w-0" disabled={!date} value={time}
           onChange={(e) => change({ due: e.target.value ? date + 'T' + e.target.value : date })} />
       </Field>
@@ -92,6 +101,27 @@ function TaskEditor({ task, index, choices, change, remove }: {
       </Field>
     </div>
     <ReminderPreview task={task} />
+    <Field label={words.deadline}><Input type="date" value={task.deadline ?? ''} onChange={e => change({ deadline: e.target.value })} /></Field>
+    {task.deadline && date > task.deadline && <p className="mt-late">{words.lateSchedule}</p>}
+    {(!!available.length || !!task.projectId) && <div className="grid grid-cols-2 gap-3">
+      <Field label={words.project} className="min-w-0">
+        <Select value={task.projectId ?? ''} onChange={e => {
+          const id = e.target.value
+          change({ projectId: id || undefined, shared: !!id && memberships?.has(id), assigneeId: undefined })
+        }}>
+          <option value="">{words.personalProject}</option>
+          {missing && <option value={task.projectId} disabled>{words.chooseAgain}</option>}
+          {available.map(p => <option key={p.id} value={p.id}>{memberships?.has(p.id) ? '共享 · ' : ''}{p.name}</option>)}
+        </Select>
+      </Field>
+      <Field label={words.assignee} className="min-w-0">
+        <Select disabled={!members} value={task.assigneeId ?? ''} onChange={e => change({ assigneeId: e.target.value || undefined })}>
+          <option value="">{members ? words.unclaimed : '自己'}</option>
+          {members && members.map(m => <option key={m.userId} value={m.userId}>{m.name || m.email}</option>)}
+        </Select>
+      </Field>
+    </div>}
+    {task.shared && <p className="mt-note">{words.shareHint}</p>}
     <div className="grid gap-3 sm:grid-cols-3">
       <Field label={words.category}><Input list={choices} maxLength={48} placeholder={words.uncategorized} value={task.project}
         onChange={(e) => change({ project: e.target.value })} /></Field>
@@ -103,15 +133,13 @@ function TaskEditor({ task, index, choices, change, remove }: {
   </fieldset>
 }
 
-export default function MeteorCapture({ user, fromSheet, docked = false, review }: {
-  user: Pick<User, 'id' | 'role'>; fromSheet: boolean; docked?: boolean; review?: CaptureReview
+export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, route, manual, active = true }: {
+  active?: boolean
+  user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; route?: Route; manual?: () => void
 }) {
-  const classic = classicPhone.use()
-  const phone = !useMediaQuery(DESKTOP_HEADER_QUERY) && meteorPhoneBuild() && !classic && user.role === 'owner'
   const [sheet] = useState(() => fromSheet ? readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet) : null)
-  const [capture] = useState(() => review ?? createReview(sheet?.value))
-  const { text, preview, editing, error, saving } = useSyncExternalStore(capture.subscribe, capture.read)
-  const setText = (text: string) => capture.change({ text, error: '' })
+  const [capture] = useState(() => createReview(sheet?.value, user.id, scopeKey))
+  const { text, preview, editing, error, saving, destination, minimised } = useSyncExternalStore(capture.subscribe, capture.read)
   const setError = (error: string) => capture.change({ error })
   const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
   const [parsing, setParsing] = useState(false)
@@ -119,64 +147,92 @@ export default function MeteorCapture({ user, fromSheet, docked = false, review 
   const request = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels()
-  const online = useOnline()
-  const enc = useEncryption()
-  const protectedAccount = enc.enabled || !!enc.migration || enc.recordMissing
-  const canAI = user.role === 'owner' && !protectedAccount && online
-  const options = [...new Set([...categories, ...labels.map((l) => l.name).filter((s) => s.length <= 48)])].slice(0, 32)
+  const { available: canAI, choice, choose, privacy } = useCaptureAccess(user, inline)
+  const selected = meteorSelection.use(), state = useWorkspaceState()
+  const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
+  const project = route?.view === 'project' && memberships && canEditTask({ project_id: route.id }, memberships)
+    ? projects?.find(p => p.id === route.id && !p.archived && !p.deleted_at) : undefined
+  const context: Destination = {
+    day: route?.view === 'today' ? selected.day ?? undefined : route?.view === 'day' ? route.date : undefined,
+    label: route?.view === 'label' ? labels.find(l => l.id === route.id)?.name : undefined,
+    projectId: project?.id, shared: project ? memberships?.has(project.id) : undefined,
+  }
+  const contextKey = JSON.stringify(context)
+  const [pending, setPending] = useState<{ key: string; value: Destination } | null>(null)
+  const target = text ? destination : pending?.key === contextKey ? pending.value : context
+  const targetName = target.projectId && projects?.find(p => p.id === target.projectId)?.name
+  const person = target.projectId && memberships?.get(target.projectId)?.members.find(m => m.userId === target.assigneeId)
+  const contextText = [target.projectId ? (target.shared ? '共享 · ' : '') + (targetName || '项目不可用') : '',
+    target.assigneeId && (person ? person.name || person.email : '成员已变更'), target.day, target.label && '#' + target.label,
+    state.all && !target.projectId ? '默认工作区' : ''].filter(Boolean).join(' · ')
+  function setText(value: string, selected?: Destination) {
+    const next = selected ?? (value ? target : {})
+    setPending(!value && selected ? { key: contextKey, value: selected } : null)
+    capture.change({ text: value, destination: next, error: '' })
+  }
+  const options = useMemo(() => [...new Set([...categories, ...labels.map(l => l.name).filter(s => s.length <= 48)])], [labels])
+  const targets = useMemo(() => targetChoices(projects ?? [], memberships, options), [projects, memberships, options])
   const ready = !!text.trim() && text.length <= 2000 && !busy
   useEffect(() => () => request.current?.abort(), [])
 
   function close() {
     if (busy === 'save') return
     request.current?.abort()
-    if (!docked) meteorRequest.set(null)
+    setParsing(false)
+    if (!inline) meteorRequest.set(null)
   }
   async function parse(useAI: boolean) {
-    if (!ready || (useAI && !canAI)) return
+    if (!ready || (useAI && !canAI) || request.current) return
     const controller = new AbortController()
     request.current = controller
     setParsing(true)
     setError('')
     try {
-      const result = await parseCapture({ text: text.trim(), projects: prefs.autoClassify ? options : [], ...prefs, useAI, signal: controller.signal })
+      // Never send names collected from several workspaces. An explicit label
+      // is also applied locally and needs no classification by a provider.
+      const projects = prefs.autoClassify && !target.label ? state.all && useAI ? categories : options : []
+      const result = await parseCapture({ text: text.trim(), projects, ...prefs, zone: viewerZone(), selectedDay: target.day, useAI, signal: controller.signal })
       if (controller.signal.aborted) return
-      if (result.tasks.length) capture.change({ preview: result })
+      if (result.tasks.length) capture.change({ minimised: false, preview: { ...result, tasks: result.tasks.map(task => ({
+        ...task,
+        project: target.label || task.project, projectId: target.projectId, shared: target.shared, assigneeId: target.assigneeId,
+      })) } })
       else setError('还没找到事项，请补充要做的事。')
     } catch {
       if (!controller.signal.aborted) setError('整理失败，原文已保留。请重试或选择本地整理。')
     } finally {
+      if (request.current === controller) request.current = null
       if (!controller.signal.aborted) setParsing(false)
     }
   }
   async function save() {
-    if (busy || !preview || preview.tasks.some(captureError)) return
+    if (busy || capture.read().saving || !preview || preview.tasks.some(captureError)) return
     capture.change({ saving: true, error: '' })
     try {
-      const added = await saveCapture(preview.tasks)
+      const added = await saveCapture(preview.tasks, scopeKey)
       if (sheet?.value && !sheet.notes && readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet)?.value === sheet.value) {
         writeQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet, { value: '' })
       }
-      if (docked || meteorRequest.get() === 'phone') {
-        const date = localDueOf(captureDue(preview.tasks[0].due))?.date
-        meteorSelection.set({ mode: date ? 'day' : 'list', day: date && date !== logicalToday() ? date : null })
-      }
       showBulkToast(added.label, added.undoId)
-      if (docked) capture.change({ preview: null, text: '', saving: false, editing: null })
-      else meteorRequest.set(null)
-    } catch {
-      capture.change({ saving: false, error: '保存失败，预览已保留。请检查设备存储后再试。' })
+      capture.change({ preview: null, text: '', saving: false, editing: null, destination: {}, error: '' })
+      if (!inline) meteorRequest.set(null)
+    } catch (err) {
+      capture.change({ saving: false, error: err instanceof DestinationChanged ?
+        '工作区、项目权限或成员有变化，请重新选择项目和负责人。' : '保存失败，预览已保留。请检查设备存储后再试。' })
     }
   }
   function revise(tasks: CaptureTask[]) {
     if (!preview || busy) return
     capture.change({ preview: tasks.length ? { ...preview, tasks } : null, error: '' })
   }
-  const privacy = canAI ? '选择 AI 整理后，本段文字、启用的分类名称和提醒偏好会发送给已配置的模型。本地整理无需联网。' :
-    protectedAccount ? '加密账号仅在本机整理。' : !online ? '设备已离线，仍可在本机整理。' : '当前账号使用本地整理。'
   const preferences = <Preferences value={prefs} change={(value) => { setPrefs(value); saveCapturePrefs(user.id, value) }} />
   const suggestions = <datalist id={choices}>{options.map((item) => <option key={item} value={item} />)}</datalist>
-  if (phone || docked) return <CaptureCards docked={docked} text={text} changeText={setText}
+  if (inline) return <CaptureCards active={active} text={text} changeText={setText} contextText={contextText}
+    clearContext={() => setText(text, {})} manual={manual} choice={choice} targets={targets}
+    canClear={!!(target.day || target.projectId || target.label)} pick={(rest, patch) => setText(rest, { ...target, ...patch })}
+    choose={choose}
+    minimised={minimised} setMinimised={minimised => capture.change({ minimised })}
+    discard={() => capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' })}
     editing={editing} setEditing={value => capture.change({ editing: value })}
     canAI={canAI} ready={ready} busy={busy} error={error} preview={preview} privacy={privacy} preferences={preferences}
     parse={parse} save={save} close={close} revise={revise} editor={(task, index, change, remove) =>

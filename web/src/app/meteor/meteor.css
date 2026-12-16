@@ -8,7 +8,8 @@
   --dim:light-dark(#717d94,#a4aec1);
   --hair:light-dark(#e8ebf1,#333943);
   --tone:light-dark(#eff2f7,#2c313d);
-  --blue:var(--mt-accent,#1871ee);
+  --solid:var(--mt-accent,#1871ee);
+  --blue:light-dark(color-mix(in srgb,var(--solid) 92%,black),color-mix(in srgb,var(--solid) 55%,white));
   --tint:color-mix(in srgb,var(--blue) 9%,var(--base));
   --glass:light-dark(#ffffffb0,#25314a9e);
   --glass2:light-dark(#ffffffa1,#8e9cc34d);
@@ -26,9 +27,8 @@
 }
 [data-meteor-mode=dark]{color-scheme:dark}
 [data-meteor-mode=light]{color-scheme:light}
-body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
-[data-main-scroller][data-meteor-home]{scroll-padding-bottom:calc(155px + var(--safe-bottom));scrollbar-width:none}
-.meteor-ui.mt-page{min-height:100%;padding-bottom:calc(160px + var(--safe-bottom));background:var(--plain);isolation:isolate}
+[data-main-scroller][data-meteor-home]{scroll-padding-bottom:24px;scrollbar-width:thin}
+.meteor-ui.mt-page{min-height:100%;padding-bottom:28px;background:var(--plain);isolation:isolate}
 .meteor-ui :where(button){text-align:inherit;touch-action:manipulation;min-width:0;cursor:pointer}
 .meteor-ui button:not(:disabled):active{opacity:.68}
 .meteor-ui button:disabled{opacity:.45;cursor:default}
@@ -44,7 +44,9 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
 .meteor-ui .mt-backdrop{position:absolute;inset:0 0 auto;width:100%;height:calc(var(--safe-top) + 151px);background:linear-gradient(var(--tint),var(--plain));pointer-events:none;overflow:hidden;z-index:-1}
 .meteor-ui .mt-land{width:100%;height:100%;display:block}
 .meteor-ui .mt-intro{display:flex;align-items:flex-start;justify-content:space-between;padding:11px 5px 12px}
-.meteor-ui .mt-h1{font-size:34px;line-height:1.13;letter-spacing:-1.2px;font-weight:720}
+.meteor-ui .mt-intro [data-page-header]{margin:0;padding:0;background:transparent;backdrop-filter:none}
+.meteor-ui .mt-intro [data-page-header-row]{min-height:0;gap:0}
+.meteor-ui .mt-intro [data-page-title]{color:var(--fg);font-size:34px;line-height:1.13;letter-spacing:-1.2px;font-weight:720}
 .meteor-ui .mt-subdate{display:flex;align-items:center;gap:6px;color:light-dark(#4b5c75,#d8e3fa);font-size:13px;font-weight:500;min-height:28px;margin-top:2px;white-space:pre}
 .meteor-ui .mt-tools{display:flex;align-items:center;gap:10px;align-self:flex-start;padding-top:2px}
 .meteor-ui .mt-glass{height:35px;width:35px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;color:var(--fg);background:var(--glass);box-shadow:0 2px 6px #213a6112,inset 0 .8px 1px var(--glass2),inset 0 0 0 .65px var(--glass2);backdrop-filter:blur(16px)}
@@ -55,7 +57,7 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
 .meteor-ui .mt-date i{display:block;width:3.5px;height:3.5px;margin-top:-2.5px;border-radius:50%;background:transparent}
 .meteor-ui .mt-date i.has{background:color-mix(in srgb,var(--dim) 47%,transparent)}
 .meteor-ui .mt-date.cur strong,.meteor-ui .mt-date.sel small{color:var(--blue);font-weight:600}
-.meteor-ui .mt-date.sel strong{background:var(--blue);color:white;font-weight:600;box-shadow:0 3px 9px color-mix(in srgb,var(--blue) 20%,transparent),inset 0 1.5px 2.5px #ffffff38}
+.meteor-ui .mt-date.sel strong{background:var(--solid);color:white;font-weight:600;box-shadow:0 3px 9px color-mix(in srgb,var(--blue) 20%,transparent),inset 0 1.5px 2.5px #ffffff38}
 .meteor-ui .mt-date.sel i{background:transparent}
 .meteor-ui .mt-orb{flex-shrink:0;display:inline-grid;place-items:center;position:relative;height:var(--orb,43px);width:var(--orb,43px);border-radius:50%;background:radial-gradient(ellipse at 40% 45%,#ffffff 2%,#d9eaff 23%,transparent 45%),conic-gradient(from 215deg,#79c3ff,#a7f8ff 17%,#91c0ff 30%,#8173fc 48%,#e7aaff 68%,#ffb9c3 80%,#93a5ff 93%,#79c3ff);box-shadow:inset .5px 1px 1.5px #ffffffbb,0 4px 12px #5b8ee236;isolation:isolate}
 .meteor-ui .mt-orb b{position:absolute;inset:4%;border-radius:60% 40% 62% 38%/40% 53% 47% 60%;transform:rotate(31deg);box-shadow:inset 0 1px 1.5px #fff,inset -4px -4px 5px #9464ea89,inset 5px 0 3px #42c7ff85;background:linear-gradient(137deg,#fffc 6%,#b1d4ff88 28%,#fff2 60%,#fcbdffbd);opacity:.98}
@@ -92,14 +94,12 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
 .meteor-ui .mt-toggle span{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;border:1.65px solid var(--check);transition:background .15s,color .15s}
 .meteor-ui .is-done .mt-item{opacity:.55}
 .meteor-ui .is-done .mt-words>strong{text-decoration:line-through}
-.meteor-ui .is-done .mt-toggle span{background:var(--blue);color:#fff;border-color:transparent}
+.meteor-ui .is-done .mt-toggle span{background:var(--solid);color:#fff;border-color:transparent}
 .meteor-ui .mt-blank{display:flex;flex-direction:column;align-items:center;margin-top:26px;gap:8px;color:var(--soft);font-size:14px}
 .meteor-ui .mt-link{display:inline-flex;align-items:center;color:var(--blue);gap:4px;font-size:14px;min-height:44px}
-.meteor-ui .mt-footer{position:fixed;inset:auto var(--safe-right) 0 var(--safe-left);padding:8px 17px max(8px,var(--safe-bottom));background:var(--plain);z-index:3}
-.meteor-ui .mt-footer:before{content:"";pointer-events:none;position:absolute;left:0;right:0;top:-16px;height:17px;background:linear-gradient(transparent,var(--plain))}
 .meteor-ui .mt-compose{border-radius:29px;display:flex;align-items:center;gap:10px;width:100%;height:55px;color:var(--dim);font-size:15px;padding:0 8px 0 17px;position:relative;isolation:isolate;background:linear-gradient(var(--base),var(--base)) padding-box,linear-gradient(105deg,#8fc8ff 0%,#c4beff 53%,#f3c9fa 81%,#ffc9b6) border-box;border:1.35px solid transparent;box-shadow:0 4px 20px #658ce021,-6px -1px 15px #7ed8ff16,5px -2px 17px #f3c2f229}
 .meteor-ui .mt-spark{display:grid;place-items:center;position:relative;color:#676ff9}
-.meteor-ui .mt-cta{margin-left:auto;height:37px;width:37px;display:grid;place-items:center;border-radius:50%;background:var(--blue);color:#fff;box-shadow:inset 0 1.5px 2px #ffffff30}
+.meteor-ui .mt-cta{margin-left:auto;height:37px;width:37px;display:grid;place-items:center;border-radius:50%;background:var(--solid);color:#fff;box-shadow:inset 0 1.5px 2px #ffffff30}
 .meteor-ui .mt-bottom{display:flex;align-items:stretch;width:100%;padding:12px 0 2px;justify-content:space-around;border:0}
 .meteor-ui .mt-bottom .mt-nav-item{display:flex;align-items:center;flex:1;justify-content:center;flex-direction:column;gap:4px;min-height:48px;font-weight:510;font-size:10.5px;color:var(--soft)}
 .meteor-ui .mt-bottom .mt-nav-item[aria-current]{color:var(--blue);font-weight:620}
@@ -123,7 +123,7 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
 .meteor-ui .mt-draft-info.mt-urgent{color:light-dark(#bf5a0d,#ffad68)}
 .meteor-ui .mt-draft-note{font-size:12.5px;line-height:18px;color:var(--dim);margin-top:1px;max-width:100%;overflow-wrap:anywhere}
 .meteor-ui .mt-draft-arrow{align-self:stretch;display:grid;place-items:center;width:37px;flex-shrink:0;color:var(--dim)}
-.meteor-ui .mt-primary{display:flex;align-items:center;justify-content:center;gap:8px;color:white;background:var(--blue);min-height:50px;border-radius:27px;width:100%;text-align:center;font-weight:585;font-size:16px;letter-spacing:-.2px;box-shadow:0 4px 16px color-mix(in srgb,var(--blue) 17%,transparent),inset 0 1px 0 #fff3}
+.meteor-ui .mt-primary{display:flex;align-items:center;justify-content:center;gap:8px;color:white;background:var(--solid);min-height:50px;border-radius:27px;width:100%;text-align:center;font-weight:585;font-size:16px;letter-spacing:-.2px;box-shadow:0 4px 16px color-mix(in srgb,var(--blue) 17%,transparent),inset 0 1px 0 #fff3}
 
 .meteor-ui .mt-month-title{display:flex;justify-content:space-between;align-items:center;padding:0 3px}
 .meteor-ui .mt-month-title button{width:44px;height:44px;display:grid;place-items:center;color:var(--blue)}
@@ -133,7 +133,7 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
 .meteor-ui .mt-month .mt-out{opacity:.45}
 .meteor-ui .mt-filters{display:flex;overflow:auto;scrollbar-width:none;gap:7px;padding:12px 0 3px}
 .meteor-ui .mt-filters button{flex:none;max-width:84%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--base);color:var(--soft);border:1px solid var(--hair);padding:8px 16px;border-radius:20px;font-size:14px}
-.meteor-ui .mt-filters button[aria-pressed=true]{color:#fff;background:var(--blue);border-color:var(--blue)}
+.meteor-ui .mt-filters button[aria-pressed=true]{color:#fff;background:var(--solid);border-color:var(--blue)}
 
 [data-overlay-root]:has(>[data-meteor-sheet]){bottom:var(--vv-bottom,0px);background:#14274440;backdrop-filter:blur(3px) saturate(110%);-webkit-backdrop-filter:blur(3px) saturate(110%)}
 [data-meteor-sheet][data-placement=bottom]{
@@ -175,7 +175,7 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
 .meteor-ui .mt-swatches span{display:grid;place-items:center;width:25px;height:25px;border-radius:50%;color:white}
 .meteor-ui .mt-switch{display:flex;align-items:center;padding:3px;border-radius:30px;background:var(--tone);height:28px;width:46px;margin-left:auto}
 .meteor-ui .mt-switch::before{content:"";display:block;width:22px;height:22px;border-radius:100%;background:white;box-shadow:0 2px 3px #10214715}
-.meteor-ui [aria-checked=true] .mt-switch{justify-content:flex-end;background:var(--blue)}
+.meteor-ui [aria-checked=true] .mt-switch{justify-content:flex-end;background:var(--solid)}
 .meteor-ui .mt-inputzone textarea{background:transparent;border:0;outline:none;padding:0}
 .meteor-ui .mt-use-example{min-height:34px;font-size:13px}
 .meteor-ui .mt-annotated{font-size:16px;line-height:1.55;max-height:145px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -207,12 +207,11 @@ body:has([data-meteor-home]) [data-toast-region]{--toast-lift:140px}
   .meteor-ui .mt-schedules{padding:0 15px}
   .meteor-ui .mt-mast{padding-inline:11px}
   .meteor-ui .mt-brief{margin-inline:12px;width:calc(100% - 24px);gap:9px}
-  .meteor-ui .mt-h1{font-size:30px}
+  .meteor-ui .mt-intro [data-page-title]{font-size:30px}
   .meteor-ui .mt-line{flex-basis:22px}
   .meteor-ui .mt-swatches button{width:34px}
 }
 @media(max-height:555px){
-  body:has([data-meteor-home]) [data-toast-region]{--toast-lift:100px}
   .meteor-ui .mt-bottom{padding-top:3px}
   .meteor-ui .mt-bottom .mt-nav-item{flex-direction:row;min-height:42px;font-size:12px}
   .meteor-ui .mt-compose{height:45px}

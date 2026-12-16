@@ -61,7 +61,9 @@ function PageNotification({ kind, payload }: { kind: string; payload: PagePayloa
  * cache so it shows offline. Choosing a notification opens its task, which marks
  * every notification about that task read.
  */
-export function NotificationBell({ compact = false }: { compact?: boolean } = {}) {
+export function NotificationBell({ compact = false, shortcut }: { compact?: boolean; shortcut?: {
+  className: string; content: (unread: number) => ReactNode
+} } = {}) {
   const dt = useDateTimeFormat()
   const list = useNotifications(50)
   const unread = list.filter((n) => n.readAt === null).length
@@ -71,12 +73,13 @@ export function NotificationBell({ compact = false }: { compact?: boolean } = {}
   const ref = useRef<HTMLButtonElement>(null)
   // The briefing's replies ask for the list (briefing-links D2); on a phone the drawer
   // slides in first, so the list opens once it is in place.
-  useEffect(() => notificationsOpen.subscribe(() => {
+  const primary = !shortcut
+  useEffect(() => primary ? notificationsOpen.subscribe(() => {
     notificationsOpen.take()
     const phone = typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 47.99rem)').matches
     if (phone) setTimeout(() => setOpen(true), DRAWER_MS)
     else setOpen(true)
-  }), [])
+  }) : undefined, [primary])
 
   async function choose(n: AppNotification) {
     // A routine's notice or failed run opens the run (routines-editor D11).
@@ -104,11 +107,13 @@ export function NotificationBell({ compact = false }: { compact?: boolean } = {}
 
   return (
     <>
+      {shortcut ? <button type="button" ref={ref} className={shortcut.className} aria-haspopup="dialog"
+        aria-expanded={open} onClick={() => setOpen(v => !v)}>{shortcut.content(unread)}</button> :
       <Button variant="ghost" icon="bell" className={`touch-target relative text-body ${compact ? 'w-full justify-center px-0' : ''}`} ref={ref} aria-label={unread ? t('Notifications, {unread} unread', { unread }) : t('Notifications')} aria-expanded={open}
         aria-haspopup="dialog" onClick={() => setOpen((v) => !v)} data-notifications>
         {/* One quiet marker (app-shell "Notification bell marker", state-fixes): an accent dot while anything is unread, never a filled count; the name says how many. */}
         {unread > 0 && <span aria-hidden="true" className="absolute inset-e-1 top-1 h-2 w-2 rounded-full bg-accent" data-unread={unread} data-dot />}
-      </Button>
+      </Button>}
       <Popover open={open} onClose={() => setOpen(false)} anchor={ref} label={t('Notifications')} width="sm:w-80" className="py-1">
           {list.length === 0 && <p className="px-3 py-2 text-meta text-faint">{t('No notifications.')}</p>}
           {clearable && (

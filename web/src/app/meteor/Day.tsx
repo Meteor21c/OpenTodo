@@ -1,40 +1,30 @@
 import * as words from './messages'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent } from 'react'
 import { openAssistantWith, useAssistantStatus } from '../../lib/assistantStatus'
 import { addDaysISO } from '../../lib/dates'
-import { assignedToSomeoneElse, withoutArchived } from '../../lib/dayLists'
-import { useLiveTasks } from '../../lib/liveTasks'
-import { useLabels, useMembershipMapOrLoading, useProjectsLoaded, useUserPrefsRow } from '../../lib/localData'
+import { inboxTasks } from '../../lib/inbox'
+import { useAgenda } from './useAgenda'
+import { useLabels, useUserPrefsRow } from '../../lib/localData'
 import { locationLabel, shownLocation, usePlaceRows } from '../../lib/locations'
 import {
   categoryColor, compactDate, dayIndex, daySummary, fireLabel, monthDays, moveMonth, nextReminders,
-  relativeDay, schedule, useAgendaReminders, weekDays, weekNames, type AgendaRow,
+  horizon, relativeDay, useAgendaReminders, weekDays, weekNames, type AgendaRow,
 } from '../../lib/meteorAgenda'
-import { classicDesktop, classicPhone, meteorRequest, meteorSelection, type CaptureReview } from '../../lib/meteorRequest'
+import { focusMeteorInput, meteorSelection } from '../../lib/meteorRequest'
 import { useOnline } from '../../lib/online'
 import { canEditTask } from '../../lib/sharing'
 import { useMinuteNow } from '../../lib/timeEntries'
 import type { Reminder, User } from '../../lib/types'
-import { Icon, type IconName } from '../../ui'
+import { Icon } from '../../ui'
 import { act } from '../actionError'
-import MeteorCapture from '../MeteorCapture'
-import { closeTaskPanel, openTaskPanel, setTaskSplit, usePanelInDialog, usePanelTaskId } from '../panel'
-import { requestQuickAddSheet } from '../QuickAddSheet'
+import { openTaskPanel, setTaskSplit } from '../panel'
 import { navigate } from '../router'
-import { completeWithUndo } from '../undoable'
-import { useToday, useViewerZone } from '../useViews'
-import { colors, look, meteorStyle, Orb, PhoneSheet } from './Elements'
-import DesktopNav from './DesktopNav'
-import dawn from './dawn.svg?inline'
+import { completeWithUndo, setDueWithUndo } from '../undoable'
+import { useLook, meteorStyle, Orb, PhoneSheet } from './Elements'
+import { Masthead } from './Masthead'
 import './desktop.css'
 
-type Mode = 'day' | 'month' | 'list'
-type Panel = 'menu' | 'profile' | 'brief' | null
-type Props = { user: User; onMenu: () => void; onSearch: () => void; navigation?: ReactNode; review?: CaptureReview; onAdd?: () => void }
-const tabs = [
-  ['day', words.day, 'calendar-check'], ['month', words.month, 'calendar-days'],
-  ['list', words.list, 'list'], ['profile', words.profile, 'user-round'],
-] as const
+type Props = { user: User; onMenu: () => void; onSearch: () => void; desktop: boolean }
 
 function Dates({ day, today, marked, month, choose, desktop }: {
   desktop: boolean
@@ -72,7 +62,8 @@ function Dates({ day, today, marked, month, choose, desktop }: {
   </>
 }
 
-function Row({ row, label, editable, reminder, zone, showDate, place }: {
+function Row({ row, label, editable, reminder, zone, showDate, place, planToday }: {
+  planToday?: string
   place: ReturnType<typeof shownLocation>
   row: AgendaRow; label: string; editable: boolean; reminder?: Reminder; zone: string; showDate: boolean
 }) {
@@ -89,6 +80,7 @@ function Row({ row, label, editable, reminder, zone, showDate, place }: {
       <span className="mt-words"><strong>{task.title}</strong>
         <span className="mt-meta">
           {label && <span className="mt-tag">{label}</span>}
+          {task.deadline && !deadline && <span className="mt-due-label">{compactDate(task.deadline)} 截止</span>}
           {late && <span className="mt-late">{words.overdue}</span>}
           {reminder && <>{label && <em>·</em>}<span className={'mt-mini' + (reminder.urgent ? ' mt-urgent' : '')}>
             <Icon name={reminder.urgent ? 'alarm-clock' : 'bell'} size={13} />{fireLabel(reminder, date, zone)}
@@ -98,6 +90,7 @@ function Row({ row, label, editable, reminder, zone, showDate, place }: {
         </span>
       </span>
     </button>
+    {planToday && editable && !task.due && !task.start && <button className="mt-plan" onClick={() => act(setDueWithUndo(task.id, { date: planToday }))}>{words.planToday}</button>}
     <button className="mt-toggle" aria-label={(done ? '恢复 ' : '完成 ') + task.title} aria-pressed={done}
       disabled={!editable} onClick={() => act(completeWithUndo(task.id, !done))}>
       <span>{done && <Icon name="check" size={15} />}</span>
@@ -105,163 +98,95 @@ function Row({ row, label, editable, reminder, zone, showDate, place }: {
   </div>
 }
 
-function Options({ user, onMenu, onSearch, onAdd, navigation, close, profile, day }: Props & { close: () => void; profile: boolean; day: string }) {
-  const theme = look.use()
-  const actions: [IconName, string, () => void][] = profile ? [
-    ['settings', '账号与设置', () => navigate({ view: 'settings' })],
-    ['menu', words.allFeatures, onMenu], ['rotate-ccw', '切换到经典界面', () => (navigation ? classicDesktop : classicPhone).set(true)],
-  ] : [
-    ['search', words.searchTasks, onSearch], ['plus', '手动添加事项', onAdd ?? (() => requestQuickAddSheet())],
-    ['inbox', '收件箱', () => navigate({ view: 'inbox' })],
-    ['calendar-range', '完整日历', () => navigate({ view: 'month', date: day })],
-    ['menu', words.allFeatures, onMenu],
-  ]
-  return <PhoneSheet title={profile ? words.profile : words.more} onClose={close}>
-    {profile && <>
-      <div className="mt-person"><b>{user.name || words.brand}</b><span>{user.email}</span></div>
-      <div className="mt-options">
-        <div className="mt-segment">{(['auto', 'light', 'dark'] as const).map((mode, i) =>
-          <button key={mode} aria-pressed={theme.mode === mode} onClick={() => look.set({ ...theme, mode })}>
-            {['跟随应用', '浅色', '深色'][i]}
-          </button>)}</div>
-        <div className="mt-option">{words.accent}<div className="mt-swatches">{colors.map((accent, i) =>
-          <button key={accent} aria-label={['蓝色', '紫色', '绿色', '橙色'][i]} aria-pressed={theme.accent === accent}
-            onClick={() => look.set({ ...theme, accent })}><span style={{ background: accent }}>
-              {theme.accent === accent && <Icon name="check" size={16} />}</span></button>)}</div></div>
-        <button className="mt-option" role="switch" aria-checked={theme.sky} onClick={() => look.set({ ...theme, sky: !theme.sky })}>
-          {words.sky}<span className="mt-switch" /></button>
-      </div>
-    </>}
-    <div className="mt-options">{actions.map(([icon, title, action]) =>
-      <button className="mt-option" key={title} onClick={() => { close(); action() }}><Icon name={icon} size={19} />
-        {title}<Icon name="chevron-right" size={17} /></button>)}</div>
-  </PhoneSheet>
-}
-
-export default function Day(props: Props) {
-  const { user, navigation } = props
-  const desktop = !!navigation
-  const [full, setFull] = useState(false)
-  const [folded, setFolded] = useState(false)
-  const feed = useRef<HTMLDivElement>(null)
-  const panelTask = usePanelTaskId(), inDialog = usePanelInDialog()
+export default function Day({ user, desktop, onMenu, onSearch }: Props) {
+  const { today, day, zone, selected, open, done, marked, personal, memberships, loaded } = useAgenda(user.id)
+  const [month, setMonth] = useState(false)
+  const [brief, setBrief] = useState(false)
+  const [completedFor, setCompletedFor] = useState<typeof selected | null>(null)
+  const [limit, setLimit] = useState(60)
+  const completed = completedFor === selected
+  const home = useRef<HTMLDivElement>(null)
   const taskOpen = useUserPrefsRow()?.task_open
   useEffect(() => {
     if (desktop && taskOpen !== 'page' && taskOpen !== 'dialog') return setTaskSplit(true)
   }, [desktop, taskOpen])
-  const detail = !!panelTask && !inDialog
-  const places = usePlaceRows()
+  const theme = useLook(), places = usePlaceRows(), labels = useLabels()
+  const now = useMinuteNow(true), assistant = useAssistantStatus(), online = useOnline()
   const placeMap = useMemo(() => new Map(places.map(p => [p.id, p])), [places])
-  const selected = meteorSelection.use(), theme = look.use()
-  const today = useToday(), zone = useViewerZone(), now = useMinuteNow(true)
-  const { mode } = selected, day = selected.day ?? today
-  const isList = mode === 'list', isMonth = mode === 'month'
-  const [panel, setPanel] = useState<Panel>(null)
-  const [completedFor, setCompletedFor] = useState<typeof selected | null>(null)
-  const completed = completedFor === selected
-  const [limit, setLimit] = useState(60)
-  const home = useRef<HTMLDivElement>(null)
-  const tasks = useLiveTasks(), projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
-  const labels = useLabels(), assistant = useAssistantStatus(), online = useOnline()
-  const activeLabel = labels.find(l => l.id === selected.label)?.id
   const labelNames = useMemo(() => new Map(labels.map(l => [l.id, l.name])), [labels])
-  const personal = useMemo(() => tasks && projects ?
-    withoutArchived(tasks, projects).filter(t => !t.skipped && !assignedToSomeoneElse(t, user.id)) : [], [tasks, projects, user.id])
-  const { open, done, marked } = useMemo(() => schedule(personal, day, today, zone, isList, activeLabel),
-    [personal, day, today, zone, isList, activeLabel])
-  const ids = useMemo(() => open.slice(0, limit).map(r => r.task.id), [open, limit])
+  const { upcoming, deadlines } = useMemo(() => horizon(personal, today, zone), [personal, today, zone])
+  const inbox = useMemo(() => inboxTasks(personal.filter(t => !t.completed_at), personal).length, [personal])
+  const ids = useMemo(() => [...open.slice(0, limit), ...upcoming.slice(0, 3), ...deadlines.slice(0, 3)].map(r => r.task.id),
+    [open, limit, upcoming, deadlines])
   const reminders = useAgendaReminders(ids)
   const next = useMemo(() => nextReminders(reminders, now), [reminders, now])
-  const loaded = !!tasks && !!projects && !!memberships
-  const rows = completed ? done : open
   const hour = new Date(now).getHours()
   const hello = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
   const greeting = day === today ? hello + (user.name ? '，' + user.name : '') : compactDate(day) + '的安排'
-  const summary = loaded ? daySummary(open, next, day, today, zone, now) : words.loadingAgenda
-  const close = () => setPanel(null)
-  function openCapture() {
-    if (!desktop) return meteorRequest.set('phone')
-    if (detail) closeTaskPanel()
-    requestAnimationFrame(() => home.current?.querySelector<HTMLElement>(
-      '.mt-rail .mt-edit input, .mt-rail .mt-inputzone textarea, .mt-rail .mt-draft',
-    )?.focus())
-  }
-  useEffect(() => { if (feed.current) feed.current.scrollTop = 0 }, [selected])
-  function go(to: Mode, date: string, label?: string) {
+  const ahead = day === today && !completed && loaded
+  const count = upcoming.length + deadlines.length
+  const summary = !loaded ? words.loadingAgenda : !open.length && day === today && count ?
+    '今天没有待办，未来七天有 ' + count + ' 项安排。' + (deadlines.length ? '其中 ' + deadlines.length + ' 项临近截止。' : '') :
+    daySummary(open, next, day, today, zone, now)
+  const rows = completed ? done : open
+  const later = [{ entries: deadlines, title: '临近截止' }, { entries: upcoming, title: '未来七天' }]
+  function choose(date: string) {
     setLimit(60)
-    meteorSelection.set({ mode: to, day: date === today ? null : date, label })
+    meteorSelection.set({ day: date === today ? null : date })
     const scroll = home.current?.closest('[data-main-scroller]')
     if (scroll) scroll.scrollTop = 0
   }
-  const title = isList ? (desktop && activeLabel ? labelNames.get(activeLabel) : words.list) : isMonth ? words.month : relativeDay(day, today)
-  return <div ref={home} className={desktop ? 'meteor-ui mt-desktop' : 'meteor-ui mt-page'}
-    data-folded={folded || undefined} data-full={full || undefined} data-detail={detail || undefined}
-    data-theme={theme.mode === 'auto' ? undefined : theme.mode} data-meteor-mode={theme.mode} style={meteorStyle(theme)} data-testid="meteor-day">
-    {desktop && <DesktopNav user={user} labels={labels} tasks={personal} selectedLabel={activeLabel}
-      mode={mode} today={today} day={day} marked={marked} go={go} full={full} showFull={setFull} navigation={navigation}
-      profile={() => setPanel('profile')} search={props.onSearch} folded={folded} toggle={() => setFolded(!folded)} />}
-    <div className="mt-mid">
-      <div className="mt-feed" ref={feed}>
-        <div className="mt-mast">
-          <div className="mt-backdrop">{theme.sky && <img className="mt-land" src={dawn} alt="" />}</div>
-          <div className="mt-intro"><div>
-            <h1 className="mt-h1">{title}</h1>
-            {isList ? <span className="mt-subdate">{loaded ? open.length + ' 项待办' : words.loading}</span> :
-              <button className="mt-subdate" onClick={() => go(isMonth ? 'day' : 'month', day)}>
-                {compactDate(day)}　星期{weekNames[dayIndex(day)]}<Icon name="chevron-down" size={15} /></button>}
-          </div><div className="mt-tools">
-            {day !== today && !isList && <button className="mt-today" onClick={() => go(mode, today)}>{words.day}</button>}
-            <button className="mt-glass" aria-label={words.more} onClick={() => setPanel('menu')}><Icon name={desktop ? 'sliders-horizontal' : 'ellipsis'} size={desktop ? 17 : 22} /></button>
-          </div></div>
-          {!isList && <Dates desktop={desktop} day={day} today={today} marked={marked} month={isMonth} choose={d => go(mode, d)} />}
-          {isList && <div className="mt-filters">
-            <button aria-pressed={!activeLabel} onClick={() => go(mode, day)}>全部</button>
-            {labels.map(l => <button key={l.id} aria-pressed={activeLabel === l.id} onClick={() => go(mode, day, l.id)}>{l.name}</button>)}
-          </div>}
-        </div>
-        {mode === 'day' && <button className="mt-brief" onClick={() => setPanel('brief')}>
-          <Orb /><span className="mt-btxt"><strong>{greeting}</strong><span>{summary}</span></span>
-          <Icon name="chevron-right" size={18} />
-        </button>}
-        <section className="mt-schedules">
-          <div className="mt-section-top"><strong>{completed ? words.completed : isList ? words.pending : day === today ? words.upNext : compactDate(day)}</strong>
-            {(completed || !!done.length) && <button className="mt-view-completed" onClick={() => { setCompletedFor(completed ? null : selected); setLimit(60) }}>
-              <Icon name="circle-check-big" size={14} />{completed ? '待办 ' + open.length : '已完成 ' + done.length}<Icon name="chevron-right" size={13} /></button>}
-          </div>
-          {!loaded ? <div className="mt-blank" role="status">{words.loadingAgenda}</div> :
-            !rows.length ? <div className="mt-blank">
-              <Icon name={completed || done.length ? 'circle-check-big' : 'calendar-check'} size={34} />
-              <strong>{completed ? words.noCompleted : done.length ? words.allDone : isList ? words.noTasks : words.emptyDay}</strong>
-              <button className="mt-link" onClick={openCapture}><Icon name="plus" size={16} />{words.add}</button>
-            </div> :
-            <div className="mt-rows">{rows.slice(0, limit).map(row => <Row key={row.task.id} row={row} zone={zone}
-              place={shownLocation(row.task, placeMap)} showDate={isList || row.date !== day} reminder={completed ? undefined : next.get(row.task.id)}
-              editable={!!memberships && canEditTask(row.task, memberships)}
-              label={row.task.labels.map(id => labelNames.get(id)).filter(Boolean).join(' / ')} />)}
-              {rows.length > limit && <button className="mt-link" onClick={() => setLimit(limit + 60)}>{words.showMore}</button>}</div>}
-        </section>
+  function row(item: AgendaRow, plan = false) {
+    return <Row key={item.task.id} row={item} zone={zone} planToday={plan ? today : undefined}
+      place={shownLocation(item.task, placeMap)} showDate={item.date !== day} reminder={completed ? undefined : next.get(item.task.id)}
+      editable={!!memberships && canEditTask(item.task, memberships)}
+      label={item.task.labels.map(id => labelNames.get(id)).filter(Boolean).join(' / ')} />
+  }
+  return <div ref={home} className={'meteor-ui mt-page' + (desktop ? ' mt-desktop' : '')}
+    data-meteor-mode={theme.mode} style={meteorStyle(theme)} data-testid="meteor-day">
+    <Masthead title={relativeDay(day, today)} sky={theme.sky} desktop={desktop} onMenu={onMenu} onSearch={onSearch}
+      today={day === today ? undefined : () => choose(today)}
+      meta={<button className="mt-subdate" aria-expanded={month} onClick={() => setMonth(!month)}>
+        {compactDate(day)}　星期{weekNames[dayIndex(day)]}<Icon name="chevron-down" size={15} /></button>}>
+      <Dates desktop={desktop} day={day} today={today} marked={marked} month={month} choose={choose} />
+    </Masthead>
+    <button className="mt-brief" onClick={() => setBrief(true)}>
+      <Orb /><span className="mt-btxt"><strong>{greeting}</strong><span>{summary}</span></span>
+      <Icon name="chevron-right" size={18} />
+    </button>
+    <section className="mt-schedules">
+      <div className="mt-section-top"><strong>{completed ? words.completed : day === today ? words.todayAgenda : compactDate(day)}</strong>
+        {(completed || !!done.length) && <button className="mt-view-completed" onClick={() => { setCompletedFor(completed ? null : selected); setLimit(60) }}>
+          <Icon name="circle-check-big" size={14} />{completed ? '待办 ' + open.length : '已完成 ' + done.length}<Icon name="chevron-right" size={13} /></button>}
       </div>
-      <footer className="mt-footer"><button className="mt-compose" onClick={openCapture} aria-label={words.capture}>
-        <span className="mt-spark"><Icon name="sparkles" size={22} /></span>{words.newEntry}<span className="mt-cta"><Icon name="plus" size={24} /></span>
-      </button>
-        {!desktop && <nav className="mt-bottom" aria-label={words.navigation}>{tabs.map(([id, title, icon]) =>
-          <button className="mt-nav-item" key={id} aria-current={mode === id ? 'page' : undefined}
-            onClick={() => id === 'profile' ? setPanel('profile') : go(id, id === 'day' ? today : day)}>
-            <Icon name={icon} size={23} />{title}</button>)}</nav>}
-      </footer>
-    </div>
-    {desktop && <MeteorCapture user={user} fromSheet={false} review={props.review} docked />}
-    {(panel === 'profile' || panel === 'menu') && <Options {...props} onMenu={desktop ? () => setFull(true) : props.onMenu} close={close} day={day} profile={panel === 'profile'} />}
-    {panel === 'brief' && <PhoneSheet title={<><Orb />{day === today ? words.todayBrief : compactDate(day) + '简报'}</>} onClose={close}
+      {!loaded ? <div className="mt-blank" role="status">{words.loadingAgenda}</div> :
+        !rows.length ? <div className={'mt-blank' + (ahead && (count || inbox) ? ' mt-compact-blank' : '')}>
+          <Icon name={completed || done.length ? 'circle-check-big' : 'calendar-check'} size={30} />
+          <strong>{completed ? words.noCompleted : done.length ? words.allDone : day === today ? words.emptyToday : words.emptyDay}</strong>
+          <button className="mt-link" onClick={focusMeteorInput}><Icon name="plus" size={16} />{words.add}</button>
+        </div> :
+        <div className="mt-rows">{rows.slice(0, limit).map(item => row(item))}
+          {rows.length > limit && <button className="mt-link" onClick={() => setLimit(limit + 60)}>{words.showMore}</button>}</div>}
+    </section>
+    {ahead && later.map(({ entries, title }) => {
+      return entries.length > 0 && <section className="mt-schedules mt-ahead" key={title}>
+        <div className="mt-section-top"><strong>{title} <small>{entries.length}</small></strong>
+          {(entries === upcoming || entries.length > 3) && <button className="mt-view-completed" onClick={() => navigate({ view: 'upcoming' })}>{words.seeUpcoming}<Icon name="chevron-right" size={14} /></button>}</div>
+        <div className="mt-rows">{entries.slice(0, 3).map(item => row(item, item.deadline))}</div>
+      </section>
+    })}
+    {ahead && inbox > 0 && <button className="mt-inbox-link" onClick={() => navigate({ view: 'inbox' })}>
+      <Icon name="inbox" size={18} />{words.inboxCount(inbox)}<Icon name="chevron-right" size={15} /></button>}
+    {brief && <PhoneSheet title={<><Orb />{day === today ? words.todayBrief : compactDate(day) + '简报'}</>} onClose={() => setBrief(false)}
       footer={day === today && assistant?.available && online && loaded && <button className="mt-primary" onClick={() => {
-        close()
+        setBrief(false)
         openAssistantWith({ skill: 'brief-today', text: words.todayBrief, send: true })
       }}><Icon name="sparkles" size={18} />{words.startAI}</button>}>
       <p className="mt-brieftext">{summary}</p>
-      <div className="mt-options">{open.slice(0, 12).map(({ task, time, date, deadline }) =>
-        <button key={task.id} className="mt-option" onClick={() => { close(); openTaskPanel(task.id) }}>
+      <div className="mt-options">{(open.length || day !== today ? open : [...deadlines, ...upcoming]).slice(0, 12).map(({ task, time, date, deadline }) =>
+        <button key={task.id} className="mt-option" onClick={() => { setBrief(false); openTaskPanel(task.id) }}>
           <span>{date && date !== day ? compactDate(date) : time || (deadline ? '截止' : date ? '全天' : '待定')}</span><b>{task.title}</b><Icon name="chevron-right" /></button>)}</div>
-      {open.length > 12 && <button className="mt-link" onClick={close}>{words.showCount(open.length)}</button>}
+      {open.length > 12 && <button className="mt-link" onClick={() => setBrief(false)}>{words.showCount(open.length)}</button>}
       {day === today && assistant?.available && online && <p className="mt-note">{words.briefHint}</p>}
     </PhoneSheet>}
   </div>

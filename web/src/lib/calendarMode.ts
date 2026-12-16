@@ -10,8 +10,8 @@ export type CalendarMode = 'day' | 'week' | 'month' | 'quarter' | 'plan'
 
 const KEY = 'ot.calendar.mode'
 
-export function readCalendarMode(): CalendarMode {
-  const mode = readEnum<CalendarMode | 'year'>(KEY, ['day', 'week', 'month', 'quarter', 'plan', 'year'], 'day')
+export function readCalendarMode(fallback: CalendarMode = 'day'): CalendarMode {
+  const mode = readEnum<CalendarMode | 'year'>(KEY, ['day', 'week', 'month', 'quarter', 'plan', 'year'], fallback)
   return mode === 'year' ? 'month' : mode
 }
 

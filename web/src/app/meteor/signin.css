@@ -1,0 +1,16 @@
+.meteor-ui.mt-signin{min-height:100dvh;position:relative;isolation:isolate;display:grid;place-items:center;padding:calc(36px + var(--safe-top)) max(20px,var(--safe-left)) calc(36px + var(--safe-bottom));background:var(--plain);--ot-accent:var(--blue);--ot-accent-hover:color-mix(in srgb,var(--blue) 86%,black);--ot-accent-text:var(--blue)}
+.mt-signin-sky{z-index:-1;position:absolute;inset:0 auto auto 0;width:100%;height:clamp(300px,57vh,610px);mask-image:linear-gradient(black 75%,transparent)}
+.mt-auth-card{width:min(100%,400px);padding:38px 34px 27px;border-radius:30px;background:color-mix(in srgb,var(--base) 84%,transparent);box-shadow:0 16px 60px #1e3b6a15,0 3px 12px #2c456d0b,inset 0 1px 1px var(--glass);backdrop-filter:blur(26px);-webkit-backdrop-filter:blur(26px)}
+.mt-auth-name{display:flex;align-items:center;gap:13px;font-size:25px;line-height:1.2;font-weight:680;letter-spacing:-.7px}
+.mt-auth-logo{display:grid;place-items:center;width:43px;height:43px;border-radius:14px;color:white;background:radial-gradient(ellipse at 3% 3%,#96e4ff,transparent 61%),radial-gradient(ellipse at 90% 95%,#9c7afb,transparent 62%),linear-gradient(135deg,#1b92ff,#4c68f4);box-shadow:0 5px 12px #4661d925}
+.mt-auth-line{font-size:14px;color:var(--soft);margin:14px 0 29px}
+.mt-auth-card :is(.ui-input,input:not([type=checkbox]),.ui-btn--primary){border-radius:14px;min-height:45px}
+.mt-auth-card .ui-btn--primary{justify-content:center}
+.mt-signin{--color-focus:var(--solid);--ot-focus:var(--solid)}
+.mt-auth-card :is(input,textarea):focus-visible{outline:2px solid color-mix(in srgb,var(--blue) 32%,transparent);outline-offset:1px;border-color:var(--blue);box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 10%,transparent)}
+.mt-auth-card>p:last-child{font-size:11px;color:var(--dim)}
+@media(max-width:480px){
+  .mt-signin-sky{height:37vh}
+  .mt-auth-card{padding:28px 22px 24px}
+  .mt-signin input{font-size:16px}
+}

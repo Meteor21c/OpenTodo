@@ -9,7 +9,7 @@ import { useNoteComposer } from './notes/noteComposer'
 import { takeRecordLaunch, useVoiceNote } from './notes/voiceNote'
 import { DESKTOP_HEADER_QUERY, IconButton, PageActions, PageBarTitle, Skeleton, TruncatedText, trapTab, useMediaQuery, useOverlay, pageBar, usePageBar, useOverlayDepth } from '../ui'
 import { useCommandBar } from './palette/useCommandBar'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { lazy, preloadable } from '../lib/lazy'
 import type { User } from '../lib/types'
 import { openStartView, recordList } from './startView'
@@ -64,7 +64,7 @@ import { closeConnections, useConnectionsRequest } from './signals'
 import { assistantStatus, openAssistant, refreshAssistantStatus, showLauncher, useAssistantOpen, useAssistantStatus } from '../lib/assistantStatus'
 import { t } from '../lib/i18n'
 import { onRootBack } from '../lib/shell'
-import { classicDesktop, classicPhone, createReview, meteorDesktopBuild, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
+import { meteorDesktopBuild, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useRunningRepair } from '../lib/timeEntries'
 import { TrackingPill } from './TrackingIndicator'
 import { BreakReminder } from './focus/BreakReminder'
@@ -74,6 +74,9 @@ import { inlineDelta, inlineKey } from '../lib/direction'
 
 // A page of a feature the workspace has off (workspace-feature-switches D4), loaded when one is opened.
 const FeatureOff = lazy(() => import('./FeatureOff'))
+const MeteorNav = lazy(() => import('./meteor/DesktopNav'))
+const MeteorFooter = lazy(() => import('./meteor/Footer'))
+const MeteorHub = lazy(() => import('./meteor/Hub'))
 const MeteorDay = lazy(() => import('./meteor/Day'))
 const MeteorCapture = lazy(() => import('./MeteorCapture'))
 function MeteorCaptureHost({ user }: { user: User }) {
@@ -96,9 +99,9 @@ const noLoad = () => Promise.resolve()
 // The Habits screen drawn for the phone (habits-complete D1): its chunk loads only below 768 px.
 const PhoneHabits = lazy(() => import('../phone/screens/PhoneHabits').then((m) => ({ default: m.PhoneHabits })))
 /** A task list: the phone UI's list below 768 px (phone-lists D7); a project in another layout keeps the present screen. */
-function ListScreen({ route, user, phoneUi, onMenu }: { route: ListRoute; user: User; phoneUi: boolean; onMenu: () => void }) {
+function ListScreen({ route, user, phoneUi, onMenu, meteor }: { route: ListRoute; user: User; phoneUi: boolean; onMenu: () => void; meteor: boolean }) {
   const layout = useProjectViewMode(phoneUi && route.view === 'project' ? route.id : null)
-  if (!phoneUi || layout !== 'list') return <TaskListView userId={user.id} userRole={user.role} route={route} />
+  if (!phoneUi || layout !== 'list') return <TaskListView userId={user.id} userRole={user.role} route={route} meteor={meteor} />
   return <Suspense fallback={null}><PhoneList route={route} userId={user.id} userRole={user.role} onMenu={onMenu} /></Suspense>
 }
 /** The phone UI around the screens below 768 px (phone-all-screens): every page's header is the phone's. */
@@ -286,16 +289,17 @@ function scrollerRoom(phoneChrome: boolean, addRoom: boolean): CSSProperties | u
   return phoneChrome ? { paddingBottom: addRoom ? `calc(${TAB_BAR_ROOM} + var(--add-room))` : TAB_BAR_ROOM } : undefined
 }
 
-function useMeteorHome(user: User, today: boolean) {
+function useMeteorHome(user: User, route: ReturnType<typeof useRoute>) {
+  const today = route.view === 'today'
   const phoneUi = usePhoneUi()
   const framed = useFrameState()
-  const classic = (phoneUi ? classicPhone : classicDesktop).use()
-  const { current: workspaceId, all } = useWorkspaceState()
-  const session = useMemo(() => ({ key: user.id + '/' + workspaceId + '/' + all, review: createReview() }), [user.id, workspaceId, all])
+  const { current, all } = useWorkspaceState()
   const available = phoneUi ? meteorPhoneBuild() : meteorDesktopBuild()
-  const enabled = available && !framed.hosted && !framed.sidebar && !classic && user.role === 'owner' && !all
-  useEffect(() => { meteorSelection.set({ day: null, mode: 'day' }) }, [user.id, workspaceId, all])
-  return { phoneUi, framed, session, meteorDay: enabled && today, desktopHome: enabled && today && !phoneUi, preferToday: enabled }
+  const meteor = available && !framed.hosted && !framed.sidebar
+  useEffect(() => { meteorSelection.set({ day: null }) }, [user.id, current, all])
+  useEffect(() => { if (!today) meteorSelection.set({ day: null }) }, [today])
+  const hub = meteor && (route.view === 'projects' || route.view === 'assigned') && route.overview ? route.view : null
+  return { phoneUi, framed, meteor, meteorDay: meteor && today, hub }
 }
 
 function useStartView(preferDay: boolean) {
@@ -352,9 +356,8 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // Offline doubles converge: one running time entry (time-tracking D2), one item per title in a reusable list (reusable-lists D4).
   useRunningRepair()
   useDuplicateCollapse()
-  const { phoneUi, framed, session, meteorDay, desktopHome, preferToday } = useMeteorHome(user, route.view === 'today')
-  const launching = useStartView(preferToday)
-  useEffect(() => { if (meteorDay) setSidebarOpen(false) }, [meteorDay])
+  const { phoneUi, framed, meteor, meteorDay, hub } = useMeteorHome(user, route)
+  const launching = useStartView(meteor)
 
   useEffect(() => {
     setSidebarOpen(false)
@@ -395,7 +398,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   useShortcutDispatcher()
   const frame = useRef<HTMLElement>(null)
   // Folded to icons while a docked panel needs the room (tablet-layouts D2).
-  const { sidebar, toggle: toggleSidebar } = useRoomFold(frame), noneShown = useAllWorkspacesNone(route.view)
+  const { sidebar, toggle: toggleSidebar } = useRoomFold(frame), noneShown = useAllWorkspacesNone(route)
   const on = useFeatures(), go = (r: Parameters<typeof navigate>[0]) => () => (on(ROUTE_FEATURES[r.view]) ? navigate(r) : false) // off in the workspace: the key does nothing (workspace-feature-switches D4)
   // Off means off (habits-home D2, daily-notes D5): `g Shift+H` and `g j` do nothing unless Habits or Daily notes is on.
   const habitsOn = useHabitsEnabled(), dailyOn = useUserPrefsRow()?.daily_notes === true
@@ -410,13 +413,12 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
     'go.focus': go({ view: 'focus' }), 'go.notes': go({ view: 'notes' }), 'go.resurface': go({ view: 'notes', resurface: true }), 'go.close': go({ view: 'review', step: 'close' }),
     'go.habits': () => (habitsOn ? navigate({ view: 'habits' }) : false), 'go.dailyNote': () => (dailyOn && on('notes') ? navigate({ view: 'notes', day: logicalToday() }) : false),
     // `g /` (sidebar-groups): the sidebar's find field; the rail expands and the drawer opens first.
-    'go.find': () => desktopHome ? palette.openSearch() : sidebarFind.request('open'),
+    'go.find': () => meteor ? palette.openSearch() : sidebarFind.request('open'),
     'global.help': () => setShowHelp((v) => !v),
     // `[` collapses the sidebar to icons from 1024 px (app-shell "Resizable sidebar"); the calendar's and the timeline's own `[` win there.
     'global.sidebar': () => {
       if (!window.matchMedia?.('(min-width: 64rem)').matches) return false
-      if (desktopHome) content.current?.querySelector<HTMLButtonElement>('.mt-fold, .mt-side-back')?.click()
-      else toggleSidebar()
+      toggleSidebar()
     },
     'global.assistant': () => {
       if (!showLauncher(assistantStatus())) return false
@@ -440,38 +442,44 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // The phone's bottom chrome: the tab bar minimises while scrolling down, the toast sits above it (phone-v2 D5, D6).
   const minimised = usePhoneChrome(content, phoneChrome, sidebarOpen) // in the native frame the app draws the bar and the add button (native-chrome-android D3)
 
-  const navigation = <Sidebar route={route} user={user} captureDocked={desktopHome} onSearch={openPalette} onAddTask={palette.quickAdd} onShortcuts={() => setShowHelp(true)} onFeedback={() => { setSidebarOpen(false); openFeedback() }} onSignOut={onLogout} onAssistant={showLauncher(assistant) ? openAssistant : undefined} collapsed={!desktopHome && sidebar.collapsed} />
+  const navigation = meteor ? (
+    <PanelBoundary><Suspense fallback={null}><MeteorNav user={user} route={route} folded={!phoneUi && sidebar.collapsed} toggle={phoneUi ? () => setSidebarOpen(false) : toggleSidebar} search={() => { setSidebarOpen(false); openPalette() }}
+      close={() => setSidebarOpen(false)} onShortcuts={() => setShowHelp(true)} onFeedback={openFeedback}
+      onAssistant={showLauncher(assistant) ? openAssistant : undefined} /></Suspense></PanelBoundary>
+  ) : <Sidebar route={route} user={user} onSearch={openPalette} onAddTask={palette.quickAdd} onShortcuts={() => setShowHelp(true)} onFeedback={() => { setSidebarOpen(false); openFeedback() }} onSignOut={onLogout} onAssistant={showLauncher(assistant) ? openAssistant : undefined} collapsed={sidebar.collapsed} />
 
   return (
-    <div className="flex h-full bg-canvas px-safe" data-meteor-desktop-shell={desktopHome || undefined}>
+    <div className="flex h-full bg-canvas px-safe" data-meteor-workspace={meteor ? route.view : undefined}>
       <SkipLink frame={frame} content={content} />
       {/* The sidebar column: a drawer below 768 px, a column from there, resizable and collapsible from 1024 px (app-shell); its colour, shared by the sticky group headers, is --sidebar-bg: the surface in the drawer, the canvas as a column (precision-tokens D1), where it sits beside the inset content surface without an edge (precision-shell D1). */}
       {drawer.open && !framed.sidebar && <DrawerOverlay panel={drawer.drawer} onClose={() => setSidebarOpen(false)} backToClose={!drawerByBack} />}
       {/* With the native tablet frame's sidebar the page leaves out its own (native-tablet-android D1). */}
-      {!framed.sidebar && !desktopHome && <aside {...drawer.aside} id="sidebar" data-sidebar data-sidebar-width={sidebar.collapsed ? 'collapsed' : sidebar.width}
+      {!framed.sidebar && <aside {...drawer.aside} id="sidebar" data-sidebar data-sidebar-width={sidebar.collapsed ? 'collapsed' : sidebar.width}
         style={{ '--sidebar-w': `${sidebar.collapsed ? SIDEBAR_COLLAPSED_REM : sidebar.width}rem` } as React.CSSProperties}
         className={`fixed inset-y-0 inset-s-0 z-drawer flex w-80 max-w-[85vw] max-md:[&_[data-sidebar-item]]:min-h-12 transform max-md:border-e max-md:border-default bg-(--sidebar-bg) [--sidebar-bg:var(--color-surface)] md:[--sidebar-bg:var(--color-canvas)] md:pointer-fine:[--sidebar-bg:var(--color-sidebar)] max-md:ps-safe transition-transform md:relative md:z-sticky md:h-full md:min-h-0 md:w-(--sidebar-w) md:max-w-none md:translate-x-0 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full max-md:rtl:translate-x-full'}`}
       >
         <div className="min-w-0 flex-1">
           {navigation}
         </div>
-        {!sidebar.collapsed && <SidebarResizer width={sidebar.width} />}<SidebarEdgeToggle collapsed={sidebar.collapsed} onToggle={toggleSidebar} controls="sidebar" />
+        {!sidebar.collapsed && <SidebarResizer width={sidebar.width} />}{!meteor && <SidebarEdgeToggle collapsed={sidebar.collapsed} onToggle={toggleSidebar} controls="sidebar" />}
       </aside>}
       {/* From 768 px the page is one inset content surface on the canvas: 8 px from the window, the surface radius, one hairline (precision-shell D1). */}
       <main ref={frame} className="flex min-w-0 flex-1 flex-col md:!pb-0 md:mt-[max(0.5rem,var(--safe-top))] md:mb-2 md:me-2 md:overflow-hidden md:rounded-surface md:border md:border-default md:bg-surface" data-app-frame data-phone-chrome={phoneChrome || undefined} inert={(drawer.open && !framed.sidebar) || panelCoversPage || undefined}
 >
         {/* Below 768 px: the bar with the menu button, the page's title and its actions (app-shell "No desktop top bar"). */}
-        {!meteorDay && <PhoneBar onMenu={() => setSidebarOpen(true)} />}<PullHost scroller={content} />
+        {!meteorDay && !hub && <PhoneBar onMenu={() => setSidebarOpen(true)} />}<PullHost scroller={content} />
         {/* relative: the containing block of absolutely positioned content (every
             .sr-only label), which would otherwise be the page and stretch the
             document below the frame (issue #95). */}
         {/* Below 768 px the add button's footprint is reserved at the end of every page that shows it, so it never covers the last row
             (phone-v2 D2, phone-fab-scroll-room; a page with its own scroller: `.page-fill` in index.css); the room under the selection bar is in index.css (no-layout-jump). */}
-        <div ref={content} id="content" data-main-scroller data-meteor-home={(meteorDay && phoneUi) || undefined} data-meteor-desktop={desktopHome || undefined} data-add-room={(!meteorDay && addRoom) || undefined} style={scrollerRoom(!meteorDay && phoneChrome && phoneUi, addRoom)}
+        <div ref={content} id="content" data-main-scroller data-meteor-home={meteorDay || !!hub || undefined} data-add-room={(!meteor && addRoom) || undefined} style={scrollerRoom(!meteor && phoneChrome && phoneUi, addRoom)}
           className={`relative min-h-0 flex-1 overflow-y-auto scroll-pb-(--list-scroll-pad) ${addRoom && !phoneChrome ? 'max-md:pb-(--add-room)' : ''} ${sidebarOpen ? 'max-md:overflow-hidden' : ''}`}>
           {/* One screen failing (a render bug, a chunk gone after an upgrade) leaves the shell usable (client-sync-robustness). */}
           {noneShown ? <AllWorkspacesEmpty /> : <PanelBoundary resetKey={route}>{meteorDay ? (
-            <Suspense fallback={SCREEN_LOADING}><MeteorDay key={session.key} review={session.review} user={user} navigation={desktopHome ? navigation : null} onAdd={desktopHome ? palette.quickAdd : undefined} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
+            <Suspense fallback={SCREEN_LOADING}><MeteorDay user={user} desktop={!phoneUi} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
+          ) : hub ? (
+            <Suspense fallback={SCREEN_LOADING}><MeteorHub key={hub} view={hub} user={user} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
           ) : <PhoneOr on={phoneUi} onMenu={openDrawer}>
           {!on(ROUTE_FEATURES[route.view]) ? <Suspense fallback={null}><FeatureOff id={ROUTE_FEATURES[route.view]!} /></Suspense> : route.view === 'help' ? (
             <Suspense fallback={<p className="px-4 py-6 text-body text-muted" role="status">{t('Loading help…')}</p>}><HelpView page={route.page} q={route.q} /></Suspense>
@@ -521,10 +529,13 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
             <Suspense fallback={null}>{route.view === 'month' ? <MonthView date={route.date} /> : route.view === 'quarter' ? <QuarterView date={route.date} /> : <PlanView date={route.date} />}</Suspense>
           ) : (
             // App renders the invite, reset, capture and display screens itself; a stray /invite, /reset, /share or /display route inside the shell falls back to the Inbox.
-            <ListScreen route={route.view === 'invite' || route.view === 'project-invite' || route.view === 'workspace-invite' || route.view === 'reset' || route.view === 'confirm-email' || route.view === 'forgot' || route.view === 'verify' || route.view === 'public' || route.view === 'share' || route.view === 'display' ? { view: 'inbox' } : route} user={user} phoneUi={phoneUi} onMenu={openDrawer} />
+            <ListScreen meteor={meteor} route={route.view === 'invite' || route.view === 'project-invite' || route.view === 'workspace-invite' || route.view === 'reset' || route.view === 'confirm-email' || route.view === 'forgot' || route.view === 'verify' || route.view === 'public' || route.view === 'share' || route.view === 'display' ? { view: 'inbox' } : route} user={user} phoneUi={phoneUi} onMenu={openDrawer} />
           )}
           </PhoneOr>}</PanelBoundary>}
         </div>
+        {meteor && <PanelBoundary><Suspense fallback={null}><MeteorFooter user={user} route={route}
+          hideTabs={!phoneChrome} hideEntry={noneShown || !offersQuickAdd(route) || (phoneUi && panelOpen)}
+          manual={phoneUi ? () => requestQuickAddSheet() : palette.manualAdd} /></Suspense></PanelBoundary>}
         {vim && (
           <PanelBoundary>
             <Suspense fallback={null}>
@@ -535,8 +546,8 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       </main>
       <PanelBoundary><PanelHost user={user} /></PanelBoundary>
       {framed.hosted && <FramedChrome onSearch={openPalette} onDrawer={openDrawer} onQuickAdd={() => (route.view === 'notes' ? navigate({ view: 'notes', create: true }) : requestQuickAddSheet())} chrome={{ shown: phoneChrome, minimised: phoneChrome && minimised, add: addRoom, addTask: addRoom && route.view !== 'notes' }} insetBottom={framed.insetBottom} />}
-      {!meteorDay && phoneChrome && !framed.hosted && <TabBar route={route} onSearch={openPalette} minimised={minimised} withAdd={addRoom || addOpen} />}
-      {!meteorDay && (addRoom || addOpen) && !framed.hosted && <AddButton ref={addButton} open={addOpen} away={minimised && !addOpen} note={route.view === 'notes' && !addOpen}
+      {!meteor && phoneChrome && !framed.hosted && <TabBar route={route} onSearch={openPalette} minimised={minimised} withAdd={addRoom || addOpen} />}
+      {(!meteor || route.view === 'notes') && (addRoom || addOpen) && !framed.hosted && <AddButton ref={addButton} open={addOpen} away={minimised && !addOpen} note={route.view === 'notes' && !addOpen}
         onClick={() => (route.view === 'notes' && !addOpen ? navigate({ view: 'notes', create: true }) : addOpen ? closeAdd() : requestQuickAddSheet())} />}
       <QuickAddSheet open={addOpen} onClose={closeAdd} anchor={addRequest?.trigger ? { current: addRequest.trigger } : addButton} route={addRoute} userId={user.id} context={addRequest} />
       {showHelp && <PanelBoundary><Suspense fallback={null}><ShortcutHelp onClose={() => setShowHelp(false)} vim={vim} extraSections={vim && vimHelp ? [vimHelp] : []}

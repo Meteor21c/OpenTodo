@@ -23,9 +23,19 @@ describe('Chinese capture', () => {
     const result = await parse('明天下午三点去实验室开组会，提前半小时叫我。周五之前把论文消融实验跑完。晚上八点给学生上 C 语言辅导课，提前十分钟提醒我准备课件。')
     expect(result.tasks).toEqual([
       { title: '去实验室开组会', project: '科研', notes: '', due: '2026-12-17T15:00', reminderMinutes: 30, urgent: true },
-      { title: '论文消融实验跑完', project: '科研', notes: '', due: '2026-12-18', reminderMinutes: null, urgent: false },
+      { title: '论文消融实验跑完', project: '科研', notes: '', due: '', deadline: '2026-12-18', reminderMinutes: null, urgent: false },
       { title: '给学生上 C 语言辅导课', project: '教学', notes: '准备课件', due: '2026-12-16T20:00', reminderMinutes: 10, urgent: false },
     ])
+  })
+
+  it('separates a deadline from the scheduled work and does not consume the next task', async () => {
+    const r = await parse('周五前提交论文，周三晚上八点开始写，提前半小时用闹钟提醒我。周五提交周报，周六去游泳。')
+    expect(r.tasks).toMatchObject([
+      { title: '提交论文', due: '2026-12-16T20:00', deadline: '2026-12-18', reminderMinutes: 30, urgent: true },
+      { title: '提交周报', due: '2026-12-18' }, { title: '去游泳', due: '2026-12-19' },
+    ])
+    expect(r.tasks[1].deadline).toBeUndefined()
+    expect((await parse('明天前往实验室')).tasks[0]).toMatchObject({ title: '前往实验室', due: '2026-12-17' })
   })
 
   it('keeps a reminder and a note with their task, even across sentences', async () => {
@@ -68,6 +78,17 @@ describe('Chinese capture', () => {
       { title: '见客户', due: '2026-12-17T05:00', reminderMinutes: 90, urgent: true },
     ])
     expect((await parse('明天 12:69 开会')).tasks[0].due).toBe('')
+  })
+
+  it('uses the selected day for a bare time and respects explicit local dates across time zones', async () => {
+    const zone = 'America/Los_Angeles', selectedDay = '2026-12-20'
+    const result = await parse('下午三点开会。明天交稿。取快递。周五前订票。', { zone, selectedDay })
+    expect(result.tasks).toMatchObject([
+      { zone, due: '2026-12-20T15:00' }, { zone, due: '2026-12-16' },
+      { zone, due: selectedDay }, { zone, deadline: '2026-12-18', due: '' },
+    ])
+    vi.setSystemTime(new Date('2026-03-08T09:58:00Z'))
+    expect((await parse('五分钟后提醒我喝水', { zone })).tasks[0]).toMatchObject({ zone, due: '2026-03-08T03:03' })
   })
 
   it('sends only explicit capture data and uses local rules on a provider failure', async () => {

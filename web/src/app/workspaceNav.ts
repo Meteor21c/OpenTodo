@@ -91,7 +91,8 @@ export function useWorkspaceFollow(route: Route, panelTask: string | null): void
   useEffect(() => { if (panelTask) void followEntity('task', panelTask, { panel: true }) }, [panelTask])
   // When the address changes, not on the first one: the launch's start view decides that (startView).
   // leaveAll reads the stored choice, so an address opened before the state is loaded is still followed.
-  const view = route.view === 'workspace-activity' ? `${route.view}:${route.id}` : route.view
+  const view = route.view === 'workspace-activity' ? `${route.view}:${route.id}` :
+    (route.view === 'projects' || route.view === 'assigned') && route.overview ? route.view + ':overview' : route.view
   const shown = useRef(view)
   useEffect(() => {
     if (shown.current === view) return

@@ -7,6 +7,7 @@ import 'fake-indexeddb/auto'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../lib/db'
+import { flushSeen } from '../lib/feed'
 import { undoBatch } from '../lib/undo'
 import { completeTask, createProject, createTask, resetDeviceId, updateTask } from '../lib/ops'
 import type { Task } from '../lib/types'
@@ -27,7 +28,10 @@ beforeEach(async () => {
   localStorage.clear()
   vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })))
 })
-afterEach(() => {
+afterEach(async () => {
+  // A shared project's debounced read receipt belongs to this test's outbox.
+  // Flush it before the next test opens a new database for its drag assertions.
+  await flushSeen()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })

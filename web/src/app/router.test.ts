@@ -6,6 +6,17 @@ import { describe, expect, it } from 'vitest'
 import { addressOf, navigate, NOTES_VIEW_KEY, parseRoute, routeBeforeFocus, routePath, setLeaveGuard, STATS_PERIODS } from './router'
 import { PERIOD_KINDS } from '../lib/stats'
 
+describe('Meteor navigation', () => {
+  it('keeps the two overview URLs distinct from the original project and assignment lists', () => {
+    for (const [path, view, original] of [['/lists', 'projects', '/projects'], ['/collaboration', 'assigned', '/assigned']]) {
+      expect(parseRoute(path)).toEqual({ view, overview: true })
+      expect(parseRoute(original)).toEqual({ view })
+      expect(routePath(parseRoute(path))).toBe(path)
+      expect(routePath(parseRoute(original))).toBe(original)
+    }
+  })
+})
+
 describe('focus routes', () => {
   it('parses and prints /focus and /focus/<task id>', () => {
     expect(parseRoute('/focus')).toEqual({ view: 'focus' })

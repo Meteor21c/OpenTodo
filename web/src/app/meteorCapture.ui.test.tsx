@@ -3,10 +3,10 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { db, useDatabase } from '../lib/db'
-import { logicalToday } from '../lib/dates'
+import { addDaysISO, logicalToday } from '../lib/dates'
 import { createProject, createTask, resetDeviceId } from '../lib/ops'
 import { createLabel } from '../lib/labels'
-import { classicDesktop, classicPhone, meteorRequest } from '../lib/meteorRequest'
+import { meteorRequest } from '../lib/meteorRequest'
 import type { User } from '../lib/types'
 import { click, minWidthPx, render, type, waitFor } from '../ui/test-utils'
 import { Shell } from './Shell'
@@ -20,6 +20,7 @@ const input = () => dialog()!.querySelector<HTMLTextAreaElement>('textarea')!
 const action = (label: string) => [...dialog()!.querySelectorAll('button')].find((b) => b.textContent === label)!
 const original = window.matchMedia
 let width = 1280
+let connected = false
 let n = 0
 let providerCalls: string[] = []
 
@@ -27,13 +28,16 @@ beforeEach(() => {
   useDatabase('meteor-ui-' + Date.now() + '-' + n++)
   resetDeviceId()
   localStorage.clear()
+  sessionStorage.clear()
   width = 1280
+  connected = false
   providerCalls = []
   window.matchMedia = ((q: string) => ({
     matches: minWidthPx(q) <= width, media: q, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected }))
     if (String(url).includes('/api/meteor/parse')) {
       providerCalls.push(String(init?.body))
       return new Response('{"error":{"code":"assistant_disabled","message":"offline"}}', { status: 409, headers: { 'Content-Type': 'application/json' } })
@@ -49,110 +53,170 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
-describe('Desktop agenda', () => {
-  const rail = () => document.querySelector<HTMLElement>('[data-meteor-rail]')!
-  const button = (label: string) => [...rail().querySelectorAll('button')].find(b => b.textContent === label)!
-  const home = () => document.querySelector<HTMLElement>('.mt-desktop')!
-  const desktop = async () => {
-    vi.stubEnv('VITE_METEOR_DESKTOP', '1')
-    navigate({ view: 'today' })
-    const r = await render(<Shell user={user} onLogout={() => {}} />)
-    await waitFor(() => !!rail(), 'docked capture')
-    return r
-  }
+const entry = () => document.querySelector<HTMLTextAreaElement>('textarea[data-meteor-input]')!
+const submit = () => click(document.querySelector('[aria-label="整理并预览"]')!)
+const option = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] button')].find(b => b.textContent === text)!
+async function shell(role: User['role'] = 'owner') {
+  vi.stubEnv('VITE_METEOR_DESKTOP', '1')
+  vi.stubEnv('VITE_METEOR_PHONE', '1')
+  navigate({ view: 'today' })
+  const r = await render(<Shell user={{ ...user, role }} onLogout={() => {}} />)
+  await waitFor(() => !!entry() && !!document.querySelector('.mt-sider') && !!document.querySelector('.mt-brief'), 'workspace')
+  return r
+}
 
-  it('keeps an editable local review across day, label, task detail and route changes until confirmation', async () => {
+describe('Meteor workspace', () => {
+  it('chooses a recipient and category explicitly without sending the directory or saving anything', async () => {
+    const projectId = await createProject({ name: '实验室' })
+    await db.memberships.put({ projectId, role: 'owner', ownerId: 'u1', members: [
+      { userId: 'u2', name: '林夏', email: 'lin@example.com', role: 'editor' },
+    ] })
+    connected = true
+    localStorage.setItem('ot.meteor.consent.u1', 'ai')
+    const r = await shell()
+    await waitFor(() => !!document.querySelector('.mt-entry-info')?.textContent?.includes('AI 整理'))
+    await act(async () => { entry().focus() })
+    await type(entry(), '明天核对图表 @林')
+    await waitFor(() => !!document.querySelector('.mt-suggest button'))
+    const member = document.querySelector<HTMLButtonElement>('.mt-suggest button')!
+    expect(member.textContent).toContain('分派 · 实验室')
+    await click(member)
+    expect(entry().value).toBe('明天核对图表')
+    await type(entry(), '明天核对图表 #科研')
+    await click(document.querySelector('.mt-suggest button')!)
+    expect(document.querySelector('.mt-context')?.textContent).toContain('共享 · 实验室 · 林夏 · #科研')
+    expect(providerCalls).toHaveLength(0)
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(1)
+    expect(JSON.parse(providerCalls[0]).text).toBe('明天核对图表')
+    expect(providerCalls[0]).not.toMatch(/林夏|实验室|lin@example|assigneeId|projectId/)
+    expect(dialog()?.textContent).toContain('共享 · 实验室 · 林夏')
+    expect(await db.tasks.count()).toBe(0)
+    await click(action('编辑原文'))
+    await click(document.querySelector('.mt-context button')!)
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(dialog()?.textContent).not.toContain('实验室')
+    await r.unmount()
+  })
+
+  it('never displays an interrupted review on a hidden entry route', async () => {
+    const r = await shell()
+    await type(entry(), '记下一个想法')
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    await r.unmount()
+    navigate({ view: 'settings' })
+    const second = await render(<Shell user={user} onLogout={() => {}} />)
+    await waitFor(() => !!document.querySelector('.mt-entry-wrap[hidden]'))
+    expect(dialog()).toBeNull()
+    await act(async () => navigate({ view: 'today' }))
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(dialog()!.textContent).toContain('记下一个想法')
+    expect(await db.tasks.count()).toBe(0)
+    await second.unmount()
+  })
+
+  it('keeps a single scoped composer, drafts and navigation on every task route', async () => {
     const label = await createLabel({ name: '科研' })
     await createTask({ title: '今天的任务', due: { date: logicalToday() }, labels: [label] })
-    const r = await desktop()
-    await waitFor(() => !!home().querySelector('.mt-item') && !!home().querySelector('.mt-cat'))
-    expect(home().querySelector('.mt-sidenav b')?.textContent).toBe('1')
-    expect(home().querySelector('.mt-cat b')?.textContent).toBe('1')
-    await click(button('试用示例'))
-    await click(button('本地整理'))
-    await waitFor(() => rail().querySelectorAll('.mt-draft').length === 2)
-    await click(home().querySelector('[aria-label="下一周"]')!)
-    expect(home().querySelector('.mt-item')).toBeNull()
-    await click(home().querySelector('.mt-cat')!)
-    expect(home().querySelector('h1')?.textContent).toBe('科研')
-    await click(home().querySelector('.mt-item')!)
-    await waitFor(() => home().hasAttribute('data-detail'))
-    await click(home().querySelector('.mt-compose')!)
-    await waitFor(() => !home().hasAttribute('data-detail'))
-    await click(rail().querySelector('.mt-draft')!)
-    await type(rail().querySelector('fieldset input')!, '复查开题材料')
-    await type(rail().querySelector('input[type=number]')!, '45')
-    await act(async () => navigate({ view: 'inbox' }))
-    await waitFor(() => !home())
-    await act(async () => navigate({ view: 'today' }))
-    await waitFor(() => !!rail()?.querySelector('fieldset input'))
-    expect(rail().querySelector<HTMLInputElement>('fieldset input')?.value).toBe('复查开题材料')
-    await click(button('完成修改'))
-    expect(rail().textContent).toContain('14:15 闹钟')
+    const r = await shell()
+    await waitFor(() => !!document.querySelector('.mt-cat') && !!document.querySelector('.mt-item'))
+    expect(document.querySelector('.mt-sidenav b')?.textContent).toBe('1')
+    expect(document.querySelector('.mt-cat b')?.textContent).toBe('1')
+    expect(document.querySelector('[data-meteor-rail]')).toBeNull()
+    expect(document.querySelectorAll('[data-meteor-input]')).toHaveLength(1)
+    await type(entry(), '明天下午三点开组会')
+    await click(document.querySelector('.mt-cat')!)
+    await waitFor(() => !!document.querySelector('[data-meteor-workspace="label"]'))
+    expect(entry().value).toBe('明天下午三点开组会')
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
     expect(await db.tasks.count()).toBe(1)
-    expect(JSON.stringify(localStorage)).not.toContain('复查开题材料')
-    await click(button('确认添加 2 项'))
-    await waitFor(async () => (await db.tasks.count()) === 3 && !!rail().querySelector('textarea'))
-    expect(rail().querySelector('textarea')?.value).toBe('')
-    expect((await db.reminders.toArray()).some(t => t.urgent && t.offset_minutes === -45)).toBe(true)
-    expect(providerCalls).toEqual([])
+    await click(dialog()!.querySelector('[data-overlay-close]')!)
+    await click(document.querySelector('[aria-label="协作"]')!)
+    await waitFor(() => !!document.querySelector('[data-testid="meteor-team"]'))
+    await click(document.querySelector('.mt-resume')!)
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    await click(action('确认添加 1 项'))
+    await waitFor(async () => (await db.tasks.count()) === 2 && !!entry())
+    expect(entry().value).toBe('')
+    expect(JSON.stringify(sessionStorage)).not.toContain('明天下午三点开组会')
+    expect(providerCalls).toHaveLength(0)
     await r.unmount()
   })
 
-  it('keeps the classic choice independent and exposes the original routes', async () => {
-    vi.stubEnv('VITE_METEOR_PHONE', '1')
-    const r = await desktop()
-    await click(home().querySelector('[aria-label="全部功能"]')!)
-    expect(home().querySelector('[data-sidebar-primary]')).not.toBeNull()
-    await click(home().querySelector('.mt-side-back')!)
-    await click(home().querySelector('.mt-account')!)
-    const change = [...document.querySelectorAll('[data-meteor-sheet] button')].find(b => b.textContent === '切换到经典界面')
-    await click(change!)
-    await waitFor(() => !home() && !!document.querySelector('[data-meteor-launch]'))
-    expect(classicDesktop.get()).toBe(true)
-    expect(classicPhone.get()).toBe(false)
-    await click([...document.querySelectorAll('[data-sidebar-item]')].find(b => b.textContent?.includes('切换到流星日程'))!)
-    await waitFor(() => !!rail())
-    expect(classicDesktop.get()).toBe(false)
+  it('gives members the same navigation, review, and real collaboration without owner AI', async () => {
+    connected = true
+    const projectId = await createProject({ name: '研究组' })
+    await createTask({ title: '待接手', project_id: projectId })
+    await db.memberships.put({ projectId, role: 'editor', ownerId: 'u2', members: [{ userId: 'u1', name: user.name, email: user.email, role: 'editor' }] })
+    const r = await shell('member')
+    await click(document.querySelector('[aria-label="协作"]')!)
+    await waitFor(() => !!document.querySelector('[data-testid="meteor-team"] .mt-plan'))
+    expect(document.body.textContent).toContain('我来做')
+    await click(document.querySelector('[data-testid="meteor-team"] .mt-plan')!)
+    await waitFor(async () => (await db.tasks.toArray())[0]?.assignee_id === 'u1')
+    await type(entry(), '周五开会')
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(0)
+    expect(dialog()!.textContent).toContain('本机整理')
     await r.unmount()
   })
 
-  it('does not mount a desktop review for a member', async () => {
-    vi.stubEnv('VITE_METEOR_DESKTOP', '1')
-    navigate({ view: 'today' })
-    const r = await render(<Shell user={{ ...user, role: 'member' }} onLogout={() => {}} />)
-    await waitFor(() => !!document.querySelector('[data-meteor-launch]'))
-    expect(rail()).toBeNull()
+  it('makes deadlines and the next week actionable when there is no schedule today', async () => {
+    const tomorrow = addDaysISO(logicalToday(), 1)
+    await createTask({ title: '将来', due: { date: tomorrow } })
+    const id = await createTask({ title: '交稿', deadline: addDaysISO(tomorrow, 2) })
+    const r = await shell()
+    await waitFor(() => !!document.querySelector('.mt-plan'))
+    expect(document.querySelector('[data-testid="meteor-day"]')?.textContent).toContain('未来七天')
+    expect(document.querySelectorAll('.mt-ahead .mt-row')).toHaveLength(2)
+    await click(document.querySelector('.mt-plan')!)
+    await waitFor(async () => (await db.tasks.get(id))?.due?.date === logicalToday())
+    expect((await db.tasks.get(id))?.deadline).toBe(addDaysISO(tomorrow, 2))
     await r.unmount()
   })
 
-  it('retains offline local capture and never silently submits to AI', async () => {
-    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
-    try {
-      const r = await desktop()
-      await type(rail().querySelector('textarea')!, '周五下午五点开会')
-      expect(button('AI 整理')).toBeUndefined()
-      await click(button('本地整理'))
-      await waitFor(() => !!rail().querySelector('.mt-draft'))
-      expect(await db.tasks.count()).toBe(0)
-      expect(providerCalls).toHaveLength(0)
-      await r.unmount()
-    } finally { network.mockRestore() }
+  it('requires one opt-in, ignores IME/shift Enter and only sends on a deliberate submission', async () => {
+    connected = true
+    const r = await shell()
+    await waitFor(() => document.body.textContent!.includes('选择整理方式'))
+    await type(entry(), '明天组会')
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { shiftKey: true }]) {
+      await act(async () => { entry().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init })) })
+    }
+    expect(option('开启 AI 并整理')).toBeUndefined()
+    await submit()
+    expect(providerCalls).toHaveLength(0)
+    await click(option('开启 AI 并整理'))
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(1)
+    expect(dialog()!.textContent).toContain('已使用本地解析')
+    await click(action('编辑原文'))
+    await type(entry(), '明天读论文')
+    expect(providerCalls).toHaveLength(1)
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(2)
+    expect(await db.tasks.count()).toBe(0)
+    await r.unmount()
   })
 })
 
 describe('Chinese capture', () => {
-  it('Meteor phone reviews each card before saving, edits the actual alarm time, and returns to the saved date', async () => {
+  it('Meteor phone reviews each card before saving, edits the actual alarm time, and shows the future date on Today', async () => {
     vi.stubEnv('VITE_METEOR_PHONE', '1')
     width = 390
     navigate({ view: 'today' })
     const r = await render(<Shell user={user} onLogout={() => {}} />)
     await waitFor(() => !!document.querySelector('.mt-compose'), 'phone capture')
     expect(document.querySelector('[data-tab-bar]')).toBeNull()
-    await click(document.querySelector('.mt-compose')!)
-    await waitFor(() => !!dialog())
-    await click(action('试用示例'))
-    await click(action('本地整理'))
+    await click(document.querySelector('[aria-label="录入选项"]')!)
+    await click(option('填入示例'))
+    await submit()
     await waitFor(() => dialog()!.querySelectorAll('.mt-draft').length === 2)
     expect(dialog()!.textContent).toContain('14:30 闹钟')
     await click(dialog()!.querySelector('.mt-draft')!)
@@ -190,34 +254,22 @@ describe('Chinese capture', () => {
     await click(main().querySelector('.mt-view-completed')!)
     await click(main().querySelector('[aria-label="恢复 可编辑"]')!)
     await waitFor(async () => (await db.tasks.get(id))?.completed_at === null)
-    await click(main().querySelectorAll('.mt-nav-item')[2])
-    expect(main().textContent).toContain('稍后安排')
+    await click(document.querySelectorAll('.mt-nav-item')[2])
+    await waitFor(() => !!document.querySelector('[data-testid="meteor-lists"]'))
+    await click(document.querySelector('.mt-shortcuts button')!)
+    await waitFor(() => !!document.querySelector('[data-meteor-workspace="inbox"]') && !!document.body.textContent?.includes('稍后安排'))
     await r.unmount()
   })
 
-  it('requires a deliberate AI tap on the phone and preserves review when the provider fails', async () => {
-    vi.stubEnv('VITE_METEOR_PHONE', '1')
-    width = 390
-    const r = await render(<MeteorCapture user={user} fromSheet={false} />)
-    await type(input(), '明天上午十一点组会')
-    expect(providerCalls).toHaveLength(0)
-    await click(action('AI 整理'))
-    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
-    expect(providerCalls).toHaveLength(1)
-    expect(dialog()!.textContent).toContain('服务器尚未配置 AI')
-    expect(await db.tasks.count()).toBe(0)
-    await r.unmount()
-  })
-
-  it('shows local-only capture while offline and does not contact a model', async () => {
-    vi.stubEnv('VITE_METEOR_PHONE', '1')
+  it('uses local review offline even after opting in to AI', async () => {
+    connected = true
+    localStorage.setItem('ot.meteor.consent.u1', 'ai')
     width = 390
     const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
     try {
-      const r = await render(<MeteorCapture user={user} fromSheet={false} />)
-      await type(input(), '明天上午十一点组会')
-      expect(action('AI 整理')).toBeUndefined()
-      await click(action('本地整理'))
+      const r = await shell()
+      await type(entry(), '明天上午十一点组会')
+      await submit()
       await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
       expect(providerCalls).toHaveLength(0)
       expect(await db.tasks.count()).toBe(0)
@@ -284,7 +336,7 @@ describe('Chinese capture', () => {
   })
 
   it('an AI suggestion cannot write or choose a shared project before review', async () => {
-    const task = { title: '复核结果', due: '2032-07-20T14:00', notes: '看表格', project: '课题组', reminderMinutes: 10, urgent: true }
+    const task = { title: '复核结果', due: '2032-07-20T14:00', notes: '看表格', project: '科研', projectId: 'from-model', assigneeId: 'from-model', shared: true, reminderMinutes: 10, urgent: true }
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ tasks: [task] }), { headers: { 'Content-Type': 'application/json' } })))
     const r = await render(<MeteorCapture user={user} fromSheet={false} />)
     await type(input(), '看一下结果')
@@ -296,7 +348,8 @@ describe('Chinese capture', () => {
     await waitFor(async () => (await db.tasks.count()) === 1)
     const [saved] = await db.tasks.toArray()
     expect(saved).toMatchObject({ title: '复核结果', project_id: null, description: '看表格' })
-    expect(await db.labels.get(saved.labels[0])).toMatchObject({ name: '课题组' })
+    expect(await db.labels.get(saved.labels[0])).toMatchObject({ name: '科研' })
+    expect(saved.assignee_id).toBeFalsy()
     await r.unmount()
   })
 

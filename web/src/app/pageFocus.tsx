@@ -8,6 +8,7 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 import { isTypingTarget } from './shortcuts'
 import { stripIsolates, t } from '../lib/i18n'
+import { meteorDesktopBuild, meteorPhoneBuild } from '../lib/meteorRequest'
 import { getBranding } from '../lib/branding'
 
 /** Elements that own focus over the page: dialogs, overlays (menus, sheets) and the task panel. */
@@ -17,7 +18,7 @@ const OWNERS = '[role="dialog"], [role="alertdialog"], [data-overlay], [data-ove
 export function pageTitle(heading: string | null | undefined): string {
   const page = heading && stripIsolates(heading).replace(/\s+/g, ' ').trim()
   // A branded instance (instance-branding) names itself in the tab.
-  const app = getBranding().name
+  const app = getBranding().name || ((meteorDesktopBuild() || meteorPhoneBuild()) ? '流星日程' : '')
   if (app) return page ? `${page} – ${app}` : app
   return page ? t.plain('{page} – OpenTodo', { page }) : 'OpenTodo'
 }

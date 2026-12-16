@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Tooltip (OpenSpec change ux-overhaul, design-system "Tooltip primitive").
-import { act } from 'react'
+import { act, createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button, IconButton } from './Button'
 import { Icon } from './Icon'
@@ -30,6 +30,18 @@ async function focus(el: Element, type: 'focus' | 'blur') {
 const advance = (ms: number) => act(async () => { vi.advanceTimersByTime(ms) })
 
 describe('Tooltip', () => {
+  it('keeps the original control ref through hover and unmount', async () => {
+    const ref = createRef<HTMLButtonElement>()
+    const r = await render(<Tooltip label="Review"><button ref={ref}>Review</button></Tooltip>)
+    const button = r.container.querySelector('button')!
+    expect(ref.current).toBe(button)
+    await pointer(button, 'pointerenter')
+    await advance(450)
+    expect(ref.current).toBe(button)
+    await r.unmount()
+    expect(ref.current).toBeNull()
+  })
+
   it('opens after the hover delay with the label and shortcut, and closes when the pointer leaves', async () => {
     const r = await render(<Tooltip label="Share project" shortcut="Shift+S"><button>Share</button></Tooltip>)
     const button = r.container.querySelector('button')!

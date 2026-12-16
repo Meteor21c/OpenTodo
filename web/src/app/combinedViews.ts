@@ -11,7 +11,14 @@ export const COMBINED_VIEWS: ReadonlySet<Route['view']> = new Set(['today', 'upc
  */
 const ACCOUNT_VIEWS: ReadonlySet<Route['view']> = new Set(['settings', 'theme-editor', 'import', 'invite', 'project-invite', 'workspace-invite', 'reset', 'confirm-email', 'forgot', 'verify', 'public', 'share', 'help', 'display', 'ask'])
 
+/** The Meteor overviews aggregate projects and people. The original detailed
+ * list addresses remain scoped to one workspace. */
+export function combinedRoute(route: Route): boolean {
+  return COMBINED_VIEWS.has(route.view) ||
+    ((route.view === 'projects' || route.view === 'assigned') && !!route.overview)
+}
+
 /** Whether opening `route` in All workspaces switches to a workspace. */
 export function leavesAll(route: Route): boolean {
-  return !COMBINED_VIEWS.has(route.view) && !ACCOUNT_VIEWS.has(route.view)
+  return !combinedRoute(route) && !ACCOUNT_VIEWS.has(route.view)
 }

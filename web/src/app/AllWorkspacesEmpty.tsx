@@ -4,12 +4,12 @@ import { EmptyState } from '../ui'
 import { t } from '../lib/i18n'
 import { navigate, type Route } from './router'
 import { useWorkspaceState } from '../lib/localData'
-import { COMBINED_VIEWS } from './combinedViews'
+import { combinedRoute } from './combinedViews'
 
 /** All workspaces is on with every workspace left out, on a screen that combines them: the shell shows AllWorkspacesEmpty instead. */
-export function useAllWorkspacesNone(view: Route['view']): boolean {
+export function useAllWorkspacesNone(route: Route): boolean {
   const ws = useWorkspaceState()
-  return !!ws.all && (ws.shown?.length ?? 0) === 0 && COMBINED_VIEWS.has(view)
+  return !!ws.all && (ws.shown?.length ?? 0) === 0 && combinedRoute(route)
 }
 
 export function AllWorkspacesEmpty() {

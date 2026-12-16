@@ -31,6 +31,29 @@ func meteorEnv(t *testing.T) *env {
 	return e
 }
 
+func TestMeteorStatusIsReadOnly(t *testing.T) {
+	e := meteorEnv(t)
+	client := &outbound{}
+	e.server.meteor.client = &http.Client{Transport: client}
+	const path = "/api/meteor/status"
+	status := func(want bool) {
+		t.Helper()
+		resp, out := e.do("GET", path, nil)
+		e.mustStatus(resp, 200, out)
+		if len(out) != 1 || out["available"] != want || client.n.Load() != 0 {
+			t.Fatal("status must expose only local availability and never contact the provider")
+		}
+	}
+	status(true)
+	other := newClientFor(e)
+	other.register("member@example.com")
+	resp, out := other.do("GET", path, nil)
+	other.mustStatus(resp, 403, out)
+	resp, out = e.do("PUT", "/api/v1/encryption/keys", keyRecord(1, 1))
+	e.mustStatus(resp, 201, out)
+	status(false)
+}
+
 func TestMeteorAccess(t *testing.T) {
 	e := meteorEnv(t)
 	client := &outbound{}
@@ -54,6 +77,10 @@ func TestMeteorAccess(t *testing.T) {
 	refuse(e, map[string]any{"consent": true, "text": strings.Repeat("字", 2001)}, 400)
 	refuse(e, map[string]any{"consent": true, "text": "x", "model": "override"}, 400)
 	refuse(e, map[string]any{"consent": true, "text": "x", "defaultMinutes": -3}, 400)
+	refuse(e, map[string]any{"consent": true, "text": "x", "zone": "Local"}, 400)
+	refuse(e, map[string]any{"consent": true, "text": "x", "zone": "Invalid/Zone"}, 400)
+	refuse(e, map[string]any{"consent": true, "text": "x", "selectedDay": "2026-02-30"}, 400)
+	refuse(e, map[string]any{"consent": true, "text": "x", "assigneeId": "another"}, 400)
 	refuse(e, map[string]any{"consent": true, "text": strings.Repeat("x", 30000)}, 413)
 	e.server.meteor.busy <- struct{}{}
 	refuse(e, in, 503)
@@ -99,11 +126,14 @@ func TestMeteorDrafts(t *testing.T) {
 	mock := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := hits.Add(1)
 		b, _ := io.ReadAll(r.Body)
+		if n == 1 && (!strings.Contains(string(b), "America/Los_Angeles") || !strings.Contains(string(b), "2026-12-25")) {
+			t.Error("missing reviewed time zone or date context")
+		}
 		if r.Method != "POST" || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer test-secret-only" ||
 			!strings.Contains(string(b), "capture-test") || strings.Contains(string(b), "owner@example.com") || strings.Contains(string(b), p.key) || strings.Contains(string(b), "私密") {
 			t.Error("unexpected provider request")
 		}
-		data := `{"tasks":[{"title":"开会","due":"2026-12-17T15:00","project":"工作","notes":"准备资料","reminderMinutes":30,"urgent":true},{"title":"寄信","project":"unknown","urgent":true}]}`
+		data := `{"tasks":[{"title":"开会","due":"2026-12-17T15:00","deadline":"2026-12-18","project":"工作","notes":"准备资料","reminderMinutes":30,"urgent":true},{"title":"寄信","project":"unknown","urgent":true}]}`
 		switch n {
 		case 2:
 			data = "\x60\x60\x60json\n" + data + "\n\x60\x60\x60"
@@ -118,16 +148,18 @@ func TestMeteorDrafts(t *testing.T) {
 			return
 		case 7:
 			data = "unparseable"
+		case 8:
+			data = `{"tasks":[{"title":"bad","deadline":"2026-02-30"}]}`
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": data}}}})
 	}))
 	t.Cleanup(mock.Close)
 	p.endpoint, p.client = mock.URL+"/v1/chat/completions", mock.Client()
-	body := map[string]any{"text": "明天下午三点开会", "projects": []string{"工作"}, "autoClassify": true, "consent": true}
+	body := map[string]any{"text": "明天下午三点开会", "projects": []string{"工作"}, "autoClassify": true, "consent": true, "zone": "America/Los_Angeles", "selectedDay": "2026-12-25"}
 	resp, out := e.do("POST", meteorPath, body)
 	e.mustStatus(resp, 200, out)
 	tasks := out["tasks"].([]any)
-	if len(tasks) != 2 || tasks[0].(map[string]any)["urgent"] != true || tasks[0].(map[string]any)["project"] != "工作" || tasks[1].(map[string]any)["urgent"] != false || tasks[1].(map[string]any)["project"] != "" {
+	if len(tasks) != 2 || tasks[0].(map[string]any)["deadline"] != "2026-12-18" || tasks[0].(map[string]any)["urgent"] != true || tasks[0].(map[string]any)["project"] != "工作" || tasks[1].(map[string]any)["urgent"] != false || tasks[1].(map[string]any)["project"] != "" {
 		t.Fatalf("unvalidated drafts %v", out)
 	}
 	_, app, err := e.server.auth.CreateAppToken(context.Background(), userIDOf(t, e), "iPhone", e.server.now().Add(time.Hour))
@@ -140,7 +172,7 @@ func TestMeteorDrafts(t *testing.T) {
 	if out["tasks"].([]any)[0].(map[string]any)["project"] != "" {
 		t.Fatal("used categories while disabled")
 	}
-	for range 5 {
+	for range 6 {
 		resp, out = e.do("POST", meteorPath, body)
 		e.mustStatus(resp, 502, out)
 		if strings.Contains(fmt.Sprint(out), p.key) || strings.Contains(fmt.Sprint(out), "明天") {
@@ -152,7 +184,7 @@ func TestMeteorDrafts(t *testing.T) {
 	e.mustStatus(resp, 200, out)
 	resp, out = e.do("POST", meteorPath, body)
 	e.mustStatus(resp, 429, out)
-	if hits.Load() != 8 {
+	if hits.Load() != 9 {
 		t.Fatalf("provider calls = %d", hits.Load())
 	}
 }

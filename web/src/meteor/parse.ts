@@ -1,15 +1,32 @@
 import { ApiError, request } from '../lib/api'
+import { instantToLocalDue } from '../lib/dates'
 import { encryptionSnapshot } from '../lib/e2ee'
 
 export interface CaptureTask {
   title: string
   notes: string
   project: string
-  /** Shanghai civil time, YYYY-MM-DD, YYYY-MM-DDTHH:mm or empty. */
+  /** Civil time in the reviewed zone, YYYY-MM-DD, YYYY-MM-DDTHH:mm or empty. */
   due: string
+  /** A hard calendar deadline is independent of the work session. */
+  deadline?: string
+  zone?: string
+  /** Set only by a person in this client, never by a model. */
+  projectId?: string
+  assigneeId?: string
+  shared?: boolean
   /** Minutes BEFORE the due time. Null disables reminders. */
   reminderMinutes: number | null
   urgent: boolean
+}
+
+export function validDraft(value: unknown): value is CaptureTask {
+  const t = value as Partial<CaptureTask> | null
+  return !!t && typeof t.title === 'string' && typeof t.notes === 'string' && typeof t.project === 'string' &&
+    typeof t.due === 'string' && (t.deadline === undefined || typeof t.deadline === 'string') &&
+    (t.reminderMinutes === null || Number.isInteger(t.reminderMinutes)) && typeof t.urgent === 'boolean' &&
+    (t.projectId === undefined || typeof t.projectId === 'string') && (t.assigneeId === undefined || typeof t.assigneeId === 'string') &&
+    (t.shared === undefined || typeof t.shared === 'boolean') && (t.zone === undefined || typeof t.zone === 'string')
 }
 
 export interface CaptureOptions {
@@ -19,6 +36,8 @@ export interface CaptureOptions {
   defaultMinutes: number | null
   defaultUrgent: boolean
   useAI: boolean
+  zone?: string
+  selectedDay?: string
   signal?: AbortSignal
 }
 
@@ -64,15 +83,15 @@ function minutes(match: RegExpMatchArray): number {
   return Math.floor(numeric(match[1]) * factor)
 }
 
-function parseDate(s: string, now: Date): { rest: string; due: string } {
+function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selectedDay' | 'zone'>): { rest: string; due: string } {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   let when = today
   let hasDate = false
   let rest = s
   const after = s.match(later)
   if (after && minutes(after) <= 525600) {
-    const instant = new Date(now.getTime() + minutes(after) * 60_000)
-    return { rest: s.replace(after[0], ''), due: instant.toISOString().slice(0, 16) }
+    const due = instantToLocalDue(Date.now() + minutes(after) * 60_000, options?.zone ?? 'Asia/Shanghai')
+    return { rest: s.replace(after[0], ''), due: due.date + 'T' + due.time }
   }
   const day = s.match(relative)
   const week = s.match(weekday)
@@ -112,12 +131,16 @@ function parseDate(s: string, now: Date): { rest: string; due: string } {
     if (part === '中午' && h < 6) h += 12
     if (part === '凌晨' && h === 12) h = 0
     if (!(h >= 0 && h < 24 && m >= 0 && m < 60)) return { rest: s, due: '' }
+    if (!hasDate && options?.selectedDay) {
+      when = Date.parse(options.selectedDay + 'T00:00Z')
+      hasDate = true
+    }
     if (!hasDate && h * 60 + m <= now.getUTCHours() * 60 + now.getUTCMinutes()) when += dayMs
     suffix = 'T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')
     rest = rest.replace(time[0], '')
   }
   if (!hasDate && !time) return { rest: s, due: '' }
-  return { rest: clean(rest).replace(/^(?:之前|以前|前|当天|的时候要|的时候)/, ''), due: new Date(when).toISOString().slice(0, 10) + suffix }
+  return { rest: clean(rest).replace(/^(?:之前|以前|前(?!往|进|台|后)|当天|的时候要|的时候)/, ''), due: new Date(when).toISOString().slice(0, 10) + suffix }
 }
 
 const categoryRules: [string, RegExp][] = [
@@ -135,6 +158,18 @@ function classify(text: string, options: CaptureOptions): string {
   return exact ?? categoryRules.find(([name, rule]) => available.includes(name) && rule.test(text))?.[0] ?? (available.includes('其他') ? '其他' : '')
 }
 
+// Restrict deadline markers to a date, so phrases such as 提前半小时
+// and 前往实验室 cannot turn an ordinary appointment into a deadline.
+const dateToken = '(?:' + [relative, weekday, calendar].map(r => r.source).join('|') + ')'
+const hardDate = new RegExp('(?:截止(?:到|日期)?[：:\\s]*' + dateToken + '|' + dateToken + '\\s*(?:之前|以前|前(?!往|进|台|后)|截止))')
+function splitDeadline(text: string, now: Date) {
+  const match = text.match(hardDate)
+  if (!match) return { subject: text }
+  const deadline = parseDate(match[0], now).due
+  if (!deadline) return { subject: text }
+  return { subject: clean(text.replace(match[0], '')), deadline }
+}
+
 function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask {
   const without = /不(?:用|要|需|需要)?提醒|无需提醒|取消提醒/.test(raw)
   const normal = /普通提醒|不(?:用|要)?(?:响铃|闹钟)|勿响铃/.test(raw)
@@ -145,11 +180,16 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
   else if (later.test(raw) || /准时|到时|到点|正点/.test(raw) || ((alarm || raw.includes('提醒')) && reminderMinutes === null)) reminderMinutes = 0
   const main = lead ? raw.replace(lead[0], '') : raw
   const [subject, ...note] = main.split(/(?:[，,\s]*备注(?:是|为)?[：:\s]*)/)
-  const { rest, due } = parseDate(subject, now)
+  const split = splitDeadline(subject, now)
+  const parsed = parseDate(split.subject, now, options)
+  const rest = parsed.rest
+  const due = parsed.due || (!split.deadline && options.selectedDay) || ''
+  const deadline = split.deadline
   if (due.length === 10 && !lead) reminderMinutes = alarm || raw.includes('提醒') ? 0 : null
   let title = clean(rest)
     .replace(/(?:设置|设个|设为|设|用)?(?:不要|不用|不需要|无需|不需|取消|不|勿|普通|紧急|强|到时|到点|准时|正点)?(?:闹钟|提醒|响铃|叫醒我|叫我)(?:一下)?(?:我)?/g, '')
     .replace(/^(?:请|帮我|我要|记得|记一下|安排|给我|让我|需要|要|把)+/, '')
+  if (deadline && due) title = title.replace(/[，,]\s*开始(?:写|做|准备|处理|安排)?(?=[，,]|$)/, '')
   title = clean(title)
   if (/[，,]/.test(title) && /[，,]\s*(?:提前|提醒|闹钟|叫我)/.test(raw)) {
     const parts = title.split(/[，,]/)
@@ -159,13 +199,14 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
     }
   }
   if (without || !due || (reminderMinutes !== null && !(reminderMinutes >= 0 && reminderMinutes <= 525600))) reminderMinutes = null
-  return { title: clean(title) || clean(raw), notes: clean(note.join('，')), project: classify(raw, options), due, reminderMinutes, urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent) }
+  return { ...(options.zone ? { zone: options.zone } : {}), ...(deadline ? { deadline } : {}), title: clean(title) || clean(raw), notes: clean(note.join('，')), project: classify(raw, options), due, reminderMinutes, urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent) }
 }
 
 function localCapture(options: CaptureOptions, warning?: string): CaptureResult {
-  // Shift once, then use UTC calendar arithmetic so the host time zone and
-  // daylight-saving transitions never alter the Shanghai civil date.
-  const now = new Date(Date.now() + 8 * 3600_000)
+  // Use civil calendar arithmetic. Durations are added to real instants above,
+  // so crossing a daylight-saving transition still takes the requested time.
+  const wall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai')
+  const now = new Date(wall.date + 'T' + wall.time + 'Z')
   const pieces: string[] = []
   for (const sentence of options.text.split(/[\n。；;！？!?]+/)) {
     const clauses = sentence.replace(/^\s*(?:[-*•]|\d+[.、])\s*/, '').split(/[，,]/)
@@ -173,7 +214,9 @@ function localCapture(options: CaptureOptions, warning?: string): CaptureResult 
     for (const clause of clauses) {
       const current = clean(clause)
       if (!current) continue
-      if (part && hasSchedule.test(current) && !/^(?:备注|提醒|记得|请|帮我|给我)$/.test(part) &&
+      const continues = (hardDate.test(part) && /开始|着手/.test(current)) ||
+        (hardDate.test(current) && (current.endsWith('截止') || current.startsWith('截止')))
+      if (part && !continues && hasSchedule.test(current) && !/^(?:备注|提醒|记得|请|帮我|给我)$/.test(part) &&
         clean(parseDate(part, now).rest)) {
         pieces.push(part)
         part = ''
@@ -209,9 +252,17 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   try {
     const data = await request<{ tasks: CaptureTask[] }>('POST', '/api/meteor/parse', {
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
+      zone: options.zone, selectedDay: options.selectedDay,
     }, false, { signal, timeoutMs: 38_000 })
     signal?.throwIfAborted()
-    if (Array.isArray(data?.tasks) && data.tasks.length) return { source: 'ai', tasks: data.tasks }
+    if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 20 && data.tasks.every(validDraft)) {
+      // Whitelist model fields. A network response cannot select a shared project or a person.
+      const tasks = data.tasks.map(({ title, notes, project, due, deadline, reminderMinutes, urgent }) => ({
+        title, notes, project: projects.includes(project) ? project : '', due: due || (!deadline && options.selectedDay) || '',
+        zone: options.zone, deadline, reminderMinutes, urgent,
+      }))
+      return { source: 'ai', tasks }
+    }
   } catch (err) {
     signal?.throwIfAborted()
     if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])

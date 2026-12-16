@@ -1,0 +1,1 @@
+- **One workspace in the Meteor distribution.** Today, Calendar, Lists and Collaboration stay within the same navigation on phones and computers. Type directly at the bottom to review appointments, deadlines, reminders and assignments before saving. AI suggestions require consent. Local review also works offline.

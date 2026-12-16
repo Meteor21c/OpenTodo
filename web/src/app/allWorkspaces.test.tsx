@@ -191,6 +191,10 @@ describe('leaving All workspaces (D7)', () => {
     expect(leavesAll({ view: 'project', id: 'x' })).toBe(true)
     expect(leavesAll({ view: 'settings' })).toBe(false)
     expect(leavesAll({ view: 'plan' })).toBe(false)
+    for (const view of ['projects', 'assigned'] as const) {
+      expect(leavesAll({ view, overview: true })).toBe(false)
+      expect(leavesAll({ view })).toBe(true)
+    }
   })
 
   it('opening a project switches to its workspace, the default one too', async () => {
