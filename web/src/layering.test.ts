@@ -2,10 +2,11 @@
 // and screens read local data through src/lib, never IndexedDB. The rules live in
 // eslint.config.js (run by `npm run lint` and `make check`); this test pins what
 // they refuse and allow, so loosening one fails here too.
+import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
 import { describe, expect, it } from 'vitest'
 
-const eslint = new ESLint({ cwd: new URL('..', import.meta.url).pathname })
+const eslint = new ESLint({ cwd: fileURLToPath(new URL('..', import.meta.url)) })
 
 async function rules(filePath: string, code: string): Promise<string[]> {
   const [result] = await eslint.lintText(code, { filePath })

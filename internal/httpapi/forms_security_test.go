@@ -113,7 +113,17 @@ func TestPendingFilesHaveTheirOwnBudget(t *testing.T) {
 	d, srv := mailDesk(t)
 	resp, out := d.alice.do("PUT", "/api/v1/settings/attachments", map[string]any{"enabled": true, "max_file_mb": 1, "quota_mb": 1})
 	d.alice.mustStatus(resp, 200, out)
-	d.syncOps(d.alice, deskOp("form", d.form, "attachments", true), deskOp("form", d.form, "confirm_email", true))
+	// The same device toggles one field three times. The defer below builds
+	// its op immediately, so wall-clock milliseconds alone can tie and the
+	// restore would lose the last-writer-wins comparison.
+	confirmTS := time.Now().UnixMilli()
+	confirmation := func(enabled bool) map[string]any {
+		op := deskOp("form", d.form, "confirm_email", enabled)
+		confirmTS++
+		op["ts"] = confirmTS
+		return op
+	}
+	d.syncOps(d.alice, deskOp("form", d.form, "attachments", true), confirmation(true))
 	_, stamp := d.load()
 	d.alice.now.Advance(5 * time.Second)
 	big := append(append([]byte{}, pdfBytes...), make([]byte, 700<<10)...)
@@ -121,8 +131,8 @@ func TestPendingFilesHaveTheirOwnBudget(t *testing.T) {
 		t.Helper()
 		d.anon = newClientAt(d.alice, "10.7.0."+strconv.Itoa(i))
 		if !confirm {
-			d.syncOps(d.alice, deskOp("form", d.form, "confirm_email", false))
-			defer d.syncOps(d.alice, deskOp("form", d.form, "confirm_email", true))
+			d.syncOps(d.alice, confirmation(false))
+			defer d.syncOps(d.alice, confirmation(true))
 		}
 		return d.submitFiles(d.visitor(stamp, map[string]string{"email": "p" + strconv.Itoa(i) + "@example.ch"}), formFilePart{"a.pdf", file})
 	}
