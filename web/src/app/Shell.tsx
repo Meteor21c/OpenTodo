@@ -47,7 +47,7 @@ import { PanelHost } from './PanelHost'
 import { useRoomFold } from './useRoomFold'
 import { TaskPage } from './TaskPage'
 import { logicalToday, watchViewerZone } from '../lib/dates'
-import { useUserPrefsRow } from '../lib/localData'
+import { useUserPrefsRow, useWorkspaceState } from '../lib/localData'
 import { ActionToasts } from './ActionToasts'
 import { showActionToast } from './bulk/toastStore'
 import { PanelBoundary } from './PanelBoundary'
@@ -64,7 +64,7 @@ import { closeConnections, useConnectionsRequest } from './signals'
 import { assistantStatus, openAssistant, refreshAssistantStatus, showLauncher, useAssistantOpen, useAssistantStatus } from '../lib/assistantStatus'
 import { t } from '../lib/i18n'
 import { onRootBack } from '../lib/shell'
-import { meteorRequest } from '../lib/meteorRequest'
+import { classicPhone, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useRunningRepair } from '../lib/timeEntries'
 import { TrackingPill } from './TrackingIndicator'
 import { BreakReminder } from './focus/BreakReminder'
@@ -74,6 +74,7 @@ import { inlineDelta, inlineKey } from '../lib/direction'
 
 // A page of a feature the workspace has off (workspace-feature-switches D4), loaded when one is opened.
 const FeatureOff = lazy(() => import('./FeatureOff'))
+const MeteorDay = lazy(() => import('./meteor/Day'))
 const MeteorCapture = lazy(() => import('./MeteorCapture'))
 function MeteorCaptureHost({ user }: { user: User }) {
   const capture = meteorRequest.use()
@@ -285,6 +286,39 @@ function scrollerRoom(phoneChrome: boolean, addRoom: boolean): CSSProperties | u
   return phoneChrome ? { paddingBottom: addRoom ? `calc(${TAB_BAR_ROOM} + var(--add-room))` : TAB_BAR_ROOM } : undefined
 }
 
+function useMeteorHome(user: User, today: boolean) {
+  const phoneUi = usePhoneUi()
+  const framed = useFrameState()
+  const classic = classicPhone.use()
+  const { current: workspaceId, all } = useWorkspaceState()
+  const enabled = meteorPhoneBuild() && phoneUi && !framed.hosted && !classic && user.role === 'owner' && !all
+  useEffect(() => { meteorSelection.set({ day: null, mode: 'day' }) }, [user.id, workspaceId, all])
+  return { phoneUi, framed, meteorDay: enabled && today, preferToday: enabled }
+}
+
+function useStartView(preferPhoneDay: boolean) {
+  const launching = useRef(false)
+  const preferToday = useRef(preferPhoneDay)
+  // Start view (per device, OpenSpec `custom-views`): applied once per launch, and only
+  // when the app opens at its root, so deep links and reloads keep their page.
+  useEffect(() => {
+    // `?task=<id>` (a notification click, an older shared link, a link in a note):
+    // the task opens as its page over the page in the address, so Esc returns there
+    // (task-full-page D4). Old and alias addresses (/activity, /calendar, earlier
+    // settings ids) are replaced in place.
+    const canonical = canonicalPath(location.pathname)
+    if (canonical && canonical !== location.pathname) history.replaceState(null, '', `${canonical}${location.search}`)
+    if (openAddressItem()) return
+    if (location.pathname !== '/') return
+    let cancelled = false
+    launching.current = true; void openStartView({ replace: true, fallback: preferToday.current ? 'today' : undefined, still: () => !cancelled && location.pathname === '/' }).finally(() => { launching.current = false })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  return launching
+}
+
 export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const route = useRoute()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -314,31 +348,18 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // (absolute-datetimes), so zoned dues re-render in the new zone.
   useEffect(() => watchViewerZone(), [])
   // Offline doubles converge: one running time entry (time-tracking D2), one item per title in a reusable list (reusable-lists D4).
-  useRunningRepair(); useDuplicateCollapse(); const launching = useRef(false) // the root shown while the start view resolves
-  // Start view (per device, OpenSpec `custom-views`): applied once per launch, and only
-  // when the app opens at its root, so deep links and reloads keep their page.
-  useEffect(() => {
-    // `?task=<id>` (a notification click, an older shared link, a link in a note):
-    // the task opens as its page over the page in the address, so Esc returns there
-    // (task-full-page D4). Old and alias addresses (/activity, /calendar, earlier
-    // settings ids) are replaced in place.
-    const canonical = canonicalPath(location.pathname)
-    if (canonical && canonical !== location.pathname) history.replaceState(null, '', `${canonical}${location.search}`)
-    if (openAddressItem()) return
-    if (location.pathname !== '/') return
-    let cancelled = false
-    launching.current = true; void openStartView({ replace: true, still: () => !cancelled && location.pathname === '/' }).finally(() => { launching.current = false })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  useRunningRepair()
+  useDuplicateCollapse()
+  const { phoneUi, framed, meteorDay, preferToday } = useMeteorHome(user, route.view === 'today')
+  const launching = useStartView(preferToday)
+  useEffect(() => { if (meteorDay) setSidebarOpen(false) }, [meteorDay])
 
   useEffect(() => {
     setSidebarOpen(false)
     // The panel belongs to the page that opened it (app-shell D1); a return from the task page restores its list's scroll.
     closePanelIfStale(location.pathname)
     settleTrail(currentAddress()); if (!launching.current || location.pathname !== '/') void recordList(route) // Last used (start-view-last-used)
-  }, [route])
+  }, [route, launching])
 
   // Whether the owner turned the assistant on for this account (cached offline).
   const assistant = useAssistantStatus()
@@ -401,7 +422,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   })
 
   const openPalette = palette.openSearch
-  const vim = useVimEnabled(), phoneUi = usePhoneUi()
+  const vim = useVimEnabled()
   useIdleLoad(phoneUi ? preloadPhoneTask : noLoad)
   const [vimHelp, setVimHelp] = useState<HelpSection | null>(null)
   const helpRequest = useHelpRequest()
@@ -414,7 +435,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   const focusKey = route.view === 'review' && route.step !== 'monthly' ? 'review' : route
   usePageFocus(focusKey, frame, content)
   // The phone's bottom chrome: the tab bar minimises while scrolling down, the toast sits above it (phone-v2 D5, D6).
-  const minimised = usePhoneChrome(content, phoneChrome, sidebarOpen), framed = useFrameState() // in the native frame the app draws the bar and the add button (native-chrome-android D3)
+  const minimised = usePhoneChrome(content, phoneChrome, sidebarOpen) // in the native frame the app draws the bar and the add button (native-chrome-android D3)
 
   return (
     <div className="flex h-full bg-canvas px-safe">
@@ -435,16 +456,18 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       <main ref={frame} className="flex min-w-0 flex-1 flex-col md:!pb-0 md:mt-[max(0.5rem,var(--safe-top))] md:mb-2 md:me-2 md:overflow-hidden md:rounded-surface md:border md:border-default md:bg-surface" data-app-frame data-phone-chrome={phoneChrome || undefined} inert={(drawer.open && !framed.sidebar) || panelCoversPage || undefined}
 >
         {/* Below 768 px: the bar with the menu button, the page's title and its actions (app-shell "No desktop top bar"). */}
-        <PhoneBar onMenu={() => setSidebarOpen(true)} /><PullHost scroller={content} />
+        {!meteorDay && <PhoneBar onMenu={() => setSidebarOpen(true)} />}<PullHost scroller={content} />
         {/* relative: the containing block of absolutely positioned content (every
             .sr-only label), which would otherwise be the page and stretch the
             document below the frame (issue #95). */}
         {/* Below 768 px the add button's footprint is reserved at the end of every page that shows it, so it never covers the last row
             (phone-v2 D2, phone-fab-scroll-room; a page with its own scroller: `.page-fill` in index.css); the room under the selection bar is in index.css (no-layout-jump). */}
-        <div ref={content} id="content" data-main-scroller data-add-room={addRoom || undefined} style={scrollerRoom(phoneChrome && phoneUi, addRoom)}
+        <div ref={content} id="content" data-main-scroller data-meteor-home={meteorDay || undefined} data-add-room={(!meteorDay && addRoom) || undefined} style={scrollerRoom(!meteorDay && phoneChrome && phoneUi, addRoom)}
           className={`relative min-h-0 flex-1 overflow-y-auto scroll-pb-(--list-scroll-pad) ${addRoom && !phoneChrome ? 'max-md:pb-(--add-room)' : ''} ${sidebarOpen ? 'max-md:overflow-hidden' : ''}`}>
           {/* One screen failing (a render bug, a chunk gone after an upgrade) leaves the shell usable (client-sync-robustness). */}
-          {noneShown ? <AllWorkspacesEmpty /> : <PanelBoundary resetKey={route}><PhoneOr on={phoneUi} onMenu={openDrawer}>
+          {noneShown ? <AllWorkspacesEmpty /> : <PanelBoundary resetKey={route}>{meteorDay ? (
+            <Suspense fallback={SCREEN_LOADING}><MeteorDay user={user} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
+          ) : <PhoneOr on={phoneUi} onMenu={openDrawer}>
           {!on(ROUTE_FEATURES[route.view]) ? <Suspense fallback={null}><FeatureOff id={ROUTE_FEATURES[route.view]!} /></Suspense> : route.view === 'help' ? (
             <Suspense fallback={<p className="px-4 py-6 text-body text-muted" role="status">{t('Loading help…')}</p>}><HelpView page={route.page} q={route.q} /></Suspense>
           ) : route.view === 'settings' ? (
@@ -495,7 +518,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
             // App renders the invite, reset, capture and display screens itself; a stray /invite, /reset, /share or /display route inside the shell falls back to the Inbox.
             <ListScreen route={route.view === 'invite' || route.view === 'project-invite' || route.view === 'workspace-invite' || route.view === 'reset' || route.view === 'confirm-email' || route.view === 'forgot' || route.view === 'verify' || route.view === 'public' || route.view === 'share' || route.view === 'display' ? { view: 'inbox' } : route} user={user} phoneUi={phoneUi} onMenu={openDrawer} />
           )}
-          </PhoneOr></PanelBoundary>}
+          </PhoneOr>}</PanelBoundary>}
         </div>
         {vim && (
           <PanelBoundary>
@@ -507,8 +530,8 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       </main>
       <PanelBoundary><PanelHost user={user} /></PanelBoundary>
       {framed.hosted && <FramedChrome onSearch={openPalette} onDrawer={openDrawer} onQuickAdd={() => (route.view === 'notes' ? navigate({ view: 'notes', create: true }) : requestQuickAddSheet())} chrome={{ shown: phoneChrome, minimised: phoneChrome && minimised, add: addRoom, addTask: addRoom && route.view !== 'notes' }} insetBottom={framed.insetBottom} />}
-      {phoneChrome && !framed.hosted && <TabBar route={route} onSearch={openPalette} minimised={minimised} withAdd={addRoom || addOpen} />}
-      {(addRoom || addOpen) && !framed.hosted && <AddButton ref={addButton} open={addOpen} away={minimised && !addOpen} note={route.view === 'notes' && !addOpen}
+      {!meteorDay && phoneChrome && !framed.hosted && <TabBar route={route} onSearch={openPalette} minimised={minimised} withAdd={addRoom || addOpen} />}
+      {!meteorDay && (addRoom || addOpen) && !framed.hosted && <AddButton ref={addButton} open={addOpen} away={minimised && !addOpen} note={route.view === 'notes' && !addOpen}
         onClick={() => (route.view === 'notes' && !addOpen ? navigate({ view: 'notes', create: true }) : addOpen ? closeAdd() : requestQuickAddSheet())} />}
       <QuickAddSheet open={addOpen} onClose={closeAdd} anchor={addRequest?.trigger ? { current: addRequest.trigger } : addButton} route={addRoute} userId={user.id} context={addRequest} />
       {showHelp && <PanelBoundary><Suspense fallback={null}><ShortcutHelp onClose={() => setShowHelp(false)} vim={vim} extraSections={vim && vimHelp ? [vimHelp] : []}

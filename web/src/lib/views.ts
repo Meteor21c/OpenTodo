@@ -831,8 +831,8 @@ function displayEntity(path: string): { kind: 'project' | 'view'; id: string } |
  * falls back to the Inbox with `removed: true`, and the preference is reset so
  * the notice is shown once. Last used falls back to the Inbox without a notice.
  */
-export async function resolveStartView(): Promise<ResolvedStart> {
-  const v = await getStartView()
+export async function resolveStartView(fallback: 'inbox' | 'today' = 'inbox'): Promise<ResolvedStart> {
+  const v = await getMeta<StartView>(START_VIEW_KEY, fallback)
   // Last used: no list yet, or one that is gone, opens the Inbox quietly; the choice stays.
   if (v === 'last') {
     const list = await lastList()

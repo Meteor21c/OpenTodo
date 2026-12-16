@@ -36,6 +36,13 @@ describe('Chinese capture', () => {
     ])
   })
 
+  it('keeps the alarm note and swimming category from the phone example', async () => {
+    expect((await parse('明天下午三点开题汇报，提前半小时用闹钟提醒我带上电脑。\n明晚七点半去游泳。')).tasks).toEqual([
+      { title: '开题汇报', due: '2026-12-17T15:00', project: '科研', notes: '带上电脑', reminderMinutes: 30, urgent: true },
+      { title: '去游泳', due: '2026-12-17T19:30', project: '生活', notes: '', reminderMinutes: 10, urgent: false },
+    ])
+  })
+
   it('honors per-task choices and no-classification mode', async () => {
     const r = await parse('下周一上午九点半面试，不要提醒；明晚七点取快递，普通提醒；今天14:20买菜', { autoClassify: false, defaultMinutes: 15, defaultUrgent: true })
     expect(r.tasks).toMatchObject([

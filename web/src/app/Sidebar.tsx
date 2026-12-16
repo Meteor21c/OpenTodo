@@ -27,7 +27,7 @@ import { SidebarSchedule } from './calendar/SidebarSchedule'
 import { useShownSpace } from '../lib/sidebarSpace'
 import { shell } from '../lib/shell'
 import { SpaceSwitch } from './SpaceSwitch'
-import { meteorRequest } from '../lib/meteorRequest'
+import { classicPhone, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useFeatures } from '../lib/features'
 import { MoreMenu, useDestinations } from './sidebarDestinations'
 import { ProjectsGroup, useProjectEdits, useRevealProject } from './SidebarProjects'
@@ -79,6 +79,7 @@ export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedb
   const space = useShownSpace(route.view)
   // All workspaces shows its three destinations and nothing else (all-workspaces D8).
   const all = workspace.all
+  const classic = classicPhone.use()
   const hints = useShortcutHints()
   const moreAsMenu = useMediaQuery(MORE_MENU_QUERY)
   // Below 768 px the sidebar is the phone drawer, under a tab bar with Today, Inbox and Upcoming (phone-v2 D7).
@@ -149,6 +150,13 @@ export function Sidebar({ route, user, onSearch, onAddTask, onShortcuts, onFeedb
       {/* The block above the groups: its top padding, not the scroller's, keeps a focus ring's room at the top edge while the group headers stick at 0. */}
       <div className="pt-1">
         <SpaceSwitch space={space} collapsed={collapsed} />
+        {meteorPhoneBuild() && drawer && classic && !all && user.role === 'owner' && (
+          <SidebarItem icon="sparkles" label="切换到流星日程" collapsed={collapsed} onClick={() => {
+            meteorSelection.set({ mode: 'day', day: null })
+            classicPhone.set(false)
+            navigateFromSidebar({ view: 'today' })
+          }} />
+        )}
         {!all && space === 'tasks' && (
           <SidebarItem icon="sparkles" label="智能录入" collapsed={collapsed} onClick={() => meteorRequest.set('sidebar')} data-meteor-launch />
         )}

@@ -3,7 +3,8 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { db, useDatabase } from '../lib/db'
-import { resetDeviceId } from '../lib/ops'
+import { logicalToday } from '../lib/dates'
+import { createProject, createTask, resetDeviceId } from '../lib/ops'
 import { meteorRequest } from '../lib/meteorRequest'
 import type { User } from '../lib/types'
 import { click, minWidthPx, render, type, waitFor } from '../ui/test-utils'
@@ -44,9 +45,93 @@ afterEach(() => {
   window.matchMedia = original
   meteorRequest.set(null)
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
 })
 
 describe('Chinese capture', () => {
+  it('Meteor phone reviews each card before saving, edits the actual alarm time, and returns to the saved date', async () => {
+    vi.stubEnv('VITE_METEOR_PHONE', '1')
+    width = 390
+    navigate({ view: 'today' })
+    const r = await render(<Shell user={user} onLogout={() => {}} />)
+    await waitFor(() => !!document.querySelector('.mt-compose'), 'phone capture')
+    expect(document.querySelector('[data-tab-bar]')).toBeNull()
+    await click(document.querySelector('.mt-compose')!)
+    await waitFor(() => !!dialog())
+    await click(action('试用示例'))
+    await click(action('本地整理'))
+    await waitFor(() => dialog()!.querySelectorAll('.mt-draft').length === 2)
+    expect(dialog()!.textContent).toContain('14:30 闹钟')
+    await click(dialog()!.querySelector('.mt-draft')!)
+    await type(dialog()!.querySelector('input[type=number]')!, '45')
+    await type(dialog()!.querySelector('fieldset input')!, '开题讨论')
+    await click(action('完成修改'))
+    expect(dialog()!.textContent).toContain('14:15 闹钟')
+    expect(await db.tasks.count()).toBe(0)
+    expect(await db.labels.count()).toBe(0)
+    await click(action('确认添加 2 项'))
+    await waitFor(() => !!document.querySelector('.mt-row') && !dialog(), 'saved phone agenda')
+    expect((await db.tasks.toArray()).some(t => t.title === '开题讨论' && t.description === '带上电脑')).toBe(true)
+    expect((await db.reminders.toArray()).some(t => t.urgent && t.offset_minutes === -45)).toBe(true)
+    expect(providerCalls).toEqual([])
+    await r.unmount()
+  })
+
+  it('guards read-only rows, keeps unscheduled tasks on the list, and uses the normal undoable completion path', async () => {
+    vi.stubEnv('VITE_METEOR_PHONE', '1')
+    width = 390
+    const project = await createProject({ name: 'Shared' })
+    const due = { date: logicalToday() }
+    const id = await createTask({ title: '可编辑', due })
+    await createTask({ title: '仅供查看', due, project_id: project })
+    await createTask({ title: '稍后安排' })
+    await db.memberships.put({ projectId: project, role: 'viewer', ownerId: 'someone', members: [] })
+    navigate({ view: 'today' })
+    const r = await render(<Shell user={user} onLogout={() => {}} />)
+    const main = () => document.querySelector('[data-testid="meteor-day"]')!
+    await waitFor(() => document.querySelectorAll('.mt-row').length === 2)
+    expect(main().querySelector<HTMLButtonElement>('[aria-label="完成 仅供查看"]')?.disabled).toBe(true)
+    await click(main().querySelector('[aria-label="完成 可编辑"]')!)
+    await waitFor(async () => !!(await db.tasks.get(id))?.completed_at)
+    await waitFor(() => !!main().querySelector('.mt-view-completed'))
+    await click(main().querySelector('.mt-view-completed')!)
+    await click(main().querySelector('[aria-label="恢复 可编辑"]')!)
+    await waitFor(async () => (await db.tasks.get(id))?.completed_at === null)
+    await click(main().querySelectorAll('.mt-nav-item')[2])
+    expect(main().textContent).toContain('稍后安排')
+    await r.unmount()
+  })
+
+  it('requires a deliberate AI tap on the phone and preserves review when the provider fails', async () => {
+    vi.stubEnv('VITE_METEOR_PHONE', '1')
+    width = 390
+    const r = await render(<MeteorCapture user={user} fromSheet={false} />)
+    await type(input(), '明天上午十一点组会')
+    expect(providerCalls).toHaveLength(0)
+    await click(action('AI 整理'))
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(1)
+    expect(dialog()!.textContent).toContain('服务器尚未配置 AI')
+    expect(await db.tasks.count()).toBe(0)
+    await r.unmount()
+  })
+
+  it('shows local-only capture while offline and does not contact a model', async () => {
+    vi.stubEnv('VITE_METEOR_PHONE', '1')
+    width = 390
+    const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    try {
+      const r = await render(<MeteorCapture user={user} fromSheet={false} />)
+      await type(input(), '明天上午十一点组会')
+      expect(action('AI 整理')).toBeUndefined()
+      await click(action('本地整理'))
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(0)
+      expect(await db.tasks.count()).toBe(0)
+      await r.unmount()
+    } finally { network.mockRestore() }
+  })
+
   it('desktop sidebar → local multi-task review → edit → confirm; never calls a provider', async () => {
     navigate({ view: 'today' })
     const r = await render(<Shell user={user} onLogout={() => {}} />)

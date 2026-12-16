@@ -1,16 +1,17 @@
 // A Chinese capture starts with plain text. Only the AI button may send it;
 // neither path writes anything until all drafts have been reviewed.
 import { useEffect, useId, useRef, useState } from 'react'
-import { instantToLocalDue } from '../lib/dates'
+import { instantToLocalDue, localDueOf, logicalToday } from '../lib/dates'
 import { useEncryption } from '../lib/e2ee'
 import { useLabels } from '../lib/localData'
 import { captureDue, captureError, capturePrefs, saveCapture, saveCapturePrefs, type CapturePrefs } from '../lib/meteorCapture'
-import { meteorRequest } from '../lib/meteorRequest'
+import { classicPhone, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useOnline } from '../lib/online'
 import { relativeFireAt } from '../lib/reminderTime'
 import type { User } from '../lib/types'
 import { parseCapture, type CaptureTask } from '../meteor/parse'
-import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
+import { Button, DESKTOP_HEADER_QUERY, useMediaQuery, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
+import PhoneCapture from './meteor/PhoneCapture'
 import { showBulkToast } from './bulk/toastStore'
 import { QUICK_ADD_DRAFT_KEYS, readQuickAddDraft, writeQuickAddDraft } from './quickadd/draft'
 
@@ -103,6 +104,8 @@ function TaskEditor({ task, index, choices, change, remove }: {
 }
 
 export default function MeteorCapture({ user, fromSheet }: { user: Pick<User, 'id' | 'role'>; fromSheet: boolean }) {
+  const classic = classicPhone.use()
+  const phone = !useMediaQuery(DESKTOP_HEADER_QUERY) && meteorPhoneBuild() && !classic && user.role === 'owner'
   const [sheet] = useState(() => fromSheet ? readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet) : null)
   const [text, setText] = useState(sheet?.value ?? '')
   const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
@@ -151,6 +154,10 @@ export default function MeteorCapture({ user, fromSheet }: { user: Pick<User, 'i
       if (sheet?.value && !sheet.notes && readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet)?.value === sheet.value) {
         writeQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet, { value: '' })
       }
+      if (meteorRequest.get() === 'phone') {
+        const date = localDueOf(captureDue(preview.tasks[0].due))?.date
+        meteorSelection.set({ mode: date ? 'day' : 'list', day: date && date !== logicalToday() ? date : null })
+      }
       showBulkToast(added.label, added.undoId)
       meteorRequest.set(null)
     } catch {
@@ -163,6 +170,14 @@ export default function MeteorCapture({ user, fromSheet }: { user: Pick<User, 'i
     setPreview(tasks.length ? { ...preview, tasks } : null)
     setError('')
   }
+  const privacy = canAI ? '选择 AI 整理后，本段文字、启用的分类名称和提醒偏好会发送给已配置的模型。本地整理无需联网。' :
+    protectedAccount ? '加密账号仅在本机整理。' : !online ? '设备已离线，仍可在本机整理。' : '当前账号使用本地整理。'
+  const preferences = <Preferences value={prefs} change={(value) => { setPrefs(value); saveCapturePrefs(user.id, value) }} />
+  const suggestions = <datalist id={choices}>{options.map((item) => <option key={item} value={item} />)}</datalist>
+  if (phone) return <PhoneCapture text={text} changeText={v => { setText(v); setError('') }}
+    canAI={canAI} ready={ready} busy={busy} error={error} preview={preview} privacy={privacy} preferences={preferences}
+    parse={parse} save={save} close={close} revise={revise} editor={(task, index, change, remove) =>
+      <>{suggestions}<TaskEditor task={task} index={index} choices={choices} change={change} remove={remove} /></>} />
   return <Dialog title={preview ? '确认 ' + preview.tasks.length + ' 条事项' : '智能录入'} testId="meteor-capture"
     size="lg" onClose={close} dismissable={!text && !busy} onEscape={preview ? () => revise([]) : close}>
     {!preview ? <div className="space-y-4">
@@ -174,17 +189,14 @@ export default function MeteorCapture({ user, fromSheet }: { user: Pick<User, 'i
         <Button variant="ghost" size="sm" icon="sparkles" disabled={!!text || !!busy} onClick={() => setText(example)}>试用示例</Button>
         <span className={'text-meta tabular-nums ' + (text.length > 2000 ? 'text-danger' : 'text-muted')}>{text.length} / 2000</span>
       </div>
-      <Preferences value={prefs} change={(value) => { setPrefs(value); saveCapturePrefs(user.id, value) }} />
-      <p className="text-meta text-muted">
-        {canAI ? '选择 AI 整理后，本段文字、启用的分类名称和提醒偏好会发送给已配置的模型。本地整理无需联网。' :
-          protectedAccount ? '加密账号仅在本机整理。' : !online ? '设备已离线，仍可在本机整理。' : '当前账号使用本地整理。'}
-      </p>
+      {preferences}
+      <p className="text-meta text-muted">{privacy}</p>
       <DialogFooter>
         <Button variant={canAI ? 'secondary' : 'primary'} disabled={!ready} onClick={() => parse(false)}>本地整理</Button>
         {canAI && <Button variant="primary" icon="sparkles" disabled={!ready} onClick={() => parse(true)}>{busy === 'parse' ? '正在整理…' : 'AI 整理'}</Button>}
       </DialogFooter>
     </div> : <div>
-      <datalist id={choices}>{options.map((item) => <option key={item} value={item} />)}</datalist>
+      {suggestions}
       <p role="status" className="mb-3 text-meta text-muted">
         {preview.source === 'ai' ? 'AI 已整理' : '已在本机整理'} · 请核对时间与分类。{preview.warning}
       </p>

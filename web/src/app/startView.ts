@@ -21,15 +21,15 @@ export function launchPending(): Promise<void> | null {
 }
 
 /** Resolves the start view and opens it; `still()` false drops a late answer (the user went elsewhere). */
-export function openStartView(opts: { replace?: boolean; still?: () => boolean } = {}): Promise<void> {
+export function openStartView(opts: { replace?: boolean; still?: () => boolean; fallback?: 'today' } = {}): Promise<void> {
   if (!opts.replace) return open(opts)
   const p = open(opts).finally(() => { if (launching === p) launching = null })
   launching = p
   return p
 }
 
-async function open(opts: { replace?: boolean; still?: () => boolean }): Promise<void> {
-  const start = await withFeatures(await resolveStartView())
+async function open(opts: { replace?: boolean; still?: () => boolean; fallback?: 'today' }): Promise<void> {
+  const start = await withFeatures(await resolveStartView(opts.fallback))
   if (opts.still && !opts.still()) return
   const how = { replace: !!opts.replace }
   // All workspaces opens on what it combines, else on Today (all-workspaces D7).
