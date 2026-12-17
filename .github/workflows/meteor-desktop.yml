@@ -62,7 +62,8 @@ jobs:
           }
           $installed = Get-Item -LiteralPath $exe
           if (!$installed.VersionInfo.FileVersion.StartsWith($version)) { throw 'Version check failed' }
-          if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'src-tauri/target/release/MeteorTodo.exe').Hash) { throw 'Installed binary mismatch' }
+          node verify-installed.mjs 'src-tauri/target/release/MeteorTodo.exe' $exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $app = Start-Process -FilePath $exe -PassThru
           try {
             for ($i = 0; $i -lt 50; $i++) {
