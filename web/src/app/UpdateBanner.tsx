@@ -4,6 +4,7 @@ import { useRefusal, useUpdateReason, useWorkerChanged } from '../lib/appUpdate'
 import { t } from '../lib/i18n'
 import { ToastRegion } from '../ui'
 
+const ReleaseNotice = lazy(() => import('./meteor/ReleaseNotice'))
 const RefusedBanner = lazy(() => import('./RefusedBanner'))
 
 /** The notice floats in the bottom corner as a toast, so it never moves the page under the user's finger (no-layout-jump). */
@@ -22,6 +23,10 @@ export function UpdateBanner() {
   const refused = useRefusal()
   const workerChanged = useWorkerChanged()
   if (workerChanged) return <Suspense fallback={null}><RefusedBanner refused={refused} workerChanged /></Suspense>
+  if (import.meta.env.VITE_METEOR_STABLE === '1' && reason !== 'database') {
+    if (refused) return <Suspense fallback={null}><RefusedBanner refused={refused} /></Suspense>
+    return <Suspense fallback={null}><ReleaseNotice ready={reason === 'release'} /></Suspense>
+  }
   if (reason) {
     return (
       <ToastRegion side="start">

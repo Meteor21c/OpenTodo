@@ -111,6 +111,12 @@ export function watchAppUpdates(win: UpdateTarget = window, sw: Pick<ServiceWork
   win.addEventListener('focus', ask)
   win.addEventListener('vite:preloadError', (ev) => {
     if (!online()) return
+    if (import.meta.env.VITE_METEOR_STABLE === '1') {
+      // An old chunk can disappear while the person is typing. Never discard their draft.
+      set('release')
+      ask()
+      return
+    }
     const at = now()
     if (at - readReloadedAt() < RELOAD_GUARD_MS) {
       // Reloaded a moment ago and still missing: show the prompt (and let the

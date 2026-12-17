@@ -5,11 +5,21 @@ import { readFileSync, existsSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+import { metadata } from './release.mjs'
 
 const dir = 'internal/web/dist'
 const manifest = JSON.parse(readFileSync(join(dir, 'app-manifest.json')))
 const payload = Buffer.from(manifest.payload, 'base64url')
 const doc = JSON.parse(payload)
+if (doc.meteor || process.env.VITE_METEOR_STABLE === '1') {
+  assert.deepEqual(doc.meteor, metadata('v' + doc.version))
+  assert.ok(!doc.build, 'previews are not stable')
+  const pwa = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest')))
+  assert.equal(pwa.name, '流星日程')
+  assert.equal(pwa.display, 'standalone')
+  assert.equal(pwa.start_url, '/')
+  for (const icon of pwa.icons) assert.ok(doc.files[icon.src.slice(1)], icon.src)
+}
 const key = createPublicKey(readFileSync(process.env.WEB_SIGNING_KEY))
 const message = Buffer.concat([Buffer.from('opentodo-web-manifest/v1\n'), payload])
 assert(manifest.signatures.some(({sig}) => verify('sha256', message, {

@@ -25,6 +25,8 @@ export interface AppManifest {
   version: string
   /** "preview" for an unsigned build of main. */
   build?: string
+  /** Optional operator release notes, covered by the same signature as the files. */
+  meteor?: unknown
   /** The switch from report-only to refusal (design D17). */
   refuse: boolean
   keys: { spki: string; role: string }[]

@@ -1,0 +1,22 @@
+.mt-release-card,.mt-release-notice{font:400 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow-wrap:anywhere}
+.mt-release-card{margin:12px 0;border-radius:18px;padding:5px 15px;background:var(--base);color:var(--fg)}
+.mt-release-notice{padding:12px 16px;border:1px solid light-dark(#dce6f3,#42526c);border-radius:20px;background:light-dark(#fffffff7,#202936f7);color:light-dark(#162132,#f6f8ff);box-shadow:0 10px 34px #0c255228;max-height:calc(75dvh - var(--safe-top,0px));overflow:auto;overscroll-behavior:contain;--blue:light-dark(#075bc9,#a2caff);--soft:light-dark(#506075,#b4c2d6)}
+.mt-release-line,.mt-release-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px}
+.mt-release-line{justify-content:space-between}
+.mt-release-line button,.mt-release-actions button{font-size:14px;font-weight:550;color:var(--blue);min-height:42px;cursor:pointer}
+.mt-release-card .mt-release-line button:first-child{color:var(--fg);display:flex;align-items:center;gap:7px}
+.mt-release-line span{font-size:13px;color:var(--soft)}
+.mt-release-line strong{font-weight:620;font-size:15px}
+.mt-release-notice p,.mt-release-card p{font-size:13px;color:var(--soft);margin:0 0 9px}
+.mt-release-body{border-top:1px solid var(--hair);padding:12px 0;font-size:13px}
+.mt-release-body strong{font-weight:550}
+.mt-release-body a{color:var(--blue);display:inline-block;padding:5px 0}
+.mt-release-notes{margin:6px 0 10px;padding-left:18px;font-size:13px;line-height:1.65;list-style:disc}
+.mt-release-notes li+li{margin-top:5px}
+.mt-release-notes li::marker{color:var(--blue)}
+.mt-release-actions{justify-content:flex-end}
+.mt-release-actions p[role=alert],.mt-release-line p[role=alert]{width:100%;color:var(--fg,inherit);order:-1}
+.mt-release-actions button{padding:0 15px;border-radius:99px}
+.mt-release-actions button:last-child:not(:first-child){background:#1265d5;color:white}
+@media(prefers-reduced-motion:no-preference){.mt-release-notice{animation:mt-arrive .24s ease-out both}}
+@keyframes mt-arrive{from{opacity:0;transform:translateY(-5px)}to{opacity:1;transform:none}}

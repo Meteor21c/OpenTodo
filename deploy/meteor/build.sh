@@ -2,12 +2,16 @@
 # Build on the workstation. Never compile on the production host.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-export OPENTODO_VERSION="${1:-v1.21.1-meteor.1}"
+export OPENTODO_VERSION="${1:?Pass a new release build number}"
+node deploy/meteor/release.mjs "$OPENTODO_VERSION"
+export VITE_METEOR_STABLE=1
+export VITE_METEOR_PHONE=1 VITE_METEOR_DESKTOP=1
 [[ "$OPENTODO_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-meteor\.[0-9]+$ ]]
 : "${WEB_SIGNING_KEY:?Path to the private web signing key, outside the repository}"
 test -f "$WEB_SIGNING_KEY"
 out="$PWD/../releases/$OPENTODO_VERSION"
 test ! -e "$out"
+test ! -e "bin/$OPENTODO_VERSION"
 mkdir -p "$out" bin
 # Keep previous assets intact and never mix chunks from different releases.
 if test -e internal/web/dist/index.html; then
@@ -19,7 +23,7 @@ fi
 (
     cd web
     npm run typecheck
-    VITE_METEOR_PHONE=1 VITE_METEOR_DESKTOP=1 ./node_modules/.bin/vite build --emptyOutDir false
+    ./node_modules/.bin/vite build --emptyOutDir false
     node scripts/app-manifest.mjs
     # Archive this build's uncompressed files outside the embedded distribution.
     node scripts/compress-dist.mjs --keep-originals "$(mktemp -d "$PWD/../bin/original-assets.XXXXXX")"

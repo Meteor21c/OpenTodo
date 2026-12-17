@@ -1,5 +1,6 @@
 import * as words from './messages'
-import { useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
+import { lazy } from '../../lib/lazy'
 import { AccentChoices, ModeChoices, setBackdrop } from './LookControls'
 import { useFeatures } from '../../lib/features'
 import { useHabitsEnabled } from '../../lib/habitPrefs'
@@ -21,6 +22,8 @@ import { destinations, useDestinations } from './navigation'
 import { StatusCards } from './StatusCards'
 import { useAgenda } from './useAgenda'
 import './desktop.css'
+
+const ReleaseCard = lazy(() => import('./ReleaseNotice').then(m => ({ default: m.ReleaseCard })))
 
 type Props = {
   user: User; route: Route; folded: boolean; toggle: () => void; close: () => void; search: () => void
@@ -88,7 +91,7 @@ export default function DesktopNav({ user, route, folded, toggle, close, search,
   return <div className="meteor-ui mt-desktop mt-sidebar-frame" data-folded={folded || undefined} data-meteor-mode={theme.mode} style={meteorStyle(theme)}>
     <div className="mt-sider">
       <div className="mt-brand">
-        {!folded && <><span className="mt-mark" aria-hidden="true"><Icon name="sparkles" size={20} /></span>
+        {!folded && <><span className="mt-mark" aria-hidden="true">{import.meta.env.VITE_METEOR_STABLE === '1' ? <img src="/pwa-192.png" alt="" width={33} height={33} /> : <Icon name="sparkles" size={20} />}</span>
           <strong>{words.brand}</strong></>}
         <button className="mt-fold" onClick={toggle} aria-label={folded ? words.expand : words.collapse}>
           <Icon name={folded ? 'panel-left-open' : 'panel-left-close'} size={18} /></button>
@@ -144,6 +147,7 @@ export default function DesktopNav({ user, route, folded, toggle, close, search,
         <button className="mt-option" role="switch" aria-checked={theme.sky} onClick={() => setBackdrop(!theme.sky)}>
           {words.sky}<span className="mt-switch" /></button>
       </div>
+      {import.meta.env.VITE_METEOR_STABLE === '1' && <Suspense fallback={null}><ReleaseCard /></Suspense>}
       </>}
       <div className="mt-options">{options.map(([icon, title, action]) =>
         <button className="mt-option" key={title} onClick={() => { setPanel(null); close(); action() }}>

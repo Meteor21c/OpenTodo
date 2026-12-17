@@ -131,7 +131,10 @@ self.addEventListener('message', (event) => {
   const data = event.data as { type?: string; check?: boolean } | null
   if (data?.type !== 'opentodo-app' || !data.check) return
   event.waitUntil((async () => {
-    await check()
+    // A user-initiated check gets a reply after the staged cache is committed.
+    const reply = event.ports?.[0]
+    const result = await check(!!reply)
+    reply?.postMessage(result?.kind ?? 'unavailable')
     records.forget() // another worker may have written it
     const r = await trust()
     const source = event.source as Client | null

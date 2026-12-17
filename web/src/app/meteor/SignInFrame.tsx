@@ -15,7 +15,7 @@ export default function SignInFrame({ children }: { children: ReactNode }) {
     <div className="mt-auth-card">
       <div className="mt-auth-name">
         {branding.logoVersion ? <InstanceMark size={32} /> :
-          <span className="mt-auth-logo"><Icon name="sparkles" size={25} /></span>}
+          <span className="mt-auth-logo">{import.meta.env.VITE_METEOR_STABLE === '1' ? <img src="/pwa-192.png" alt="" width={43} height={43} /> : <Icon name="sparkles" size={25} />}</span>}
         <TruncatedText as="h1" text={branding.name || words.brand} />
       </div>
       <p className="mt-auth-line">{words.loginLine}</p>

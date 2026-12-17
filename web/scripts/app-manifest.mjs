@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildKeys, repoRoot } from './signingKeys.mjs'
+import { metadata } from '../../deploy/meteor/release.mjs'
 
 export const MANIFEST = 'app-manifest.json'
 /** Not listed: the list itself, and the web app manifest, which a branded server rewrites (D7). */
@@ -53,7 +54,7 @@ function walk(dir, base = '') {
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex')
 
 /** The unsigned envelope for the built web app in dist. */
-export function buildManifest(dist, { version = '0.0.0-dev', build, keys = [], refuse = false } = {}) {
+export function buildManifest(dist, { version = '0.0.0-dev', build, keys = [], refuse = false, meteor } = {}) {
   const files = {}
   for (const rel of walk(dist).sort()) {
     const body = readFileSync(path.join(dist, rel))
@@ -65,6 +66,7 @@ export function buildManifest(dist, { version = '0.0.0-dev', build, keys = [], r
     app: 'opentodo-web',
     version: version.replace(/^v/, ''),
     ...(build ? { build } : {}),
+    ...(meteor ? { meteor } : {}),
     refuse,
     keys,
     worker: { path: WORKER, sha256: files[WORKER].sha256 },
@@ -82,6 +84,7 @@ export function writeManifest(dist, env = process.env) {
   const { keys, refuse } = buildKeys(env)
   const envelope = buildManifest(dist, {
     version: env.OPENTODO_VERSION || '0.0.0-dev',
+    meteor: env.VITE_METEOR_STABLE === '1' ? metadata(env.OPENTODO_VERSION) : undefined,
     build: env.OPENTODO_BUILD === 'preview' ? 'preview' : undefined,
     keys,
     refuse,

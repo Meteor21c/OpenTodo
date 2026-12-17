@@ -19,6 +19,8 @@ export type CheckCause = SignatureError | 'older' | 'changed-file' | 'missing-fi
 export type TrustMode = 'signed' | 'self-built' | 'preview'
 
 export interface InstalledVersion {
+  /** Only populated after checking both the signature and staged files. */
+  meteor?: unknown
   version: string
   /** SHA-256 of the list's payload. */
   payloadHash: string

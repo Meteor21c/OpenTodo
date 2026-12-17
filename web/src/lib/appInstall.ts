@@ -293,6 +293,7 @@ export async function checkForUpdate(env: InstallEnv): Promise<CheckOutcome> {
   if (typeof list.manifest.worker?.sha256 === 'string') installed.worker = list.manifest.worker.sha256
   const first = !record
   const passed = !cause
+  if (passed && verdict.verified && list.manifest.meteor && !list.manifest.build) installed.meteor = list.manifest.meteor
   // First use decides the mode; after that only a passing check moves it, and
   // in signed mode judge() never answers an unsigned mode.
   const moves = first || passed

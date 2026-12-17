@@ -45,7 +45,7 @@ export const useBranding = store.use
 
 /** The instance name: the owner's, or OpenTodo. */
 export function instanceName(b: Branding = store.get()): string {
-  return b.name || 'OpenTodo'
+  return b.name || (import.meta.env.VITE_METEOR_STABLE === '1' ? '流星日程' : 'OpenTodo')
 }
 
 /** The address of the logo at one rendered size, or undefined without a logo. */

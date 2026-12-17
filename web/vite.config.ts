@@ -12,6 +12,31 @@ import { buildKeys } from './scripts/signingKeys.mjs'
 // the public half of WEB_SIGNING_KEY. Built into the service worker, which
 // trusts them on first use, and into the page, which names official ones.
 const signing = buildKeys()
+const meteorStable = process.env.VITE_METEOR_STABLE === '1'
+
+// Replace only the built assets. Standard OpenTodo and the task share page keep their defaults.
+function meteorIdentity(): Plugin {
+  return {
+    name: 'meteor-installation',
+    apply: 'build',
+    transformIndexHtml(html, ctx) {
+      if (ctx.path !== '/index.html') return html
+      return html.replace('<html lang="en">', '<html lang="zh-CN">')
+        .replace('<title>OpenTodo</title>', '<title>流星日程</title>')
+        .replace('OpenTodo: your tasks, your server. Open-source, local-first task manager.', '用一句话整理今天的安排，手机与电脑随时同步。')
+        .replace('#047857', '#397cf0')
+    },
+    writeBundle(options) {
+      const dir = options.dir ?? ''
+      const from = path.resolve(import.meta.dirname, '../deploy/meteor')
+      for (const [name, file] of Object.entries({
+        'apple-touch-icon.png': 'icons/icon-180.png', 'favicon.svg': 'identity.svg',
+        'pwa-192.png': 'icons/icon-192.png', 'pwa-512.png': 'icons/icon-512.png',
+        'pwa-maskable-512.png': 'icons/icon-512.png',
+      })) fs.copyFileSync(path.join(from, file), path.join(dir, name))
+    },
+  }
+}
 
 // The production bundle is written into the Go module so it can be embedded in
 // the single binary (see internal/web/web.go).
@@ -44,6 +69,7 @@ export default defineConfig({
   plugins: [
     react(),
     taskPageWithoutPwa(),
+    ...(meteorStable ? [meteorIdentity()] : []),
     tailwindcss(),
     VitePWA({
       // Our own worker (OpenSpec attachments D9, signed-web-app): it installs
@@ -58,10 +84,11 @@ export default defineConfig({
       injectRegister: 'script-defer',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'pwa-maskable-512.png'],
       manifest: {
-        name: 'OpenTodo',
-        short_name: 'OpenTodo',
-        description: 'Your tasks, your server. Open-source, local-first task manager.',
-        theme_color: '#047857',
+        name: meteorStable ? '流星日程' : 'OpenTodo',
+        short_name: meteorStable ? '流星日程' : 'OpenTodo',
+        description: meteorStable ? '一句话安排日程，手机和电脑同步。' : 'Your tasks, your server. Open-source, local-first task manager.',
+        lang: meteorStable ? 'zh-CN' : 'en',
+        ...(meteorStable ? { theme_color: '#397cf0' } : { theme_color: '#047857' }),
         // The dark canvas (DARK_BAR in src/ui/tokens/accents.ts): a manifest has one splash
         // colour, and a bright flash on a phone in dark mode is worse than a dark splash
         // before a light app. appearance.test.ts pins it to DARK_BAR.
@@ -82,7 +109,7 @@ export default defineConfig({
           },
         },
         // voice-notes-capture D4: a long press on the installed app's icon offers New voice note.
-        shortcuts: [{ name: 'New voice note', short_name: 'Voice note', url: '/notes?record=1', icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }] }],
+        shortcuts: [{ name: meteorStable ? '新建语音笔记' : 'New voice note', short_name: meteorStable ? '语音笔记' : 'Voice note', url: '/notes?record=1', icons: [{ src: '/pwa-192.png', sizes: '192x192', type: 'image/png' }] }],
         // Rendered from web/src/ui/icons/brand.svg by scripts/brand-icons.mjs (sidebar-v2
         // D3). The paths stay, so installed apps pick up a new mark by content; the
         // maskable icon fills its square, the mark inside the safe zone.

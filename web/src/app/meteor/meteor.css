@@ -221,3 +221,5 @@
 }
 .meteor-ui .mt-swatches .mt-custom-color{background:var(--tone);color:var(--soft)}
 .meteor-ui .mt-swatches [aria-pressed=true] .mt-custom-color{color:white}
+
+.meteor-ui :is(.mt-mark,.mt-auth-logo)>img{width:100%;height:100%;border-radius:inherit}
