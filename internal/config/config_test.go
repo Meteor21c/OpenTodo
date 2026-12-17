@@ -434,3 +434,21 @@ func TestLogLevel(t *testing.T) {
 		t.Fatal("unknown level accepted")
 	}
 }
+
+func TestMeteorCodeRegistrationPolicy(t *testing.T) {
+	t.Setenv("OPENTODO_BASE_URL", "https://todo.example.test")
+	t.Setenv("OPENTODO_ALLOW_SIGNUP", "false")
+	t.Setenv("OPENTODO_METEOR_EMAIL_SIGNUP", "true")
+	var cfg Config
+	if err := cfg.loadServerVars(); err != nil || !cfg.MeteorEmailSignup || cfg.PasskeysAvailable() || cfg.AllowSignup {
+		t.Fatal("wrong signup policy", err)
+	}
+	t.Setenv("OPENTODO_ALLOW_SIGNUP", "true")
+	if err := cfg.loadServerVars(); err == nil {
+		t.Fatal("must reject simultaneous unrestricted signup")
+	}
+	t.Setenv("OPENTODO_METEOR_EMAIL_SIGNUP", "not-a-boolean")
+	if err := cfg.loadServerVars(); err == nil {
+		t.Fatal("invalid signup switch")
+	}
+}

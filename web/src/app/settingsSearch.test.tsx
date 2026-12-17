@@ -5,6 +5,7 @@
 // palette reads the same index.
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emailCodeSignup } from '../lib/outgoingEmail'
 import type { User } from '../lib/types'
 import { click, flush, key, render, type, waitFor } from '../ui/test-utils'
 import { buildEntries } from './palette'
@@ -27,6 +28,17 @@ describe('index', () => {
   it('finds how tasks open under Appearance → Task details (task-side-panel)', () => {
     for (const q of ['side panel', 'open tasks']) {
       expect(searchSettingsRanked(q, member)[0].entry).toMatchObject({ section: 'appearance', page: 'layout', label: 'Open tasks', anchor: 'task-details-heading' })
+    }
+  })
+
+  it('hides unavailable passkeys from settings and commands on the email-code service', () => {
+    emailCodeSignup.set(true)
+    try {
+      expect(visibleEntries(member).some((entry) => entry.cardId === 'security')).toBe(false)
+      expect(searchSettingsRanked('passkey', member)).toHaveLength(0)
+      expect(visibleEntries(member).some((entry) => entry.cardId === 'password')).toBe(true)
+    } finally {
+      emailCodeSignup.set(false)
     }
   })
 

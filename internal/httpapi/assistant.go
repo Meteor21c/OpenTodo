@@ -169,7 +169,7 @@ func (s *Server) ownerView(ctx context.Context) (map[string]any, error) {
 
 // memberView is the status every account may read: no keys, no base URL.
 func (s *Server) memberView(ctx context.Context) map[string]any {
-	set := s.assistantSettings(ctx)
+	set := s.assistantSettingsFor(ctx, userFrom(ctx).ID)
 	p := set.Providers[set.DefaultProvider]
 	return map[string]any{"enabled": set.Active(), "provider": set.DefaultProvider, "provider_label": assistant.ProviderLabel(set.DefaultProvider),
 		"model": p.Model, "allow_member_keys": set.AllowMemberKeys, "monthly_token_cap_per_user": set.MonthlyTokenCap,
@@ -605,7 +605,7 @@ func sameChoice(a, b *assistant.MemberChoice) bool {
 func (s *Server) handleTestMyAssistant(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	u := userFrom(ctx)
-	set := s.assistantSettings(ctx)
+	set := s.assistantSettingsFor(ctx, u.ID)
 	if !set.Active() {
 		writeError(w, http.StatusConflict, "assistant_disabled", "the assistant is not enabled on this server")
 		return

@@ -71,6 +71,14 @@ func (s *Server) assistantSettingsFor(ctx context.Context, uid string) assistant
 	set := s.assistantSettings(ctx)
 	g, selected := s.personalMeteor(uid)
 	if !selected {
+		if s.cfg.MeteorEmailSignup {
+			// Background routines have no request actor. Resolve the owner from
+			// the target account, and fail closed on a lookup error.
+			u, err := s.auth.UserByID(ctx, uid)
+			if err != nil || u == nil || u.Role != "owner" {
+				return set.WithMeteor(uid, "", "", "", nil)
+			}
+		}
 		return set
 	}
 	if g == nil {

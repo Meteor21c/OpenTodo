@@ -117,6 +117,7 @@ func (s *Set) wireAccounts() {
 	cfg := s.Cfg
 	s.OIDC = oidc.New(s.Settings, cfg.DataDir, oidc.Options{Env: oidc.Env(cfg.OIDC)})
 	s.Auth.SetSSOOnly(s.OIDC.SSOOnly)
+	s.Auth.SetCodeSignup(cfg.MeteorEmailSignup && !cfg.Demo && s.Hosted == nil)
 	if cfg.PasskeysAvailable() && !s.Auth.PasskeysAvailable() {
 		s.Auth.ConfigurePasskeys(cfg.RPID(), cfg.Origin())
 	}

@@ -1380,6 +1380,8 @@ export interface AuthStatus {
   /** The code is asked for because the page was opened under a domain name while the server has no OPENTODO_BASE_URL (host-check-without-base-url). */
   setupCodeForHost?: boolean
   signupAllowed: boolean
+  /** Verify signup with an emailed code in this window. */
+  emailCodeSignup?: boolean
   authenticated: boolean
   user: User | null
   version: string

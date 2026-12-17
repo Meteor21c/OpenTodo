@@ -4,7 +4,7 @@
 
 ## 正式渠道
 
-从[造物工坊](https://meteor21c.fun/todo/)查看手机和电脑界面、安装说明和当前版本。[打开流星日程](https://todo.meteor21c.fun/)后使用独立日程账号。邀请制度由站点管理者设置。不要把主站介绍页添加到桌面。
+从[造物工坊](https://meteor21c.fun/todo/)查看手机和电脑界面、安装说明和当前版本。[打开流星日程](https://todo.meteor21c.fun/)后使用独立日程账号。本站可用邮箱注册，已有账号可直接登录。不要把主站介绍页添加到桌面。
 
 - iPhone 在 Safari 的分享菜单选择「添加到主屏幕」。安卓手机可用 Chrome 菜单的「安装应用」或「添加到主屏幕」。
 - Mac 在 Safari 选择「文件 → 添加到程序坞」，也可与 Windows 一样用 Chrome 或 Edge 的安装按钮。安装版和普通网页使用同一个日程服务，首次进入新浏览器或独立窗口可能需要重新登录。
@@ -48,6 +48,28 @@
 - 未启用、离线、加密账号或服务不可用时，使用本地规则。离线确认的事项在恢复连接后按正常方式同步，不会补发 AI 请求。没有个人授权的普通成员无法使用所有者的智能录入额度。
 - 网页支持普通通知。使用[官方 iOS 客户端](https://open-todo.app/docs/ios-app/)的强闹钟需 iOS 26 或更高版本、允许通知与闹钟，且在响铃前已同步紧急提醒。电脑临时新增、改期或取消后，建议打开手机端同步。手机浏览器预览无法验证原生响铃。另可从 Safari 添加至主屏幕并启用网页推送，同时使用两个渠道可能重复提醒。
 
+## 邮箱注册
+
+在登录页选择「注册」，输入邮箱和至少 10 个字符的密码，点击「获取验证码」。回到原窗口输入邮件中的 6 位数字，点击「验证并登录」。验证码 10 分钟内有效，60 秒后可重发，仅最新一封有效。已有账号直接登录，原有的两步验证不变。日程和流星 API 是两个独立账号。
+
+自部署默认关闭自助注册。完成站长初始化后，若需启用此功能，在部署目录配置以下文件，再重建日程服务。两个 Compose 覆盖文件均支持可选的 `env_file`，需要 Docker Compose 2.24 或更新版本。切勿把实际配置加入版本库或公开安装包。
+
+- `secrets/registration/relay/password` 只包含 SMTP 密码，限制为容器运行用户可读。此目录只读挂载，里面不要存放其他文件。
+- `secrets/registration/sender.env` 仅限站点管理者读取。将以下占位符换成发件服务实际提供的值。465 使用 `tls`，587 通常使用 `starttls`。
+
+```dotenv
+OPENTODO_METEOR_EMAIL_SIGNUP=true
+OPENTODO_SMTP_HOST=smtp.example.com:465
+OPENTODO_SMTP_SECURITY=tls
+OPENTODO_SMTP_USER=sender@example.com
+OPENTODO_SMTP_FROM='流星日程 <sender@example.com>'
+OPENTODO_SMTP_PASSWORD_FILE=/run/secrets/registration/password
+```
+
+保留 `OPENTODO_ALLOW_SIGNUP=false`。验证码模式单独控制注册，发件失败不会绕过验证。验证码最多尝试 5 次，每个邮箱每小时最多 5 封，全站每小时最多 100 封。邮箱已注册时只发登录提示，不改原密码。此模式停用通行密钥和通用邮件，保留原账号及已有密钥记录。普通成员需连接自己的流星 API 才能使用付费模型。迁移已有站点前，请确保原用户能用密码登录。
+
+启动后，检查 `/api/v1/auth/status` 中的 `emailCodeSignup` 和 `signupAllowed` 均为真，`passkeysAvailable` 为假。通用发件开关 `outgoingEmail.enabled` 保持关闭。要完全恢复原配置，将两个专用文件移出挂载范围并重建日程容器。
+
 ## 流星 API 一键登录
 
 仅在站点已对接授权服务时显示。未开通时可继续用本地识别和管理员原有的 AI 配置。
@@ -71,7 +93,7 @@
 ## 构建与部署
 
 1. 在开发机按仓库的 Go 和 Node 版本安装依赖。在干净的 web 目录执行 `npm ci`。首次构建在仓库外用 `go run ./cmd/websign keygen -out <密钥路径>` 生成本实例的签名密钥，替换版本时沿用它。
-2. 在仓库根目录设置 `WEB_SIGNING_KEY` 指向该密钥，执行 `deploy/meteor/build.sh v1.21.1-meteor.14`（示例，请使用清单中尚未发布的编号）。每次正式发布使用新版本号。脚本在 `bin/` 保留上一份前端及压缩前的资源，检查类型、签名、所有文件散列和首屏体积。Linux amd64 二进制和 SHA256SUMS 位于仓库旁边的 `releases/版本号/`，本机构建位于 `bin/版本号`。
+2. 在仓库根目录设置 `WEB_SIGNING_KEY` 指向该密钥，执行 `deploy/meteor/build.sh v1.21.1-meteor.15`（示例，请使用清单中尚未发布的编号）。每次正式发布使用新版本号。脚本在 `bin/` 保留上一份前端及压缩前的资源，检查类型、签名、所有文件散列和首屏体积。Linux amd64 二进制和 SHA256SUMS 位于仓库旁边的 `releases/版本号/`，本机构建位于 `bin/版本号`。
 3. 在主机的独立目录放置 compose.yaml、所选覆盖配置（custom.yaml 或 personal.yaml）和 nginx.conf.tmpl。创建 data、secrets 和 releases/版本号 目录。data 属于容器 UID 65532，权限 0700。将发布二进制放到 releases/版本号/opentodo，核验 SHA256SUMS，设为 0555。用只读方式挂载二进制，基础镜像固定为官方 1.21.1 的摘要。
 4. 用单独的 secrets/backup 文件保存随机备份口令并妥善保留异机副本。仅 custom.yaml 需要将模型服务的独立限额密钥写入 secrets/meteor_api_key，两个文件仅允许 UID 65532 读取。无模型时可先用空的模型密钥文件。本地规则仍可用。不要将这些文件加入版本库。
 5. 在主机部署目录的 .env 配置 TODO_DOMAIN、TODO_RELEASE 和上述 COMPOSE_FILE。使用 custom.yaml 时另配 METEOR_BASE_URL、METEOR_MODEL。网址采用独立域名，模型基址形如 `https://api.example.org/v1`。首次部署建议设置至少 32 个随机字符的 SETUP_TOKEN，完成所有者注册后移除。模板保持公开注册关闭。

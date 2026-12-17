@@ -130,3 +130,54 @@ describe('Verified sign-up', () => {
     await r.unmount()
   })
 })
+
+describe('Meteor email signup', () => {
+  const signup = { ...anon, emailCodeSignup: true, passkeysAvailable: true }
+  const path = 'POST /api/v1/auth/register'
+  const challenge = 'a-test-only-challenge'
+  it('keeps the account pending until the email code succeeds in this window', async () => {
+    const routes: Record<string, [number, unknown]> = { [path]: [202, { verificationRequired: true, signupChallenge: challenge }] }
+    serve(routes)
+    const done = vi.fn()
+    const r = await render(<AuthScreen status={signup} onAuthenticated={done} />)
+    expect(r.container.querySelector('[autocomplete*="webauthn"]')).toBeNull()
+    await click(button(r.container, '注册'))
+    await waitFor(() => !!r.container.querySelector('[data-email-signup]'))
+    const field = (selector: string) => r.container.querySelector<HTMLInputElement>(selector)!
+    expect(r.container.querySelectorAll('form input')).toHaveLength(2)
+    await type(field('input[type="email"]'), 'person@example.test')
+    await type(field('input[type="password"]'), 'long-enough-password')
+    await click(button(r.container, '获取验证码'))
+    await waitFor(() => !!field('[autocomplete="one-time-code"]'))
+    expect(done).not.toHaveBeenCalled()
+    expect(calls[0].body).toEqual({ email: 'person@example.test', name: '', password: 'long-enough-password' })
+    expect(r.container.textContent).not.toContain(challenge)
+    expect(button(r.container, '验证并登录').disabled).toBe(true)
+    routes[path] = [400, { error: { code: 'verification_invalid' } }]
+    await type(field('[autocomplete="one-time-code"]'), '000 123')
+    await click(button(r.container, '验证并登录'))
+    await waitFor(() => r.container.textContent!.includes('验证码有误'))
+    expect(done).not.toHaveBeenCalled()
+    expect(calls[1].body).toEqual({ email: 'person@example.test', signupChallenge: challenge, signupCode: '000123' })
+    routes[path] = [201, { user: { role: 'member' } }]
+    await type(field('[autocomplete="one-time-code"]'), '345678')
+    await click(button(r.container, '验证并登录'))
+    await waitFor(() => done.mock.calls.length === 1)
+    await r.unmount()
+  })
+  it('allows editing after send failure and discards the registration password when returning to login', async () => {
+    serve({ [path]: [503, { error: { code: 'signup_unavailable' } }] })
+    const r = await render(<AuthScreen status={signup} onAuthenticated={() => {}} />)
+    await click(button(r.container, '注册'))
+    await waitFor(() => !!r.container.querySelector('[data-email-signup]'))
+    await type(r.container.querySelector<HTMLInputElement>('input[type="email"]')!, 'person@example.test')
+    await type(r.container.querySelector<HTMLInputElement>('input[type="password"]')!, 'long-enough-password')
+    await click(button(r.container, '获取验证码'))
+    await waitFor(() => r.container.textContent!.includes('暂时无法发送'))
+    await click(button(r.container, '登录'))
+    expect(r.container.querySelector<HTMLInputElement>('input[type="email"]')!.value).toBe('person@example.test')
+    expect(r.container.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe('')
+    expect(r.container.querySelector('[data-email-signup]')).toBeNull()
+    await r.unmount()
+  })
+})

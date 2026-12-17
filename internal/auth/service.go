@@ -123,6 +123,7 @@ type Service struct {
 	db          *sql.DB
 	sessionTTL  time.Duration
 	allowSignup bool
+	codeSignup  bool
 	audit       *audit.Recorder
 
 	// afterTokenInsert, when set by tests, runs inside CreateToken's transaction

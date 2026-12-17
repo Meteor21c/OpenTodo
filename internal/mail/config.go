@@ -152,6 +152,11 @@ func (s *Service) Config(ctx context.Context) (Config, error) {
 
 // Enabled reports whether outgoing email is configured.
 func (s *Service) Enabled(ctx context.Context) bool {
+	return s != nil && !s.signupOnly && s.SignupEnabled(ctx)
+}
+
+// SignupEnabled checks the transport even when general outgoing mail is disabled.
+func (s *Service) SignupEnabled(ctx context.Context) bool {
 	if s == nil {
 		return false
 	}

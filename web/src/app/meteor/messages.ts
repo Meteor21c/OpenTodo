@@ -209,3 +209,23 @@ export const desktopNotifications = {
   allow: '请在系统通知设置中允许流星日程。',
   settings: '桌面偏好设置',
 } as const
+
+export const accountModes = { login: '登录', register: '注册' }
+export const signInSecurity = '管理密码、两步验证和已登录设备。'
+export const accountModeLabel = '日程账号'
+export const emailSignup = {
+  email: '邮箱', password: '设置密码', passwordHint: '至少 10 个字符',
+  request: '获取验证码', sending: '正在发送…', code: '邮箱验证码',
+  sent: '验证邮件已发送至', hint: '请在 10 分钟内输入邮件中的 6 位验证码。已注册过的邮箱请直接登录。',
+  resend: '重新发送', edit: '修改邮箱', confirm: '验证并登录', confirming: '正在验证…',
+  countdown: (seconds: number) => `${seconds} 秒后重发`,
+  invalid: '验证码有误或已过期，请检查最新邮件。',
+  locked: '尝试次数过多，请重新获取验证码。',
+  emailError: '请输入有效的邮箱地址。',
+  passwordError: '请设置至少 10 个字符的密码，避免使用过长的密码。',
+  tooMany: '发送次数已达上限，请稍后再试。',
+  tooSoon: '请求过于频繁，请稍等一分钟再试。',
+  unavailable: '暂时无法发送验证邮件，请稍后再试。',
+  failed: '注册未完成，请稍后重试。',
+  offline: '无法连接日程服务，请检查网络后重试。',
+}

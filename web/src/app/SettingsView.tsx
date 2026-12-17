@@ -1,3 +1,5 @@
+import { emailCodeSignup } from '../lib/outgoingEmail'
+import { signInSecurity } from './meteor/messages'
 import { copy as connectionCopy } from './meteor/connection'
 import { MeteorAppearance } from './meteor/Appearance'
 import { useMeteorSettings, type MeteorSettings } from './meteor/appearanceSettings'
@@ -83,6 +85,7 @@ let leftPage: { section: string; page: string } | null = null
  */
 export function SettingsView({ user, onLogout, section, page: pageId, anchor, meteor = false }: { user: User; meteor?: boolean; onLogout: () => void; section?: SettingsSectionId; page?: string; anchor?: string }) {
   const workspace = useMeteorSettings(meteor)
+  const emailOnly = emailCodeSignup.use()
   const appearance = workspace && section === 'appearance' ? workspace : undefined
   const current = resolveSection(user, section, workspace?.section)
   const twoColumn = useMediaQuery(SETTINGS_TWO_COLUMN_QUERY)
@@ -239,7 +242,8 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor, me
           ) : (
             <SettingsPageProvider key={`${shown.id}/${sub?.id ?? ''}`} title={title}>
               {!(appearance && sub) && !(workspace && shown.id === 'ai' && !sub) && <SettingsPageHead title={title} showTitle={twoColumn} scope={scopeOf(shown, sub ?? sole)}
-                lead={sub ? (PAGE_LEADS[`${shown.id}/${sub.id}`] ? t(PAGE_LEADS[`${shown.id}/${sub.id}`]) : undefined) : PAGE_LEADS[shown.id] ? t(PAGE_LEADS[shown.id]) : shown.description(user)} />}
+                lead={emailOnly && shown.id === 'account' && sub?.id === 'security' ? signInSecurity
+                  : sub ? (PAGE_LEADS[`${shown.id}/${sub.id}`] ? t(PAGE_LEADS[`${shown.id}/${sub.id}`]) : undefined) : PAGE_LEADS[shown.id] ? t(PAGE_LEADS[shown.id]) : shown.description(user)} />}
               <SettingsPendingGate key={`${shown.id}/${sub?.id ?? ''}`}>
                 {workspace && shown.id === 'ai' && !sub && <Suspense fallback={null}><ConnectionCard key={user.id} /></Suspense>}
                 {hasOverview && !sub

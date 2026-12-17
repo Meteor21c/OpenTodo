@@ -43,10 +43,11 @@ var confirmsAddress = map[Kind]bool{KindVerifySignup: true, KindEmailChange: tru
 
 // Options configure a Service; zero values are production defaults.
 type Options struct {
-	Env   config.SMTPConfig
-	Audit *audit.Recorder
-	Log   *slog.Logger
-	E2EE  EncryptionChecker
+	SignupOnly bool // Reserve this sender for verification, never content, invitations or password resets.
+	Env        config.SMTPConfig
+	Audit      *audit.Recorder
+	Log        *slog.Logger
+	E2EE       EncryptionChecker
 	// Recipients refuses mail to unconfirmed single sign-on addresses; nil checks nothing.
 	Recipients RecipientChecker
 	Transport  Sender
@@ -55,6 +56,7 @@ type Options struct {
 
 // Service is the configuration plus the send path every message takes.
 type Service struct {
+	signupOnly bool
 	settings   *settings.Store
 	secrets    *settings.SecretsFile
 	env        config.SMTPConfig
@@ -78,7 +80,7 @@ func New(store *settings.Store, dataDir string, o Options) *Service {
 	if o.Transport == nil {
 		o.Transport = &Transport{}
 	}
-	return &Service{settings: store, secrets: settings.NewSecretsFile(dataDir, "smtp"), env: o.Env, audit: o.Audit,
+	return &Service{signupOnly: o.SignupOnly, settings: store, secrets: settings.NewSecretsFile(dataDir, "smtp"), env: o.Env, audit: o.Audit,
 		log: o.Log, e2ee: o.E2EE, recipients: o.Recipients, transport: o.Transport, now: o.Now, limiter: NewLimiter(o.Now)}
 }
 
@@ -126,7 +128,7 @@ func (s *Service) SendTest(ctx context.Context, m Message) error {
 }
 
 func (s *Service) send(ctx context.Context, m Message, limited bool) error {
-	if s == nil {
+	if s == nil || (s.signupOnly && (m.Kind != KindVerifySignup || !m.Vars.CodeSignup)) {
 		return ErrDisabled
 	}
 	c, err := s.Config(ctx)

@@ -14,6 +14,9 @@ import { InstanceMark, InstanceWordmark, PoweredBy } from './InstanceBrand'
 import { roleName } from '../lib/roleNames'
 import { Button, ErrorText, LinkButton } from '../ui'
 import { inviterName } from '../lib/inviterName'
+import { accountModes, accountModeLabel } from './meteor/messages'
+
+const EmailSignup = lazy(() => import('./meteor/EmailSignup'))
 
 /** When set, the screen is the acceptance form of an invitation (OpenSpec `invitations`). */
 export interface InviteContext {
@@ -56,7 +59,8 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
   const emailLocked = !!invite?.preview.email
   // Passkeys are offered only on plain sign-in (not setup, not invitation
   // acceptance), when the server and browser support them.
-  const passkeys = sso.local && mode === 'login' && !invite && !status.setupRequired && status.passkeysAvailable === true && passkeysSupported()
+  const codeSignup = !!status.emailCodeSignup && status.signupAllowed && sso.local && !invite && !status.setupRequired && !status.demo
+  const passkeys = !status.emailCodeSignup && sso.local && mode === 'login' && !invite && !status.setupRequired && status.passkeysAvailable === true && passkeysSupported()
   const conditional = useRef<AbortController | null>(null)
   // Second step (OpenSpec `mfa-totp`): set when the first factor answered with a challenge.
   const [challenge, setChallenge] = useState<string | null>(null)
@@ -238,6 +242,11 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
           </p>
         )}
 
+        {codeSignup && <AccountModes mode={mode} busy={busy} onChange={(item) => {
+          setError(null)
+          setPassword('')
+          setMode(item)
+        }} />}
         {sso.provider && mode === 'login' && (
           <ProviderSignIn name={sso.provider} primary={!sso.local} />
         )}
@@ -262,7 +271,10 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
             <Button variant="ghost" className="w-full" onClick={() => { setCheckEmail(null); setMode('login') }}>{t('Back to sign-in')}</Button>
           </div>
         )}
-        {sso.local && !status.demo && !checkEmail && <form onSubmit={(e) => void submit(e)} className="space-y-3">
+        {codeSignup && mode === 'register' && <Suspense fallback={<p role="status" className="text-meta text-muted">{t('Please wait…')}</p>}>
+          <EmailSignup email={email} setEmail={setEmail} busy={busy} setBusy={setBusy} onAuthenticated={onAuthenticated} />
+        </Suspense>}
+        {sso.local && !status.demo && !checkEmail && !(codeSignup && mode === 'register') && <form onSubmit={(e) => void submit(e)} className="space-y-3">
           {mode === 'register' && (
             <label className="block text-body">
               <span className="mb-1 block text-muted">{t('Name')}</span>
@@ -318,7 +330,7 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
           </>
         )}
 
-        {sso.local && !status.setupRequired && status.signupAllowed && !invite && !checkEmail && (
+        {!codeSignup && sso.local && !status.setupRequired && status.signupAllowed && !invite && !checkEmail && (
           <Button variant="ghost" className="mt-3 w-full" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
             {mode === 'login' ? t('Need an account? Sign up') : t('Have an account? Sign in')}
           </Button>
@@ -334,6 +346,19 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
           </p>
         )}
     </AuthCard>
+  )
+}
+
+type AccountMode = keyof typeof accountModes
+
+function AccountModes({ mode, busy, onChange }: { mode: AccountMode; busy: boolean; onChange: (mode: AccountMode) => void }) {
+  return (
+    <div className="mt-auth-modes" role="group" aria-label={accountModeLabel}>
+      {(['login', 'register'] as const).map((item) => (
+        <button type="button" key={item} disabled={busy} aria-pressed={mode === item}
+          onClick={() => { if (mode !== item) onChange(item) }}>{accountModes[item]}</button>
+      ))}
+    </div>
   )
 }
 

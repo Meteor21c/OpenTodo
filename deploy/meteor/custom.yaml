@@ -1,10 +1,15 @@
 services:
   opentodo:
+    # Optional, registration-only SMTP. The password stays in the read-only mount.
+    env_file:
+      - path: ./secrets/registration/sender.env
+        required: false
     environment:
       OPENTODO_METEOR_OAUTH_ISSUER: ${METEOR_OAUTH_ISSUER:-}
       OPENTODO_METEOR_API_KEY_FILE: /run/secrets/meteor_api_key
       OPENTODO_METEOR_BASE_URL: ${METEOR_BASE_URL:?set METEOR_BASE_URL}
       OPENTODO_METEOR_MODEL: ${METEOR_MODEL:?set METEOR_MODEL}
     volumes:
+      - ./secrets/registration/relay:/run/secrets/registration:ro
       - ./secrets/meteor_api_key:/run/secrets/meteor_api_key:ro
       - ./releases/${TODO_RELEASE:?set TODO_RELEASE}/opentodo:/opentodo:ro

@@ -41,7 +41,12 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, err)
 		return
 	}
-	count, _ := s.auth.UserCount(r.Context())
+	count, err := s.auth.UserCount(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	codeSignup := count > 0 && s.codeSignupAvailable(r.Context()) && !s.auth.SSOOnly(r.Context())
 	u, sess, viaCookie, err := s.authenticateSession(r)
 	if err != nil {
 		s.internal(w, err)
@@ -52,7 +57,8 @@ func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
 		// A configured OPENTODO_SETUP_TOKEN guards the first account (OpenSpec
 		// change owner-bootstrap); false once an owner exists.
 		"setupTokenRequired": count == 0 && s.auth.SetupTokenRequired(),
-		"signupAllowed":      allowed,
+		"signupAllowed":      allowed || codeSignup,
+		"emailCodeSignup":    codeSignup,
 		"authenticated":      u != nil,
 		"user":               u,
 		// Empty until signed in (hide-version-before-sign-in).
@@ -141,9 +147,11 @@ func (s *Server) deviceRevocation(r *http.Request, out map[string]any, sess *aut
 }
 
 type credentials struct {
-	Email    string `json:"email"`
-	Name     string `json:"name"`
-	Password string `json:"password"`
+	Email           string `json:"email"`
+	Name            string `json:"name"`
+	Password        string `json:"password"`
+	SignupChallenge string `json:"signupChallenge"`
+	SignupCode      string `json:"signupCode"`
 	// Invitation is an optional invitation secret that admits one member while
 	// sign-up is closed (OpenSpec `invitations`).
 	Invitation string `json:"invitation"`
@@ -173,8 +181,29 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	// In SSO-only mode new accounts come from the provider, never a password
 	// form (the first account is the owner and can always be created).
-	if n, err := s.auth.UserCount(r.Context()); err == nil && n > 0 && s.auth.SSOOnly(r.Context()) {
+	n, err := s.auth.UserCount(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if n > 0 && s.auth.SSOOnly(r.Context()) {
 		writeError(w, http.StatusForbidden, "sso_required", auth.ErrSSORequired.Error())
+		return
+	}
+	confirming := c.SignupChallenge != "" || c.SignupCode != ""
+	invited := c.Invitation != "" || c.ProjectInvite != "" || c.WorkspaceInvite != ""
+	if confirming && (invited || n == 0 || !s.cfg.MeteorEmailSignup) {
+		writeError(w, http.StatusBadRequest, "verification_invalid", "invalid registration request")
+		return
+	}
+	if n > 0 && !invited && s.cfg.MeteorEmailSignup {
+		if !s.codeSignupAvailable(r.Context()) {
+			writeError(w, http.StatusServiceUnavailable, "signup_unavailable", "email registration is unavailable")
+		} else if confirming {
+			s.confirmSignupCode(w, r, c)
+		} else {
+			s.sendSignupCode(w, r, c)
+		}
 		return
 	}
 	if c.WorkspaceInvite != "" {
@@ -195,11 +224,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	// Open sign-up on a server that can send mail verifies the address first
 	// (OpenSpec `outgoing-email` D4); invitations and the first account never do.
-	if c.Invitation == "" && s.auth.OpenSignup() && s.mailEnabled(r.Context()) {
-		if n, err := s.auth.UserCount(r.Context()); err == nil && n > 0 {
-			s.registerWithVerification(w, r, c)
-			return
-		}
+	if n > 0 && c.Invitation == "" && s.auth.OpenSignup() && s.mailEnabled(r.Context()) {
+		s.registerWithVerification(w, r, c)
+		return
 	}
 	// Without a setup token, a first registration from a public address needs
 	// the setup code from the server log (trusted-client-identity).

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"mime"
 	"mime/quotedprintable"
+	"net/mail"
 	"net/url"
 	"regexp"
 	"slices"
@@ -87,10 +88,12 @@ var Languages = []string{"en", "de", "fr", "es", "it", "pt", "zh", "nl", "tr", "
 // expiry, the recipient address, the inviter's display name and a project
 // role. No entity content ever enters a message.
 type Vars struct {
-	Link    string
-	Expiry  time.Duration
-	Inviter string
-	Role    string
+	CodeSignup bool
+	SignupCode string // Body only, never an audit field, subject or URL.
+	Link       string
+	Expiry     time.Duration
+	Inviter    string
+	Role       string
 	// Existing selects the verify_signup variant for an address that already
 	// has an account.
 	Existing bool
@@ -319,6 +322,12 @@ var ErrHeader = errors.New("mail: header value contains a line break")
 
 // Render returns the subject and body of m for a server at origin.
 func Render(m Message, origin string) (subject, body string, err error) {
+	if m.Kind == KindVerifySignup && m.Vars.CodeSignup {
+		if m.Vars.Existing {
+			return "流星日程 · 注册提醒", "这个邮箱已经注册过流星日程，请直接使用原密码登录。\n\n如果这次注册不是你发起的，请忽略此邮件。你的账号没有发生变化。", nil
+		}
+		return "流星日程 · 注册验证码", "你的注册验证码是 " + m.Vars.SignupCode + "，10 分钟内有效。\n\n请回到刚才的流星日程窗口输入验证码。不要把验证码转发给其他人。\n如果你没有申请注册，请忽略此邮件。", nil
+	}
 	lang := m.Lang
 	if _, ok := units[lang]; !ok {
 		lang = "en"
@@ -375,6 +384,14 @@ func Assemble(from, to, subject, body, origin string, now time.Time) ([]byte, er
 	}
 	var b bytes.Buffer
 	h := func(k, v string) { b.WriteString(k + ": " + v + "\r\n") }
+	// Encode non-ASCII display names even on relays without SMTPUTF8.
+	if strings.IndexFunc(from, func(r rune) bool { return r > 127 }) >= 0 {
+		addr, err := mail.ParseAddress(from)
+		if err != nil {
+			return nil, ErrHeader
+		}
+		from = addr.String()
+	}
 	h("From", from)
 	h("To", to)
 	h("Subject", mime.QEncoding.Encode("utf-8", subject))

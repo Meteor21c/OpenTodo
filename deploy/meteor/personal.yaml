@@ -1,7 +1,12 @@
 # Use with compose.yaml instead of custom.yaml for personal connections only.
 services:
   opentodo:
+    # Optional, registration-only SMTP. The password stays in the read-only mount.
+    env_file:
+      - path: ./secrets/registration/sender.env
+        required: false
     environment:
       OPENTODO_METEOR_OAUTH_ISSUER: ${METEOR_OAUTH_ISSUER:?set METEOR_OAUTH_ISSUER}
     volumes:
+      - ./secrets/registration/relay:/run/secrets/registration:ro
       - ./releases/${TODO_RELEASE:?set TODO_RELEASE}/opentodo:/opentodo:ro

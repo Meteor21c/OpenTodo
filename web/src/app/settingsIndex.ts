@@ -5,6 +5,7 @@
 // same index.
 import type { MeteorSettings } from './meteor/appearanceSettings'
 import { createSignal } from '../lib/store'
+import { emailCodeSignup } from '../lib/outgoingEmail'
 import { getHosted } from '../lib/hosted'
 import { t } from '../lib/i18n'
 import { SETTINGS_COPY, type CardCopyEntry, type CopyText, type SettingsCopyId } from '../lib/settingsCopy'
@@ -305,7 +306,9 @@ export function visibleEntries(user: User, meteor?: MeteorSettings): SettingsEnt
   const sections = visibleSections(user, meteor?.section)
   const order = new Map(sections.map((s, i) => [s.id, i]))
   const hosted = getHosted()
+  const emailOnly = emailCodeSignup.get()
   const out = RAW_INDEX
+    .filter((e) => !emailOnly || e.cardId !== 'security')
     .filter((e) => (!meteor || e.section !== 'appearance') && order.has(e.section) && (!e.visible || e.visible(user)) &&
       (e.hosted === 'managed' ? !hosted : e.hosted === 'only' ? hosted : true))
     .map(materialize)

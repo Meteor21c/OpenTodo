@@ -6,6 +6,10 @@ import { createStore } from './store'
 
 const store = createStore('outgoingEmail', false)
 
+// Registration-only mail is separate from the general mail switch. It also
+// removes the passkeys card from settings search and the command palette.
+export const emailCodeSignup = createStore('emailCodeSignup', false)
+
 export function setOutgoingEmail(on: boolean | undefined): void {
   store.set(on === true)
 }

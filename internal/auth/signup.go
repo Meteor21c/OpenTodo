@@ -33,39 +33,47 @@ type PendingSignup struct {
 // stored and existing is true, so the caller sends the other message with the
 // same answer. Callers use it only while open sign-up applies.
 func (s *Service) BeginSignup(ctx context.Context, email, name, password, lang string) (secret string, existing bool, err error) {
+	secret = "otv_" + ids.Secret(32)
+	existing, err = s.beginSignup(ctx, email, name, password, lang, hashToken(secret), SignupTTL)
+	if err != nil || existing {
+		return "", existing, err
+	}
+	return secret, false, nil
+}
+
+func (s *Service) beginSignup(ctx context.Context, email, name, password, lang, digest string, ttl time.Duration) (bool, error) {
 	email = normalizeEmail(email)
 	if _, err := mail.ParseAddress(email); err != nil || email == "" {
-		return "", false, ErrInvalidEmail
+		return false, ErrInvalidEmail
 	}
 	if err := CheckPasswordPolicy(password); err != nil {
-		return "", false, err
+		return false, err
 	}
 	hash, err := HashPassword(password)
 	if err != nil {
-		return "", false, err
+		return false, err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", false, err
+		return false, err
 	}
 	defer tx.Rollback()
 	var n int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM users WHERE email = ?", email).Scan(&n); err != nil {
-		return "", false, err
+		return false, err
 	}
 	if n > 0 {
-		return "", true, nil
+		return true, nil
 	}
 	now := s.clock()
-	secret = "otv_" + ids.Secret(32)
 	if _, err := tx.ExecContext(ctx, "DELETE FROM signup_verifications WHERE email = ?", email); err != nil {
-		return "", false, err
+		return false, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO signup_verifications(id,token_hash,email,name,password_hash,lang,created_at,expires_at) VALUES(?,?,?,?,?,?,?,?)`,
-		ids.New(), hashToken(secret), email, textutil.Truncate(strings.TrimSpace(name), 200), hash, lang, now.UnixMilli(), now.Add(SignupTTL).UnixMilli()); err != nil {
-		return "", false, err
+		ids.New(), digest, email, textutil.Truncate(strings.TrimSpace(name), 200), hash, lang, now.UnixMilli(), now.Add(ttl).UnixMilli()); err != nil {
+		return false, err
 	}
-	return secret, false, tx.Commit()
+	return false, tx.Commit()
 }
 
 // PreviewSignup resolves a pending verification token.
@@ -87,6 +95,10 @@ func (s *Service) PreviewSignup(ctx context.Context, secret string) (*PendingSig
 // again: open sign-up turned off answers ErrSignupClosed, an account created
 // meanwhile (by an invitation) ErrEmailTaken, and both discard the pending row.
 func (s *Service) CompleteSignup(ctx context.Context, secret string) (*User, error) {
+	return s.completeSignup(ctx, hashToken(secret), s.allowSignup)
+}
+
+func (s *Service) completeSignup(ctx context.Context, digest string, allowed bool) (*User, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -94,7 +106,7 @@ func (s *Service) CompleteSignup(ctx context.Context, secret string) (*User, err
 	defer tx.Rollback()
 	var id, email, name, hash string
 	err = tx.QueryRowContext(ctx, "SELECT id, email, name, password_hash FROM signup_verifications WHERE token_hash = ? AND expires_at > ?",
-		hashToken(secret), s.clock().UnixMilli()).Scan(&id, &email, &name, &hash)
+		digest, s.clock().UnixMilli()).Scan(&id, &email, &name, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrVerificationInvalid
 	}
@@ -110,7 +122,7 @@ func (s *Service) CompleteSignup(ctx context.Context, secret string) (*User, err
 		}
 		return nil, e
 	}
-	if !s.allowSignup {
+	if !allowed {
 		return discard(ErrSignupClosed)
 	}
 	var n int

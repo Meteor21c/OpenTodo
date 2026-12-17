@@ -23,7 +23,7 @@ import type { AuthStatus, User } from '../lib/types'
 import { takePendingInvite } from './pendingInvite'
 import { followPendingThemeLink } from './themeLink'
 import { ResetScreen } from './ResetScreen'
-import { setOutgoingEmail } from '../lib/outgoingEmail'
+import { emailCodeSignup, setOutgoingEmail } from '../lib/outgoingEmail'
 import { setServerRowClick } from '../lib/rowClickPref'
 import { ACCOUNT_CHANGED_EVENT } from './accountChanged'
 import { ReauthHost } from './ReauthDialog'
@@ -184,6 +184,7 @@ export function App() {
       setBranding(status.branding)
       rememberServerVersion(status.version)
       setOutgoingEmail(status.outgoingEmail?.enabled)
+      emailCodeSignup.set(status.emailCodeSignup === true)
       if (status.authenticated && status.user) {
         await prepareAccount(status.user.id)
         localStorage.setItem('opentodo.user', JSON.stringify(status.user))

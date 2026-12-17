@@ -16,10 +16,11 @@ import (
 
 // Config is the fully resolved runtime configuration.
 type Config struct {
-	Addr        string
-	DataDir     string
-	BaseURL     *url.URL // nil when not configured
-	AllowSignup bool
+	Addr              string
+	DataDir           string
+	BaseURL           *url.URL // nil when not configured
+	AllowSignup       bool
+	MeteorEmailSignup bool // Verify new members by email code. Never enables unverified sign-up.
 	// SetupToken, when set (OPENTODO_SETUP_TOKEN), must accompany the first
 	// registration on a server without accounts (OpenSpec change owner-bootstrap).
 	// It has no effect once an owner exists.
@@ -344,7 +345,7 @@ func (c Config) RPID() string {
 // only allow them on secure origins, so this needs an https base URL, or a
 // localhost development origin which browsers treat as secure.
 func (c Config) PasskeysAvailable() bool {
-	if c.BaseURL == nil {
+	if c.MeteorEmailSignup || c.BaseURL == nil {
 		return false
 	}
 	if c.BaseURL.Scheme == "https" {
@@ -387,6 +388,16 @@ func (c *Config) loadServerVars() error {
 			return fmt.Errorf("OPENTODO_ALLOW_SIGNUP must be true or false, got %q", v)
 		}
 		c.AllowSignup = b
+	}
+	if v := strings.TrimSpace(os.Getenv("OPENTODO_METEOR_EMAIL_SIGNUP")); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("OPENTODO_METEOR_EMAIL_SIGNUP must be true or false")
+		}
+		if b && c.AllowSignup {
+			return fmt.Errorf("OPENTODO_METEOR_EMAIL_SIGNUP requires OPENTODO_ALLOW_SIGNUP=false")
+		}
+		c.MeteorEmailSignup = b
 	}
 	if v := strings.TrimSpace(os.Getenv("OPENTODO_SETUP_TOKEN")); v != "" {
 		if len(v) < MinSetupTokenLen {

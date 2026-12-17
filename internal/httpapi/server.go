@@ -90,6 +90,7 @@ type Server struct {
 	// invite links, publicLinkLimiter unknown public links, mcpLimiter MCP
 	// requests without a valid token and passkeyLimiter passkey sign-ins.
 	limiter, registerLimiter, resetLimiter, invitePreviewLimiter *rateLimiter
+	signupSendLimiter, signupCodeLimiter                         *rateLimiter
 	publicLinkLimiter, mcpLimiter, passkeyLimiter                *rateLimiter
 	// oauthRegisterLimiter caps anonymous MCP OAuth client registrations per
 	// client address (mcp-oauth D3).
@@ -339,6 +340,7 @@ func newServer(set *services.Set, web http.Handler) *Server {
 func (s *Server) initLimiters() {
 	s.limiter, s.inviteLimiter = s.limit("login", 10, time.Minute), s.limit("invitation", 20, time.Hour)
 	s.registerLimiter, s.resetLimiter = s.limit("register", 10, time.Minute), s.limit("reset", 10, time.Minute)
+	s.signupSendLimiter, s.signupCodeLimiter = s.limit("signup.send", 1, time.Minute), s.limit("signup.code", 5, auth.SignupCodeTTL)
 	s.invitePreviewLimiter, s.publicLinkLimiter = s.limit("invitation.preview", 10, time.Minute), s.limit("public.unknown", 10, time.Minute)
 	s.mcpLimiter, s.oauthRegisterLimiter = s.limit("mcp.auth", 10, time.Minute), s.limit("oauth.register", 5, time.Minute)
 	s.passkeyLimiter, s.passkeyOptions = s.limit("passkey", 10, time.Minute), s.limit("passkey.options", 10, time.Minute)

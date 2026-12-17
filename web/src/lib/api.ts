@@ -304,10 +304,12 @@ export const api = {
    * `setupToken` is the operator's OPENTODO_SETUP_TOKEN, required for the first account when configured.
    */
   register: (email: string, name: string, password: string, invitation?: string, projectInvite?: string, setupToken?: string) =>
-    request<{ user: User; projectId?: string; verificationRequired?: never } | { verificationRequired: true; user?: never; projectId?: never }>('POST', '/api/v1/auth/register', {
+    request<{ user: User; projectId?: string; verificationRequired?: never } | { verificationRequired: true; signupChallenge?: string; user?: never; projectId?: never }>('POST', '/api/v1/auth/register', {
       email, name, password, ...(invitation ? { invitation } : {}), ...(projectInvite ? { projectInvite } : {}),
       ...(setupToken ? { setupToken } : {}),
     }),
+  confirmSignupCode: (email: string, signupChallenge: string, signupCode: string) =>
+    request<{ user: User }>('POST', '/api/v1/auth/register', { email, signupChallenge, signupCode }),
   /** Password step. An account with a second factor answers with a challenge instead of a session. */
   login: (email: string, password: string) => request<LoginResult>('POST', '/api/v1/auth/login', { email, password }),
   /** Second sign-in step: a code from the app, or a recovery code. `remember` trusts this browser for 30 days. */

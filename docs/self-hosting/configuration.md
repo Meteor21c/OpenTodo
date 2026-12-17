@@ -82,6 +82,7 @@ All five options are optional. Personal login requires a matching client registr
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `OPENTODO_METEOR_EMAIL_SIGNUP` | `false` | On a self-hosted Meteor instance with an owner, use a six-digit email code for registration. Keep `OPENTODO_ALLOW_SIGNUP=false`. This reserves configured SMTP for registration, turns off passkeys and prevents members from inheriting the operator's AI key. |
 | `OPENTODO_METEOR_OAUTH_ISSUER` | unset, off | Set to `https://api.meteor21c.fun` to allow individual Meteor API connections. |
 | `OPENTODO_METEOR_BASE_URL` | unset, off | Public HTTPS Chat Completions base ending in `/v1` for the owner's capture. |
 | `OPENTODO_METEOR_MODEL` | unset | Text model for the owner. |

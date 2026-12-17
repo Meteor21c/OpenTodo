@@ -2,7 +2,7 @@
 title: Meteor distribution
 summary: How the optional Meteor workspace, reviewed capture, desktop client and stable release channel fit together.
 audience: admin
-specs: [meteor-workspace, meteor-phone, meteor-desktop]
+specs: [meteor-workspace, meteor-phone, meteor-desktop, meteor-desktop-client, meteor-email-signup]
 screens: []
 order: 72
 ---
@@ -13,6 +13,12 @@ The Meteor build uses the same task store, accounts and sync engine on phones, d
 ## Accounts and privacy
 
 The calendar account owns the session. Connecting a personal AI provider is optional and requires approval by the account holder. The provider receives a capture only when the person submits it with AI enabled. Model usage may incur charges. When offline or using end-to-end encryption, capture uses local rules. After an offline save, the normal sync engine sends the changes when connectivity returns.
+
+## Email registration
+
+On a self-hosted instance with an owner, set `OPENTODO_METEOR_EMAIL_SIGNUP=true`, keep `OPENTODO_ALLOW_SIGNUP=false`, set your public base URL and configure [outgoing email](outgoing-email.md) over TLS. The [configuration reference](configuration.md) lists the SMTP variables. The optional switch reserves the sender for registration, disables passkey ceremonies without deleting credentials, and keeps the operator's AI credentials private. Existing users should have passwords before you enable it. Keep any separate second factor.
+
+Select Register and enter your email address and a password of at least ten characters. In the same window, enter the six digits sent to your inbox. The code expires in ten minutes. You can request another after a minute. Only the latest works. New accounts start with a private workspace. Existing accounts receive a sign-in reminder and keep their password. You need a connection to register. A failed delivery never creates an account.
 
 ## Desktop installation
 
