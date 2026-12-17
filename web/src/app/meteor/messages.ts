@@ -30,7 +30,7 @@ export const ai = 'AI 整理'
 export const aiComplete = 'AI 已整理'
 export const localComplete = '已在本机整理'
 export const reviewHint = '请核对时间与分类。'
-export const alarmHint = 'iPhone 闹钟需 iOS 26 及以上、授权并提前打开 App 同步。网页仅发普通通知。'
+export const alarmHint = 'iPhone 闹钟需 iOS 26 及以上、授权并提前打开 App 同步。电脑客户端运行时会弹出紧急提醒。网页仅发普通通知。'
 export const backToInput = '返回原文'
 export const adding = '正在添加…'
 export const confirm = '确认添加'
@@ -199,4 +199,13 @@ export const appearanceRows = {
   deadlineDates: ['用日期显示截止时间', '用具体日期替换倒计时。', '截止日期 倒计时 deadline dates'],
   open: ['详情打开方式', '', '任务详情 侧边面板 对话框 页面 task details panel dialog'],
   click: ['单击列表中的事项', '', '鼠标 点击 选中 编辑标题 row click'],
+} as const
+
+export const desktopNotifications = {
+  permission: '系统未确认通知权限，请在电脑的通知设置中允许流星日程。',
+  detail: '提醒跟随这台电脑的设置。',
+  label: '桌面提醒',
+  behavior: '关闭主窗口后仍会提醒。紧急事项会弹出置顶窗口，可稍后提醒。完全退出后不会同步改期。',
+  allow: '请在系统通知设置中允许流星日程。',
+  settings: '桌面偏好设置',
 } as const

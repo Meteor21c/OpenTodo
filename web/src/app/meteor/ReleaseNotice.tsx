@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { shell } from '../../lib/shell'
 import { ToastRegion } from '../../ui'
 import { onSyncStatus, syncSnapshot } from '../../lib/sync'
 import { available, checkRelease, current, deferred, deferRelease, installed, markSeen, releaseText as text, type Release, type Result } from './release'
@@ -6,17 +7,22 @@ import './release.css'
 
 function ReloadAction() {
   const [warn, setWarn] = useState(false)
-  const apply = () => {
+  const apply = async () => {
     const draft = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('input[data-meteor-input],textarea[data-meteor-input]')
-    if (!warn && (syncSnapshot().pending || draft?.value.trim())) { setWarn(true); return }
+    const ready = window.meteorDesktop ? await window.meteorDesktop.publish({ kind: 'can-reload' }).catch(() => false) : true
+    if (!ready || (!warn && (syncSnapshot().pending || draft?.value.trim()))) { setWarn(true); return }
     window.location.reload()
   }
   return <>{warn && <p role="alert">{text.unsaved}</p>}
-    <button type="button" onClick={apply}>{warn ? text.anyway : text.now}</button></>
+    <button type="button" onClick={() => void apply()}>{warn && !window.meteorDesktop ? text.anyway : text.now}</button></>
 }
 
 function Notes({ release }: { release: Release }) {
   return <ul className="mt-release-notes">{release.notes.map((line, index) => <li key={index}>{line}</li>)}</ul>
+}
+
+function desktopSettings() {
+  void window.meteorDesktop?.publish({ kind: 'preferences' }).catch(() => undefined)
 }
 
 export function ReleaseCard() {
@@ -44,6 +50,10 @@ export function ReleaseCard() {
       {next ? <ReloadAction /> :
         <button type="button" disabled={status === 'checking'} onClick={() => void check()}>{text.check}</button>}
     </div>
+    {window.meteorDesktop?.protocol === 1 && <div className="mt-release-line">
+      <span>{text.desktop} {shell()?.app}</span>
+      <button type="button" onClick={desktopSettings}>{text.settings}</button>
+    </div>}
     {(status || next) && <p role="status">{next ? text.found(next.version) + ' · ' + text.hint : status && text[status]}</p>}
     {open && <div className="mt-release-body">
       <strong>{text.updates} · {shown.date}</strong><Notes release={shown} />
@@ -59,6 +69,19 @@ export default function ReleaseNotice({ ready }: { ready: boolean }) {
   const [postponed, setPostponed] = useState('')
   const [updated, setUpdated] = useState(false)
   const [open, setOpen] = useState(false)
+  const [desktop, setDesktop] = useState('')
+  useEffect(() => {
+    if (window.meteorDesktop?.protocol !== 1) return
+    const upgrade = (e: Event) => {
+      const version = (e as CustomEvent).detail
+      if (typeof version === 'string' && /^\d+\.\d+\.\d+$/.test(version) && !deferred('desktop-' + version)) setDesktop(version)
+    }
+    window.addEventListener('meteor:upgrade', upgrade)
+    void window.meteorDesktop.publish({ kind: 'update-status' }).then(detail => {
+      if (detail) upgrade(new CustomEvent('meteor:upgrade', { detail }))
+    }).catch(() => undefined)
+    return () => window.removeEventListener('meteor:upgrade', upgrade)
+  }, [])
   const first = useRef(true)
   useEffect(() => {
     if (first.current) {
@@ -116,6 +139,18 @@ export default function ReleaseNotice({ ready }: { ready: boolean }) {
     const timer = window.setTimeout(() => setUpdated(false), 8500)
     return () => window.clearTimeout(timer)
   }, [updated, open])
+  // A native update opens a trusted, bundled confirmation. The page cannot
+  // select a binary or begin installation. Only one update toast is visible.
+  if (desktop) {
+    const postpone = () => { deferRelease('desktop-' + desktop); setDesktop(''); setUpdated(false) }
+    return <ToastRegion side="top"><div data-update-banner="" className="mt-release-notice pointer-events-auto">
+      <div className="mt-release-line"><strong role="status">{text.nativeFound(desktop)}</strong></div>
+      <div className="mt-release-actions">
+        <button type="button" onClick={postpone}>{text.later}</button>
+        <button type="button" onClick={() => { setDesktop(''); desktopSettings() }}>{text.review}</button>
+      </div>
+    </div></ToastRegion>
+  }
   if (next ? postponed === next.build || deferred(next.build) : !updated) return null
   function dismiss() {
     if (next) {

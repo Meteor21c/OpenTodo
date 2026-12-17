@@ -1,0 +1,12 @@
+{
+  "deploy/meteor/identity.svg": "14d16cdd9ec3c768ab495298cd408c9e66ae5914f0884bb90a6861811acd9dbf",
+  "deploy/meteor/icons/icon-180.png": "be2c8450e224fa0747108a947307aabbb47785ccddb01ca81804bb70c514fccd",
+  "deploy/meteor/icons/icon-192.png": "ac8f35c041bd45f581233215b5683eb349e2285b7e0abff270ae037badac02da",
+  "deploy/meteor/icons/icon-512.png": "84484347227822890172b7bf40c5b905b47f3d9faf2b07619c8ea3f4264b101a",
+  "desktop/src-tauri/icons/32x32.png": "20914b6efca6d08ffc7249de63f3e2b9dd2112154ee6b6f085f99872c02703da",
+  "desktop/src-tauri/icons/128x128.png": "9055ae0233d7c9c33e95b8329901f4542592008eb6f505cc3435f0ad69446a9b",
+  "desktop/src-tauri/icons/128x128@2x.png": "2c752038c3c112ff04a94a3b09a10a72ec5568ee0f1a2bb82da45bfa6fbfec10",
+  "desktop/src-tauri/icons/icon.icns": "00b5161e5d701ee04628bc0f31eeed92bb370ed60db06b27eb4c3c6738abad75",
+  "desktop/src-tauri/icons/icon.ico": "e4c67e5ecf18058cb6e73a93fc34a41f42a5fd6e2c4599b0673ffdf71401411c",
+  "desktop/src-tauri/icons/tray.png": "75407ecaec5cdb2fa6c6283ff203d0ebe4d26c60572d3c4749769a85af70b1ff"
+}

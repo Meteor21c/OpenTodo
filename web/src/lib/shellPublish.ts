@@ -27,7 +27,7 @@ import { UPCOMING_PROJECTION_DAYS, upcomingProjections } from './projectionSwitc
 import { othersTasksShown, upcomingStartsWithToday } from './userPrefs'
 import { dayPartsOn } from './dayParts'
 import { orderRank } from './viewOrder'
-import { heldAway, inQuietProject, type ProjectLink } from './reminderWatcher'
+import { dueReminders, heldAway, inQuietProject, type ProjectLink } from './reminderWatcher'
 import { nextFireAt } from './repeatReminder'
 import { syncQuickAddReply } from './shellQuickAdd'
 import { currentUserId } from './sharing'
@@ -475,7 +475,20 @@ export async function publishReminders(now = Date.now()): Promise<ShellPermissio
   if (!on || (enc.enabled && !enc.unlocked)) return scheduleReminders([])
   const [reminders, tasks, projects, titles, prefs] = await Promise.all([db.reminders.toArray(), db.tasks.toArray(), db.projects.toArray(), shellTitlesEnabled(), db.userPrefs.get('me')])
   // A kept subtask fires no reminder (keep-open-subtasks D3).
-  const list = shellReminders(reminders, withoutKept(tasks), now, { titles, encrypted: enc.enabled, away: prefs?.away }, projects)
+  const eligible = withoutKept(tasks)
+  const list = shellReminders(reminders, eligible, now, { titles, encrypted: enc.enabled, away: prefs?.away }, projects)
+  // The desktop may be showing an alarm for a firing that has just left the
+  // future schedule. Keep that window only while this exact firing is live.
+  const desktop = typeof window !== 'undefined' && window.meteorDesktop
+  if (desktop && shell()?.platform === 'desktop') {
+    const active = dueReminders(reminders, new Map(eligible.map(t => [t.id, t])), now, {},
+      new Map(projects.map(p => [p.id, p])), prefs?.away)
+      .filter(d => d.reminder.fire_at! > now - 60 * 60 * 1000)
+      .map(({ reminder: r, task }) => ({ id: r.id, taskId: task.id, fireAt: r.fire_at,
+        urgent: r.urgent === true, ...(titles && !enc.enabled ? { title: task.title.slice(0, 256) } : {}) }))
+    await desktop.publish({ kind: 'schedule', items: list.slice(0, 500), active: active.slice(-100), at: now })
+    return 'granted'
+  }
   const permission = await scheduleReminders(list)
   if (!list.length || !shellVisible()) return permission
   if (permission === 'denied') await autoOffShellNotifications()

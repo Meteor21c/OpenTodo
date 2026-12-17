@@ -1,0 +1,1 @@
+- **Capture a plan from anywhere on the desktop.** The optional Meteor macOS and Windows clients open a quick entry panel with a global shortcut, let you review and adjust the plan before saving, show today's tasks in the tray and keep reminders running when the main window is closed.

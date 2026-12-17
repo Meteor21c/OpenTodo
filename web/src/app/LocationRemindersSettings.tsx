@@ -40,6 +40,7 @@ export function LocationRemindersSection() {
     await setShellGeofences(false)
     setState({ enabled: false, permission: null })
   })
+  if (shell()?.platform === 'desktop') return null
   return (
     <LocationRemindersView mode={mode} platform={shell()?.platform ?? 'android'} state={state} disclosing={disclosing} busy={busy} error={error}
       onToggle={(on) => (on ? setDisclosing(true) : void disable())} onContinue={() => void enable()} onCancel={() => setDisclosing(false)} />

@@ -1,0 +1,8 @@
+{
+  "identifier": "calendar",
+  "description": "Only the configured calendar may publish its native session and reminder schedule.",
+  "local": false,
+  "remote": { "urls": ["https://todo.meteor21c.fun/*"] },
+  "windows": ["main"],
+  "permissions": ["allow-desktop-event"]
+}

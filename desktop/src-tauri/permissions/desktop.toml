@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-desktop-event"
+description = "Receive bounded calendar snapshots and replies."
+commands.allow = ["desktop_event"]
+
+[[permission]]
+identifier = "allow-panel-action"
+description = "Local panel actions, additionally checked by window in Rust."
+commands.allow = ["panel_action"]

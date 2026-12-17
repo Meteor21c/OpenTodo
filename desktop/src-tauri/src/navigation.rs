@@ -1,0 +1,108 @@
+use url::Url;
+
+#[cfg(any(test, not(all(debug_assertions, feature = "smoke"))))]
+pub const CALENDAR: &str = "https://todo.meteor21c.fun";
+#[cfg(any(test, not(all(debug_assertions, feature = "smoke"))))]
+const PROVIDER: &str = "https://api.meteor21c.fun";
+pub fn origin() -> &'static str {
+    #[cfg(all(debug_assertions, feature = "smoke"))]
+    {
+        return "http://127.0.0.1:19319";
+    }
+    #[cfg(not(all(debug_assertions, feature = "smoke")))]
+    CALENDAR
+}
+fn clean(u: &Url) -> bool {
+    u.username().is_empty() && u.password().is_none()
+}
+pub fn trusted(u: &Url) -> bool {
+    clean(u) && u.origin().ascii_serialization() == origin()
+}
+pub fn may_navigate(u: &Url) -> bool {
+    if trusted(u) {
+        return true;
+    }
+    #[cfg(all(debug_assertions, feature = "smoke"))]
+    {
+        return clean(u) && u.origin().ascii_serialization() == "http://127.0.0.1:19320";
+    }
+    #[cfg(not(all(debug_assertions, feature = "smoke")))]
+    {
+        clean(u) && u.origin().ascii_serialization() == PROVIDER
+    }
+}
+pub fn local(u: &Url) -> bool {
+    clean(u)
+        && matches!(
+            (u.scheme(), u.host_str(), u.port()),
+            ("tauri", Some("localhost"), None) | ("http" | "https", Some("tauri.localhost"), None)
+        )
+}
+// Never pass a custom scheme, userinfo or an account callback to an OS opener.
+pub fn external(u: &Url) -> bool {
+    clean(u)
+        && matches!(u.scheme(), "https" | "http")
+        && u.host_str().is_some()
+        && u.as_str().len() <= 4096
+        && !matches!(u.host_str(), Some("tauri.localhost"))
+        && !u.path().starts_with("/api/meteor/connection/")
+        && !u.path().starts_with("/oauth/")
+}
+pub fn browse(u: &Url) {
+    if !external(u) {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let url = u.to_string();
+        std::thread::spawn(move || {
+            let _ = std::process::Command::new("/usr/bin/open")
+                .arg(url)
+                .status();
+        });
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let arg: Vec<u16> = u.as_str().encode_utf16().chain([0]).collect();
+        unsafe {
+            windows_sys::Win32::UI::Shell::ShellExecuteW(
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                arg.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            );
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn trusted_routes_are_exact_and_oauth_never_inherits_access() {
+        assert!(trusted(&format!("{}/today", origin()).parse().unwrap()));
+        for value in [
+            "https://todo.meteor21c.fun.evil.example/",
+            "https://todo.meteor21c.fun:444/",
+            "https://user@todo.meteor21c.fun/",
+            "https://todo.meteor21c.fun@other.example/",
+            "file:///etc/hosts",
+            "http://todo.meteor21c.fun/",
+            "javascript:alert(1)",
+            "tauri://localhost/",
+        ] {
+            assert!(!may_navigate(&Url::parse(value).unwrap()), "{value}");
+        }
+        assert!(!trusted(
+            &format!("{PROVIDER}/oauth/todo/authorize").parse().unwrap()
+        ));
+        assert!(!external(
+            &format!("{CALENDAR}/api/meteor/connection/callback?code=hidden")
+                .parse()
+                .unwrap()
+        ));
+        assert!(!external(&"file:///tmp/file".parse().unwrap()));
+        assert!(!local(&"https://tauri.localhost.example/".parse().unwrap()));
+    }
+}

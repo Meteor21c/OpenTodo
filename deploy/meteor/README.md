@@ -71,7 +71,7 @@
 ## 构建与部署
 
 1. 在开发机按仓库的 Go 和 Node 版本安装依赖。在干净的 web 目录执行 `npm ci`。首次构建在仓库外用 `go run ./cmd/websign keygen -out <密钥路径>` 生成本实例的签名密钥，替换版本时沿用它。
-2. 在仓库根目录设置 `WEB_SIGNING_KEY` 指向该密钥，执行 `deploy/meteor/build.sh v1.21.1-meteor.13`（示例，请使用清单中尚未发布的编号）。每次正式发布使用新版本号。脚本在 `bin/` 保留上一份前端及压缩前的资源，检查类型、签名、所有文件散列和首屏体积。Linux amd64 二进制和 SHA256SUMS 位于仓库旁边的 `releases/版本号/`，本机构建位于 `bin/版本号`。
+2. 在仓库根目录设置 `WEB_SIGNING_KEY` 指向该密钥，执行 `deploy/meteor/build.sh v1.21.1-meteor.14`（示例，请使用清单中尚未发布的编号）。每次正式发布使用新版本号。脚本在 `bin/` 保留上一份前端及压缩前的资源，检查类型、签名、所有文件散列和首屏体积。Linux amd64 二进制和 SHA256SUMS 位于仓库旁边的 `releases/版本号/`，本机构建位于 `bin/版本号`。
 3. 在主机的独立目录放置 compose.yaml、所选覆盖配置（custom.yaml 或 personal.yaml）和 nginx.conf.tmpl。创建 data、secrets 和 releases/版本号 目录。data 属于容器 UID 65532，权限 0700。将发布二进制放到 releases/版本号/opentodo，核验 SHA256SUMS，设为 0555。用只读方式挂载二进制，基础镜像固定为官方 1.21.1 的摘要。
 4. 用单独的 secrets/backup 文件保存随机备份口令并妥善保留异机副本。仅 custom.yaml 需要将模型服务的独立限额密钥写入 secrets/meteor_api_key，两个文件仅允许 UID 65532 读取。无模型时可先用空的模型密钥文件。本地规则仍可用。不要将这些文件加入版本库。
 5. 在主机部署目录的 .env 配置 TODO_DOMAIN、TODO_RELEASE 和上述 COMPOSE_FILE。使用 custom.yaml 时另配 METEOR_BASE_URL、METEOR_MODEL。网址采用独立域名，模型基址形如 `https://api.example.org/v1`。首次部署建议设置至少 32 个随机字符的 SETUP_TOKEN，完成所有者注册后移除。模板保持公开注册关闭。
@@ -82,9 +82,9 @@
 
 1. 先更新 [release.json](../../web/src/app/meteor/release.json)。产品语义版本与技术构建编号必须一起递增。只收录已验证的功能，禁止放入密钥、私人事项或内网运维信息。
 2. 在干净的 `meteor/main` 提交上执行构建及上述校验。运行 `node --test deploy/meteor/release.test.mjs`、`python3 deploy/meteor/package.py`。打包时会检查 Mac 和 Linux 程序的提交来源、签名、资源散列及归档白名单。
-3. GitHub 仅发布 `meteor/main` 和对应的 `meteor-产品版本`，附 Linux 自部署包、SHA-256 及 release.json。推送前核对目标为自己的分支，禁止将环境配置、用户数据或运维目录放入归档。
-4. 备份后只切换日程服务。核验在线签名清单和健康，再发布同一份 release.json 到主站 `/manifests/todo.json`。工坊页、GitHub 正式 Release、应用内版本与发布提交都一致才算成功。工作站上的私有发布命令负责服务器及备份编排。
-5. 新装与旧版本升级分别验证。上一个发布还没有流星更新卡片时，会先看到原有刷新提示。正式发布不替换未授权的上游网关或其他产品。
+3. GitHub 仅发布 `meteor/main` 和对应的 `meteor-产品版本`。除 Linux 自部署包、SHA-256 及 release.json 外，2.1 起还需提供 [Mac 与 Windows 桌面版](../../desktop/README.md)、桌面摘要、带版本签名的更新包及清单。Windows 工作流在隔离环境中安装和启动程序。核对仓库、提交、运行结果与下载摘要后，由发布方在本机签署。禁止将更新私钥、环境配置、用户数据或运维目录放入归档。
+4. 备份后只切换日程服务。核验在线签名清单和健康，再发布同一份 release.json 到主站 `/manifests/todo.json`。桌面安装包使用不可变版本路径，先校验公网下载，再更新 `/manifests/todo-desktop.json`。Intel 和 Apple 芯片共用更新包。工坊页、GitHub 正式 Release、应用内版本与发布提交都一致才算成功。工作站上的私有发布命令负责服务器及备份编排。
+5. 新装与旧版本升级分别验证。桌面端校验安装包及签名中的版本号。撤回时保留原始文件和备份，恢复上次核验的清单，已安装的桌面版需发布更高版本修复。上一个发布还没有流星更新卡片时，会先看到原有刷新提示。正式发布不替换未授权的上游网关或其他产品。
 
 ## 运维
 

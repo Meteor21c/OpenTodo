@@ -15,7 +15,9 @@
 .mt-link button.mt-link-login{background:light-dark(#1065dc,#2071df);color:#fff}
 .mt-link button.mt-link-danger{background:transparent;color:light-dark(#be3535,#ff928b);margin-inline-start:auto}
 .mt-link button.mt-link-manage{background:transparent;padding:7px 0 7px 6px}
-.mt-link button:hover{filter:brightness(.95)}
+@media (hover: hover){
+  .mt-link button:hover{filter:brightness(.95)}
+}
 .mt-link button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 .mt-link-details{display:grid;gap:0;border-block:1px solid var(--hair);padding-block:5px}
 .mt-link-details>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:9px 0;font-size:14px}

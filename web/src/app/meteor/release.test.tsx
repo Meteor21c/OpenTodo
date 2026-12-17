@@ -17,6 +17,7 @@ const record = {
 } satisfies TrustRecord
 
 afterEach(() => {
+  delete window.meteorDesktop
   available.set(null)
   writeString('meteor.updateDeferred', null)
   writeString('meteor.releaseSeen', null)
@@ -72,6 +73,23 @@ describe('Meteor stable distribution', () => {
     vi.stubGlobal('navigator', { onLine: true })
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}')))
     expect(await checkRelease()).toBe('refused')
+  })
+  it('presents native updates in the app, hands off only to preferences, and supports later', async () => {
+    const publish = vi.fn(async (event: Record<string, unknown>) => event.kind === 'update-status' ? next.version : null)
+    window.meteorDesktop = { protocol: 1, publish }
+    const r = await render(<><ReleaseNotice ready={false} /><ReleaseCard /></>)
+    try {
+      const button = (label: string) => [...r.container.querySelectorAll('button')].find(b => b.textContent === label)!
+      await waitFor(() => !!button(releaseText.review))
+      await click(button(releaseText.review))
+      expect(publish).toHaveBeenCalledWith({ kind: 'preferences' })
+      expect(publish).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'install' }))
+      window.dispatchEvent(new CustomEvent('meteor:upgrade', { detail: next.version }))
+      await waitFor(() => !!button(releaseText.later))
+      await click(button(releaseText.later))
+      expect(deferred('desktop-' + next.version)).toBe(true)
+      expect(button(releaseText.settings)).toBeTruthy()
+    } finally { await r.unmount() }
   })
   it('keeps the profile action after dismissing the notice, without a reload', async () => {
     available.set(next)

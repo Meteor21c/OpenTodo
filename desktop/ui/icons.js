@@ -1,0 +1,22 @@
+const paths = {
+  mark:'<path d="m4 13 4 4L19 6M16 15l1.4 3L21 19l-3.6 1-1.4 3-1-3-3-1 3-1zM6 1l1 3 3 1-3 1-1 3-1-3-3-1 3-1z" stroke-width="1.7"/>',
+  star:'<path d="M10 3c1 6 2 7 8 9-6 1-7 3-8 9-1-6-3-8-8-9 5-2 7-3 8-9ZM19 2v6m-3-3h6m-3 12v4m-2-2h4"/>',
+  close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  back:'<path d="m15 5-7 7 7 7"/>',
+  open:'<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 4v16m4-12h4m-4 4h3"/>',
+  settings:'<path d="M4 6h4m4 0h8M4 18h9m4 0h3M4 12h1m4 0h11"/><circle cx="10" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/><circle cx="7" cy="12" r="2.2"/>',
+  sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="4"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h1m5 0h1"/>',
+  check:'<path d="m5 12 4.5 4.5L20 6"/>',
+  done:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+  flag:'<path d="M5 21V4c5-5 9 5 15 0v10c-6 5-10-5-15 0"/>',
+  arrow:'<path d="M12 20V4m-7 7 7-7 7 7"/>',
+  person:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.5 3.5 0 0 1 0 6.5M17 14a6 6 0 0 1 4.5 6"/>',
+  tag:'<path d="m3 12 9 9a2 2 0 0 0 3 0l6-6a2 2 0 0 0 0-3l-9-9H5a2 2 0 0 0-2 2z"/><circle cx="8" cy="8" r="1.3"/>',
+  bell:'<path d="M5 10a7 7 0 1 1 14 0c0 6 2.5 6 2.5 7H2.5C2.5 16 5 16 5 10Zm5 10q2 3 4 0"/>',
+  alarm:'<circle cx="12" cy="13" r="8"/><path d="m2 6 4-4m12 0 4 4M7 20l-2 2m12-2 2 2M12 8v5l3 2"/>',
+  edit:'<path d="m4 16-1 5 5-1L21 7l-4-4zM13 7l4 4"/>',
+  plus:'<path d="M12 4v16M4 12h16"/>',
+  offline:'<path d="M3 3l18 18M6 6a14 14 0 0 0-4 2m9-3a16 16 0 0 1 11 3M5 12a11 11 0 0 1 5-2m5 0a10 10 0 0 1 4 2m-11 4a6 6 0 0 1 8 0m-4 4h.01"/>',
+}
+export const icon = (name, small = false) => '<svg aria-hidden="true" viewBox="0 0 24 24"' + (small ? ' class="small"' : '') + '>' + paths[name] + '</svg>'

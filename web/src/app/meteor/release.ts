@@ -10,6 +10,8 @@ export type Release = typeof current
 export type Result = Release | 'current' | 'unknown' | 'offline' | 'refused'
 export const available = createStore<Release | null>('meteorStableRelease', null)
 export const releaseText = {
+  desktop: '桌面客户端', settings: '桌面偏好设置', review: '查看桌面更新',
+  nativeFound: (v: string) => '可更新桌面客户端至 ' + v,
   okay: '好', updates: '更新内容', check: '检查更新', checking: '正在检查…', now: '刷新更新', later: '稍后',
   offline: '当前离线，联网后再试。', unknown: '暂时无法检查，请稍后重试。',
   current: '已是最新版本', refused: '未通过版本校验，请稍后重试。',

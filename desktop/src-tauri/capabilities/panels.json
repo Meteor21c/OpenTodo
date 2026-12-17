@@ -1,0 +1,7 @@
+{
+  "identifier": "panels",
+  "description": "Only bundled panels may request tray, shortcut, alarm and updater actions.",
+  "local": true,
+  "windows": ["panel","alert"],
+  "permissions": ["allow-panel-action"]
+}

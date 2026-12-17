@@ -7,10 +7,11 @@
 // Run: node --test scripts/android-a11y.test.mjs (make repo-check)
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-const root = new URL('..', import.meta.url).pathname
+const root = fileURLToPath(new URL('..', import.meta.url))
 const layouts = join(root, 'mobile/android/app/src/main/res/layout')
 const MIN = 48
 

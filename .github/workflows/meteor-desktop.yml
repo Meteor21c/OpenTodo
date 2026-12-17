@@ -1,0 +1,91 @@
+name: Meteor desktop for Windows
+
+on:
+  push:
+    branches: ['meteor/main']
+  workflow_dispatch:
+
+concurrency:
+  group: meteor-desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    if: github.repository == 'Meteor21c/OpenTodo' && github.ref == 'refs/heads/meteor/main'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: desktop
+        shell: pwsh
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Check desktop dependencies and UI
+        run: |
+          rustup update stable --no-self-update
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          rustc --version
+          npm ci --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+      - name: Test native reminder and permission boundaries
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - name: Build current-user x64 installer
+        run: npm run bundle
+      - name: Verify installer, install and launch in the isolated runner
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = Get-Content -Raw -Encoding utf8 ../web/src/app/meteor/release.json | ConvertFrom-Json
+          $version = $release.version
+          $files = @(Get-ChildItem 'src-tauri/target/release/bundle/nsis/*-setup.exe' -File)
+          if ($files.Count -ne 1 -or $files[0].Length -lt 500000) { throw 'Unexpected installer' }
+          $dest = Join-Path $env:RUNNER_TEMP 'MeteorTodoInstall'
+          if (Test-Path $dest) { throw 'Install directory already exists' }
+          $setup = Start-Process -FilePath $files[0].FullName -ArgumentList "/S /D=$dest" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+          $exe = Join-Path $dest 'MeteorTodo.exe'
+          if (!(Test-Path $exe)) {
+            $exe = Join-Path $env:LOCALAPPDATA '流星日程/MeteorTodo.exe'
+          }
+          $installed = Get-Item -LiteralPath $exe
+          if (!$installed.VersionInfo.FileVersion.StartsWith($version)) { throw 'Version check failed' }
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'src-tauri/target/release/MeteorTodo.exe').Hash) { throw 'Installed binary mismatch' }
+          $app = Start-Process -FilePath $exe -PassThru
+          try {
+            for ($i = 0; $i -lt 50; $i++) {
+              Start-Sleep -Milliseconds 500
+              $app.Refresh()
+              if ($app.HasExited) { throw "Program terminated early $($app.ExitCode)" }
+              if ($app.MainWindowHandle -ne 0 -and $app.Responding) { break }
+            }
+            if ($app.MainWindowHandle -eq 0 -or !$app.Responding) { throw 'Missing desktop window' }
+            Write-Host "Installed and launched $version with a responsive desktop window"
+          } finally {
+            if (!$app.HasExited) { Stop-Process -Id $app.Id }
+          }
+          New-Item -ItemType Directory -Path 'out' | Out-Null
+          $name = "MeteorTodo-$version-windows-x64-setup.exe"
+          Copy-Item -LiteralPath $files[0].FullName -Destination "out/$name"
+          $sha = (Get-FileHash "out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{ version=$version; file=$name; commit=$env:GITHUB_SHA; sha256=$sha; smoke=$true } |
+            ConvertTo-Json -Compress | Set-Content -Encoding utf8NoBOM out/provenance.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: meteor-windows-${{ github.sha }}
+          path: desktop/out/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0

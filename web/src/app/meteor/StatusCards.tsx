@@ -22,6 +22,7 @@ export function StatusCards({ user, visit }: { user: User; visit: (route: Route)
       if (has('reminders')) {
         const { shellNotificationsEnabled } = await import('../../lib/shellPublish')
         const enabled = await shellNotificationsEnabled()
+        if (window.meteorDesktop && enabled) return '桌面提醒 · 查看设置'
         return enabled ? '已启用 · 检查闹钟权限' : '本机提醒未启用'
       }
       const { loadPushState } = await import('../../lib/push')
@@ -42,7 +43,7 @@ export function StatusCards({ user, visit }: { user: User; visit: (route: Route)
     <div className="mt-status-cards">
       <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         <Icon name="sparkles" size={18} /><strong>{words.smartStatus}</strong><span>{label}</span></button>
-      <button onClick={() => visit({ view: 'settings', section: 'notifications' })}>
+      <button onClick={() => visit({ view: 'settings', section: 'notifications', ...(window.meteorDesktop ? { page: 'push' } : {}) })}>
         <Icon name="bell" size={18} /><strong>{words.notificationStatus}</strong><span>{notify}</span></button>
     </div>
     {expanded && <div className="mt-options mt-access">

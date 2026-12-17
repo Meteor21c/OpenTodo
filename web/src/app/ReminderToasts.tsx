@@ -143,6 +143,7 @@ export function ReminderToasts() {
 /** Hidden tab, permission granted, no push on this device: show a local system notification once per firing. */
 async function notifyIfHidden(list: DueReminder[], notified: Set<string>): Promise<void> {
   if (typeof document === 'undefined' || document.visibilityState !== 'hidden') return
+  if (typeof window !== 'undefined' && window.meteorDesktop) return // Native queue owns desktop delivery.
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
   if (await pushEnabledHere()) return // the push path covers this device
   const reg = await swRegistration(1000)

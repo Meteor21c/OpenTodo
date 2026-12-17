@@ -1,0 +1,8 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/
+*.key
+*.key.pub
+*.sig
+*.p12
+*.p8

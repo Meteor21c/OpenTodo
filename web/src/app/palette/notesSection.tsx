@@ -68,8 +68,12 @@ export function usePaletteNotes(query: string, tasks: readonly Task[], projects:
   useEffect(() => {
     if (mod) return
     let live = true
-    void import('../../lib/noteList').then((m) => { if (live) setMod(m) })
-    return () => { live = false }
+    const load = () => {
+      void import('../../lib/noteList').then((m) => { if (live) setMod(m) }, () => undefined)
+    }
+    load()
+    window.addEventListener('online', load)
+    return () => { live = false; window.removeEventListener('online', load) }
   }, [mod])
   const notes = useNoteRows()
   const index = useMemo(() => (mod ? sharedNoteIndex(mod) : null), [mod])

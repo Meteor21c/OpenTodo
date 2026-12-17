@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
+import { lazy } from '../../lib/lazy'
 import { useEncryption } from '../../lib/e2ee'
 import { isReusable } from '../../lib/reusable'
 import { canEditTask } from '../../lib/sharing'
@@ -11,6 +12,8 @@ import type { Route } from '../router'
 import { useWorkspaceLook, meteorStyle } from './Elements'
 import { destinations, useDestinations } from './navigation'
 import * as words from './messages'
+
+const DesktopSession = lazy(() => import('./DesktopSession'))
 
 export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   route: Route; user: User; hideTabs: boolean; hideEntry: boolean; manual: () => void
@@ -29,6 +32,7 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
     !isReusable(project) && canEditTask({ project_id: project.id }, memberships))
   const entry = writable && !hideEntry && route.view !== 'notes' && route.view !== 'task'
   return <footer className="meteor-ui mt-footer" data-meteor-mode={theme.mode} style={meteorStyle(theme)}>
+    {window.meteorDesktop?.protocol === 1 && <Suspense fallback={null}><DesktopSession user={user} /></Suspense>}
     {key && <div hidden={!entry} className="mt-entry-wrap" onMouseDownCapture={event => {
       // Keep the field focused until the button's click. Hiding the software
       // keyboard and restoring tabs on mousedown can move the hit target.

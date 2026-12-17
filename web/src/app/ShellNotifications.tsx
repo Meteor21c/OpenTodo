@@ -10,6 +10,7 @@ import { publishReminders, setShellNotifications, setShellTitles, shellNotificat
 import { disableShellPush, enableShellPush, shellPushState, type ShellPushReason, type ShellPushView } from '../lib/shellPush'
 import { cardCopy, noticeCopy, rowCopy } from '../lib/settingsCopy'
 import { useAction } from '../lib/useAction'
+import { desktopNotifications as desktopCopy } from './meteor/messages'
 
 export interface ShellNotificationsState {
   enabled: boolean
@@ -50,6 +51,7 @@ export function ShellNotifications() {
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
+  const desktop = shell()?.platform === 'desktop'
   const ios = shell()?.platform === 'ios'
 
   const enable = (on: boolean) => state && run(async () => {
@@ -79,20 +81,21 @@ export function ShellNotifications() {
     const shown = await testNotification().catch(() => false)
     setMessage(shown
       ? { kind: 'info', text: t('The app showed a test notification on this device.') }
-      : { kind: 'error', text: ios
+      : { kind: 'error', text: desktop ? desktopCopy.permission : ios
         ? t('The app could not show a notification. Allow notifications for OpenTodo in the iPhone\'s Settings.')
         : t('The app could not show a notification. Allow notifications for OpenTodo in Android\'s settings.') })
   })
-  return <ShellNotificationsView state={state} busy={busy} message={message} ios={ios} push={push} onPush={(on) => void deliverByPush(on)} onAllowAlarms={has('alarm-settings') ? () => void openAlarmSettings() : undefined}
+  return <ShellNotificationsView state={state} busy={busy} message={message} desktop={desktop} ios={ios} push={push} onPush={(on) => void deliverByPush(on)} onAllowAlarms={has('alarm-settings') ? () => void openAlarmSettings() : undefined}
     onEnable={(on) => void enable(on)} onIncludeContent={(on) => void includeContent(on)} onTest={() => void test()} />
 }
 
 /** Presentational part, rendered without effects for tests and stories. */
-export function ShellNotificationsView({ state: s, busy, message, ios = false, push = null, onPush, onAllowAlarms, onEnable, onIncludeContent, onTest }: {
+export function ShellNotificationsView({ state: s, busy, message, desktop = false, ios = false, push = null, onPush, onAllowAlarms, onEnable, onIncludeContent, onTest }: {
   state: ShellNotificationsState | null
   busy: boolean
   message: { kind: 'error' | 'info'; text: string } | null
   /** The app runs on an iPhone or iPad: the explanations name its Settings. */
+  desktop?: boolean
   ios?: boolean
   /** Delivery through UnifiedPush (shell-push); the row shows only when it is offered. */
   push?: ShellPushView | null
@@ -104,16 +107,17 @@ export function ShellNotificationsView({ state: s, busy, message, ios = false, p
   onTest: () => void
 }) {
   return (
-    <SettingsSection {...cardCopy('notifications')}>
+    <SettingsSection {...cardCopy('notifications')} {...(desktop ? { description: desktopCopy.detail } : {})}>
       {!s ? (
         <p className="py-2 text-meta text-faint">{t('Checking…')}</p>
       ) : (
         <>
           <SettingRow {...rowCopy('notifications', 'shell')}
+            {...(desktop ? { label: desktopCopy.label, description: desktopCopy.behavior } : {})}
             status={<Badge hue={s.enabled ? 'green' : 'slate'}>{s.enabled ? t('On') : t('Off')}</Badge>}
             control={<Switch checked={s.enabled} disabled={busy} onChange={onEnable} label={t('Enable notifications on this device')} hideLabel />} />
           {s.permission === 'denied' && (
-            <Notice tone="warning">{ios
+            <Notice tone="warning">{desktop ? desktopCopy.allow : ios
               ? t('Notifications are not allowed for OpenTodo. Allow them in the iPhone\'s Settings (Notifications → OpenTodo); reminders still appear inside the app.')
               : t('Android refused notifications for OpenTodo. Allow them in Android\'s settings (Apps → OpenTodo → Notifications); reminders still appear inside the app.')}</Notice>
           )}
@@ -129,7 +133,8 @@ export function ShellNotificationsView({ state: s, busy, message, ios = false, p
             ? <SettingRow {...rowCopy('notifications', 'shellPush')}
                 control={<Switch checked={push.enabled} disabled={busy || !s.enabled} onChange={(on) => onPush?.(on)} label={rowCopy('notifications', 'shellPush').label} hideLabel />} />
             : <SettingRow {...rowCopy('notifications', 'shellPush')} description={noticeCopy('notifications', 'noUnifiedPush')} />)}
-          <div className="py-3">
+          <div className="flex flex-wrap gap-2 py-3">
+            {desktop && window.meteorDesktop && <Button size="sm" onClick={() => void window.meteorDesktop?.publish({ kind: 'preferences' })}>{desktopCopy.settings}</Button>}
             <Button size="sm" disabled={busy || !s.enabled} onClick={onTest}>{t('Send a test notification')}</Button>
           </div>
         </>

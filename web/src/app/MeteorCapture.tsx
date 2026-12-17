@@ -144,6 +144,14 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
   const [parsing, setParsing] = useState(false)
   const busy = saving ? 'save' : parsing ? 'parse' : null
+  // Publish a boolean only. The desktop must not restart over an editable
+  // preview or a restored draft even when the form is not currently visible.
+  const hasDraft = !!text.trim() || !!preview || !!busy
+  useEffect(() => {
+    if (inline && window.meteorDesktop?.protocol === 1) {
+      void window.meteorDesktop.publish({ kind: 'draft', dirty: hasDraft }).catch(() => undefined)
+    }
+  }, [hasDraft, inline])
   const request = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels()

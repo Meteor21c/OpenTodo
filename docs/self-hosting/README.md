@@ -93,6 +93,7 @@ Then `sudo systemctl daemon-reload && sudo systemctl enable --now opentodo`, and
    - [Outgoing email](outgoing-email.md) for password resets and invitations
    - [Single sign-on](sso.md) with your OpenID Connect provider
    - [Branding](branding.md): your own name and logo
+   - [Meteor distribution](meteor.md) for reviewed capture and desktop clients
    - [Maps](maps.md) for task locations, or turn them off
    - [Speech to text](speech-to-text.md) on your own network
 

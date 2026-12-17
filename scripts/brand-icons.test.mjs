@@ -218,8 +218,24 @@ test('the store icons outside the template folders are brand outputs, in the siz
   assert.deepEqual(png('brand/png/play-feature-graphic-1024x500.png'), [1024, 500, 2], 'Google Play: a 1024 × 500 feature graphic without alpha')
 })
 
+// The opt-in Meteor distribution shares one identity between Vite and the
+// Tauri bundles. Verify its exact files separately from upstream's artwork.
+const meteor = JSON.parse(read('deploy/meteor/identity-sha256.json'))
+test('Meteor web and desktop assets match the separately reviewed distribution identity', () => {
+  const sizes = [180, 192, 512]
+  const web = sizes.map(size => `deploy/meteor/icons/icon-${size}.png`)
+  const desktop = ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.icns', 'icon.ico', 'tray.png']
+    .map(name => 'desktop/src-tauri/icons/' + name)
+  assert.deepEqual(Object.keys(meteor).sort(), ['deploy/meteor/identity.svg', ...web, ...desktop].sort())
+  for (const [path, digest] of Object.entries(meteor)) assert.equal(sha256(read(path)), digest, path)
+  for (const [index, file] of web.entries()) {
+    const png = read(file)
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [sizes[index], sizes[index]], file)
+  }
+})
+
 test('every icon or logo file under the app and deploy folders is a brand output', () => {
-  const outputs = new Set(OUTPUTS.map((o) => o.path))
+  const outputs = new Set([...OUTPUTS.map((o) => o.path), ...Object.keys(meteor)])
   const skip = new Set(['node_modules', 'build', 'dist', '.gradle', '.git', 'screenshots'])
   const strays = []
   const walk = (dir) => {

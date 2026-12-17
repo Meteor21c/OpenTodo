@@ -210,7 +210,10 @@ body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-det
 .mt-entry-wrap{position:relative}
 .mt-suggest{position:absolute;bottom:calc(100% + 6px);inset-inline-start:2px;z-index:3;background:var(--base);border:1px solid var(--hair);box-shadow:0 10px 38px #14295022;border-radius:19px;width:min(100%,410px);padding:6px;max-height:min(255px,30dvh);overflow:auto;overscroll-behavior:contain}
 .meteor-ui .mt-target{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;min-height:43px;border-radius:12px}
-.mt-target:is(:hover,[aria-selected=true]){background:var(--tint)}
+.mt-target[aria-selected=true]{background:var(--tint)}
+@media (hover: hover){
+  .mt-target:hover{background:var(--tint)}
+}
 .mt-target strong{font-size:14px;font-weight:530;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mt-target svg{flex:none;color:var(--blue)}
 .mt-target small{font-size:12px;color:var(--soft);max-width:50%;margin-left:auto;overflow-wrap:anywhere}
@@ -303,7 +306,9 @@ html:not([data-density=compact]) [data-meteor-workspace] [data-list-page] [data-
   [data-meteor-workspace] [data-main-scroller]>div:has(>[data-list-page]):not(:has([data-board],[data-timeline])){padding-inline:var(--mt-gutter)}
   [data-meteor-workspace] [data-list-page] [data-page-header]{--ot-surface:light-dark(#f5f9ff,#171c25);border-radius:0 0 20px 20px;margin-inline:0;padding-inline:6px}
   [data-meteor-workspace] [data-page-header-row]{min-height:44px}
-  [data-meteor-workspace] [data-page-actions] button:not([class*=primary]):hover{background:var(--ot-selected)}
+  @media (hover: hover){
+    [data-meteor-workspace] [data-page-actions] button:not([class*=primary]):hover{background:var(--ot-selected)}
+  }
   .meteor-ui.mt-desktop .mt-ahead .mt-row{min-height:71px}
   .meteor-ui.mt-desktop .mt-time{flex-basis:54px}
   .meteor-ui.mt-desktop .mt-schedules .mt-section-top{margin-top:17px;margin-bottom:3px}
