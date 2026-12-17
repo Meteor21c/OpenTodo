@@ -99,7 +99,7 @@ describe('inline HTML allow-list', () => {
 
 describe('keyboard guide', () => {
   it('lists every listed shortcut of the registry once, under its section (hidden rows left out)', async () => {
-    const { rows, quickAdd, sections } = await loadShortcuts(new URL('../../..', import.meta.url).pathname)
+    const { rows, quickAdd, sections } = await loadShortcuts(fileURLToPath(new URL('../../..', import.meta.url)))
     const md = shortcutsMarkdown({ rows, quickAdd, sections })
     expect(md.startsWith(START) && md.endsWith(END)).toBe(true)
     const tableRows = md.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| Keys') && !l.startsWith('| Type') && !l.startsWith('| ---'))

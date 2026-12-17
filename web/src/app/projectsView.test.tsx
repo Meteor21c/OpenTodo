@@ -376,6 +376,9 @@ describe('Move several projects to the Trash, restore several', () => {
     await waitFor(() => document.querySelector('[data-selection-bar]')?.textContent?.includes('1 selected') === true)
     await click(document.querySelector('[data-projects-restore]')!)
     await waitFor(async () => (await db.projects.get(a))?.archived === false)
+    // Restore also records Undo asynchronously. Wait for that operation to
+    // finish before starting the next, independent selection.
+    await waitFor(async () => (await db.assistantUndo.count()) > 0, 'restore undo recorded')
     await waitFor(() => r.container.querySelectorAll('[data-archived-row]').length === 2)
     await waitFor(() => !document.querySelector('[data-selection-bar]'))
     await clickWith(r.container.querySelector(`[data-archived-row="${b}"] [role="group"]`)!, { ctrlKey: true })
