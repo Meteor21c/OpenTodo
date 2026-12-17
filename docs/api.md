@@ -417,7 +417,7 @@ Auth column: **none** = public; **yes** = any session or token (a `read` token o
 
 ### Passkeys
 
-Passkeys (WebAuthn) are an additional way to sign in; the password keeps working. They are only offered when `OPENTODO_BASE_URL` is `https://…` (or `http://localhost` / `127.0.0.1` for development). The relying-party id is the host of that URL and the expected origin is its `scheme://host[:port]`. `auth/status` reports `passkeysAvailable`. When it is `false`, every passkey route answers `409 passkeys_unavailable`.
+Passkeys (WebAuthn) are an additional way to sign in; the password keeps working. They are only offered when email code registration is disabled and `OPENTODO_BASE_URL` is `https://…` (or `http://localhost` / `127.0.0.1` for development). The relying-party id is the host of that URL and the expected origin is its `scheme://host[:port]`. `auth/status` reports `passkeysAvailable`. When it is `false`, every passkey route answers `409 passkeys_unavailable`.
 
 Both ceremonies take two steps. The `options` route returns `{"publicKey": …}`, the JSON form of `PublicKeyCredentialCreationOptions` / `PublicKeyCredentialRequestOptions`, with a single-use challenge valid for five minutes. The browser runs `navigator.credentials.create()` or `get()` with those options, and the client posts the result back. **All binary fields are base64url strings** (padding optional), in the same shape that `PublicKeyCredential.toJSON()` produces:
 
@@ -439,7 +439,7 @@ For sign-in, `response` carries `clientDataJSON`, `authenticatorData` and `signa
 
 | Code | Status | When |
 | --- | --- | --- |
-| `passkeys_unavailable` | 409 | the base URL is unset or not https/localhost |
+| `passkeys_unavailable` | 409 | email code registration is enabled, or the base URL is unset or not https/localhost |
 | `passkey_challenge_invalid` | 400 | the challenge is expired, already used, issued to another account, or was a sign-in challenge used for registration (or the reverse) |
 | `invalid_input` | 400 | origin, relying-party id, type or signature format does not match; credential already registered; empty name on rename |
 | `bad_request` | 400 | a field is missing or is not base64url |
@@ -2960,6 +2960,11 @@ Every error answers `{"error":{"code","message"}}`; some validation errors add `
 | `upstream_failed` | 502 | `/api/v1/import/todoist`: Todoist could not be reached or answered something else |
 | `invalid_grant` | 400 | [app sign-in](#app-sign-in): a code that is unknown, used, expired or does not match the verifier or the state; a refresh token that is unknown, revoked or reused |
 | `invalid_request` | 400 | [app sign-in](#app-sign-in): a sign-in request without an S256 challenge or a state; a token request whose body or fields are missing or malformed; `/app/sign-out` with a credential that is not an app token |
+| `invalid_email` | 400 | email code registration needs a single mailbox address |
+| `invalid_password` | 400 | the password for email code registration does not meet the password policy |
+| `signup_attempts` | 429 | too many attempts on this registration challenge. Request a new code |
+| `signup_mail_limit` | 429 | the address or server has reached its hourly quota for registration messages |
+| `signup_unavailable` | 503 | email code registration is not configured or the message could not be delivered |
 | `signup_closed` | 403 | registration without an invitation while sign-up is closed; first sign-in through the provider when provisioning is not allowed |
 | `email_taken` | 409 | registration with an existing email |
 | `invitation_email_mismatch` | 403 | registration email differs from the invitation's bound email |
@@ -2978,7 +2983,7 @@ Every error answers `{"error":{"code","message"}}`; some validation errors add `
 | `mfa_already_enrolled` / `mfa_not_enrolled` | 409 | enrolling twice, or disabling/regenerating without a second factor |
 | `mfa_required_by_policy` | 403 | turning off a second factor that the owner's policy requires |
 | `mfa_enrolment_required` | 403 | any other route while the owner's policy requires a second factor this account has not set up |
-| `passkeys_unavailable` | 409 | any passkey route when `OPENTODO_BASE_URL` is not https or localhost |
+| `passkeys_unavailable` | 409 | any passkey route when email code registration disables passkeys or `OPENTODO_BASE_URL` is not https or localhost |
 | `passkey_challenge_invalid` | 400 | passkey ceremony with an expired, reused or foreign challenge |
 | `sso_required` | 403 | password or passkey sign-in (or password registration) by a non-owner while SSO-only mode is on |
 | `oidc_disabled` | 404 | single sign-on routes while no provider is configured |
@@ -2988,7 +2993,7 @@ Every error answers `{"error":{"code","message"}}`; some validation errors add `
 | `oidc_email_unverified` | redirect | the provider did not mark the email as verified |
 | `identity_taken` | 409 | linking a provider identity that belongs to another account |
 | `last_credential` | 409 | unlinking the last way to sign in to the account |
-| `verification_invalid` | 404 | unknown, expired, replaced or used sign-up confirmation link |
+| `verification_invalid` | 400/404 | 400 for an invalid, expired, replaced or used code or challenge. 404 for an invalid sign-up confirmation link |
 | `smtp_disabled` | 404/409 | 404 on routes that only send (`auth/password-reset`, the SMTP test) and `/settings/smtp` on a server without outgoing email; 409 for a `send` flag while outgoing email is not configured |
 | `email_failed` | 502 | the SMTP server refused or could not be reached while sending an invitation, project invite or reset by email; nothing was left pending |
 | `managed_by_env` | 409 | changing an outgoing email field that an `OPENTODO_SMTP_*` variable sets |
