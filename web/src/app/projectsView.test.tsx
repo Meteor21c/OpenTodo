@@ -4,6 +4,8 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '../lib/db'
+import * as projectRestore from '../lib/projectsTrash'
+import { bulkToast } from './bulk/toastStore'
 import { archiveProject, createProject, createTask, resetDeviceId } from '../lib/ops'
 import { click, flush, key, render, type, waitFor } from '../ui/test-utils'
 import { AutoArchiveView } from './ProjectsSettings'
@@ -364,6 +366,40 @@ describe('Move several projects to the Trash, restore several', () => {
     await r.unmount()
   })
 
+  it('a late restore acknowledgement never clears the next selection', async () => {
+    const a = await createProject({ name: 'First' })
+    const b = await createProject({ name: 'Next' })
+    await archiveProject(a)
+    await archiveProject(b)
+    const original = projectRestore.restoreProjectsUndoable
+    let finish!: () => void
+    const delayed = new Promise<void>(resolve => { finish = resolve })
+    const restore = vi.spyOn(projectRestore, 'restoreProjectsUndoable').mockImplementationOnce(async ids => {
+      const result = await original(ids)
+      await delayed
+      return result
+    })
+    const r = await render(<ProjectsView archived />)
+    const row = (id: string) => r.container.querySelector(`[data-archived-row="${id}"] [role="group"]`)
+    try {
+      await waitFor(() => !!row(a) && !!row(b))
+      await clickWith(row(a)!, { ctrlKey: true })
+      await waitFor(() => !!document.querySelector('[data-projects-restore]'))
+      await click(document.querySelector('[data-projects-restore]')!)
+      await waitFor(() => !row(a) && !document.querySelector('[data-selection-bar]'))
+      await clickWith(row(b)!, { ctrlKey: true })
+      await waitFor(() => !!row(b)?.closest('[data-ticked]'))
+      const before = bulkToast()?.key
+      await act(async () => { finish() })
+      await waitFor(() => !!bulkToast() && bulkToast()?.key !== before, 'undo offered')
+      expect(row(b)?.closest('[data-ticked]')).not.toBeNull()
+    } finally {
+      finish()
+      restore.mockRestore()
+      await r.unmount()
+    }
+  })
+
   it('on the Archived tab, Ctrl+A ticks every archived project; Restore brings them back, Move to Trash deletes them', async () => {
     const a = await createProject({ name: 'Old A' })
     const b = await createProject({ name: 'Old B' })
@@ -382,6 +418,7 @@ describe('Move several projects to the Trash, restore several', () => {
     await waitFor(() => r.container.querySelectorAll('[data-archived-row]').length === 2)
     await waitFor(() => !document.querySelector('[data-selection-bar]'))
     await clickWith(r.container.querySelector(`[data-archived-row="${b}"] [role="group"]`)!, { ctrlKey: true })
+    await waitFor(() => !!r.container.querySelector(`[data-archived-row="${b}"][data-ticked]`), 'second selection active')
     await key(r.container.querySelector<HTMLElement>(`[data-archived-row="${b}"] [role="group"]`)!, 'a', { ctrlKey: true })
     await waitFor(() => document.querySelector('[data-selection-bar]')?.textContent?.includes('2 selected') === true)
     await click(document.querySelector('[data-projects-trash]')!)

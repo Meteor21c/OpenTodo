@@ -94,11 +94,17 @@ export function useProjectBulk(ids: readonly string[], tickable: (id: string) =>
     return { handled: false }
   }
 
+  // useSelection already drops restored rows when they leave this list. A new
+  // selection may have started by the time the previous undo entry is ready.
+  const restoreTicked = () => act(restoreProjectsUndoable(ticked).then((r) => {
+    if (r.entry) showUndoToast(r.label, r.entry.id)
+  }))
+
   const bar = showing ? (
     <SelectionBar ids={ticked} onClear={clear} menuOpen={false} onMenuOpenChange={() => {}} onDone={selectMode ? clear : undefined}
       menu={(_, cls) => <>
         {archived
-          ? <button type="button" className={cls} onClick={() => act(restoreProjectsUndoable(ticked).then((r) => { selection.clear(); if (r.entry) showUndoToast(r.label, r.entry.id) }))} data-projects-restore>{t('Restore')}</button>
+          ? <button type="button" className={cls} onClick={restoreTicked} data-projects-restore>{t('Restore')}</button>
           : <button type="button" className={cls} onClick={() => archiveTickedProjects(ticked, selection.clear)} data-projects-archive>{t('Archive')}</button>}
         {ticked.every(trashable) && <button type="button" className={cls} onClick={() => trashTickedProjects(ticked, selection.clear)} data-projects-trash>{t('Move to Trash')}</button>}
       </>} />

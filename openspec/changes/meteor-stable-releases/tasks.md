@@ -8,3 +8,5 @@
 
 - [x] 2.1 Exercise version order, signing, offline failure, deferral and manual refresh.
 - [x] 2.2 Verify the signed production build on phone and desktop viewports and test an upgrade.
+
+- [x] 2.3 Exercise a delayed restore completion followed by a fresh selection in the archived list.
