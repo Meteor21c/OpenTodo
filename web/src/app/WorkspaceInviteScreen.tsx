@@ -14,6 +14,8 @@ import { workspaceApi, type WorkspaceInvitePreview } from '../lib/workspaceApi'
 import { switchTo } from '../lib/workspaces'
 import { Button, ErrorText, Field, Input, LinkButton } from '../ui'
 import { InviteCard as Card, LinkStateCard } from './LinkCard'
+import { meteorDesktopBuild, meteorPhoneBuild } from '../lib/meteorRequest'
+import { SignupPasswords } from './meteor/SignupPasswords'
 import { AuthScreen } from './AuthScreen'
 import { rememberPendingInvite } from './pendingInvite'
 import { navigate } from './router'
@@ -60,7 +62,7 @@ export function WorkspaceInviteScreen({ token, user, status, onAuthenticated }: 
   if (!user && status && step === 'signin') {
     return <AuthScreen status={status} notice={t('Sign in to join “{name}”. You come back to this link afterwards.', { name: p.workspaceName })} onAuthenticated={() => onAuthenticated()} />
   }
-  if (!user && step === 'register') return <RegisterForm token={token} preview={p} onDone={onAuthenticated} />
+  if (!user && step === 'register') return <RegisterForm confirmPassword={!!status?.emailCodeSignup || meteorDesktopBuild() || meteorPhoneBuild()} token={token} preview={p} onDone={onAuthenticated} />
   return (
     <WorkspaceInviteView state={state} onRetry={() => void load()}>
       {user
@@ -80,7 +82,7 @@ export function WorkspaceInviteScreen({ token, user, status, onAuthenticated }: 
   )
 }
 
-function RegisterForm({ token, preview, onDone }: { token: string; preview: WorkspaceInvitePreview; onDone: () => void }) {
+function RegisterForm({ token, preview, onDone, confirmPassword }: { confirmPassword: boolean; token: string; preview: WorkspaceInvitePreview; onDone: () => void }) {
   const [email, setEmail] = useState(preview.email ?? '')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -101,7 +103,10 @@ function RegisterForm({ token, preview, onDone }: { token: string; preview: Work
         {/* Named for password managers and autofill (WCAG 1.3.5, 3.3.8). */}
         <Field label={t('Email')}><Input type="email" autoComplete="username" required value={email} readOnly={!!preview.email} onChange={(e) => setEmail(e.target.value)} /></Field>
         <Field label={t('Name')}><Input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t('Password')} error={error ?? undefined}><Input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        {confirmPassword ? <>
+          <SignupPasswords value={password} onChange={setPassword} />
+          {error && <ErrorText>{error}</ErrorText>}
+        </> : <Field label={t('Password')} error={error ?? undefined}><Input type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}
         <Button variant="primary" type="submit" className="w-full">{t('Create account and join')}</Button>
       </form>
     </Card>

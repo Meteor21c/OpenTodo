@@ -215,6 +215,8 @@ export const signInSecurity = '管理密码、两步验证和已登录设备。'
 export const accountModeLabel = '日程账号'
 export const emailSignup = {
   email: '邮箱', password: '设置密码', passwordHint: '至少 10 个字符',
+  repeat: '确认密码', repeatHint: '请再次输入密码', mismatch: '两次输入的密码不一致，请重新核对。',
+  showPassword: '显示密码', hidePassword: '隐藏密码', showRepeat: '显示确认密码', hideRepeat: '隐藏确认密码',
   request: '获取验证码', sending: '正在发送…', code: '邮箱验证码',
   sent: '验证邮件已发送至', hint: '请在 10 分钟内输入邮件中的 6 位验证码。已注册过的邮箱请直接登录。',
   resend: '重新发送', edit: '修改邮箱', confirm: '验证并登录', confirming: '正在验证…',

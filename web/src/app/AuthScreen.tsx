@@ -14,6 +14,7 @@ import { InstanceMark, InstanceWordmark, PoweredBy } from './InstanceBrand'
 import { roleName } from '../lib/roleNames'
 import { Button, ErrorText, LinkButton } from '../ui'
 import { inviterName } from '../lib/inviterName'
+import { SignupPasswords } from './meteor/SignupPasswords'
 import { accountModes, accountModeLabel } from './meteor/messages'
 
 const EmailSignup = lazy(() => import('./meteor/EmailSignup'))
@@ -289,11 +290,8 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
               readOnly={emailLocked} aria-readonly={emailLocked} autoFocus={mode !== 'register'}
             />
           </label>
-          <label className="block text-body">
-            <span className="mb-1 block text-muted">{t('Password')}{' '}{mode === 'register' && <span className="text-faint">{t('(10+ characters)')}</span>}</span>
-            <input className="ui-input" type="password" required minLength={mode === 'register' ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
-          </label>
+          <AccountPassword registering={mode === 'register'} confirm={!status.setupRequired && (!!status.emailCodeSignup || meteorPhoneBuild() || meteorDesktopBuild())}
+            value={password} onChange={setPassword} busy={busy} />
           {mode === 'login' && !invite && !status.setupRequired && !sso.breakGlass && status.outgoingEmail?.enabled && (
             <p className="-mt-1 text-end text-meta"><a href="/forgot" data-forgot-link className="text-muted underline hover:text-default"
               onClick={(e) => { e.preventDefault(); navigate({ view: 'forgot' }) }}>{t('Forgot password?')}</a></p>
@@ -347,6 +345,17 @@ export function AuthScreen({ status, invite, notice, onAuthenticated }: {
         )}
     </AuthCard>
   )
+}
+
+function AccountPassword({ registering, confirm, value, onChange, busy }: {
+  registering: boolean; confirm: boolean; value: string; onChange: (value: string) => void; busy: boolean
+}) {
+  if (registering && confirm) return <SignupPasswords value={value} busy={busy} onChange={onChange} />
+  return <label className="block text-body">
+    <span className="mb-1 block text-muted">{t('Password')}{' '}{registering && <span className="text-faint">{t('(10+ characters)')}</span>}</span>
+    <input className="ui-input" type="password" required minLength={registering ? 10 : 1} value={value} onChange={(e) => onChange(e.target.value)}
+      autoComplete={registering ? 'new-password' : 'current-password'} />
+  </label>
 }
 
 type AccountMode = keyof typeof accountModes

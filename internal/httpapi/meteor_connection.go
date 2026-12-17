@@ -40,6 +40,7 @@ func (s *Server) registerMeteorConnections(mux *routes) {
 	policy := signedIn.SessionOnly().DemoDenied()
 	mux.handle("GET /api/meteor/connection", policy, s.handleMeteorConnection)
 	mux.handle("POST /api/meteor/connection/start", policy, s.startMeteorLogin)
+	mux.handle("GET /api/meteor/connection/continue", policy, s.continueMeteorLogin)
 	mux.handle("GET "+meteorCallback, policy, s.finishMeteorLogin)
 	mux.handle("POST /api/meteor/connection/disconnect", policy, s.disconnectMeteor)
 	mux.handle("POST /api/meteor/connection/check", policy, s.checkMeteor)
@@ -193,6 +194,27 @@ func (s *Server) startMeteorLogin(w http.ResponseWriter, r *http.Request) {
 	m.pending[uid] = a
 	m.mu.Unlock()
 	writeJSON(w, 200, map[string]string{"url": m.provider.authorize(a)})
+}
+
+// Mobile shells keep the sign-in page, its challenge frames and the original
+// cookies together only for a redirect from the configured calendar. Rebuild
+// the destination from the existing attempt. Never accept a URL from a client.
+func (s *Server) continueMeteorLogin(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	ctx, m := r.Context(), s.meteorLinks
+	target := "/settings/ai?meteor=invalid"
+	m.mu.Lock()
+	a := m.pending[userFrom(ctx).ID]
+	// The state is unpadded base64url. An exact query also rules out
+	// duplicate fields, malformed escapes and alternative destinations.
+	if r.Method == http.MethodGet && m.provider != nil && a != nil && !a.exchanged &&
+		a.session == sessionFrom(ctx).TokenHash && s.now().Before(a.until) &&
+		r.URL.RawQuery == "state="+a.state {
+		target = m.provider.authorize(a)
+	}
+	m.mu.Unlock()
+	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
 func (s *Server) finishMeteorLogin(w http.ResponseWriter, r *http.Request) {

@@ -4,9 +4,11 @@ import { refreshAssistantStatus } from '../../lib/assistantStatus'
 import { formatInstant } from '../../lib/dates'
 import { useEncryption } from '../../lib/e2ee'
 import { useOnline } from '../../lib/online'
+import { shell } from '../../lib/shell'
 import { Icon } from '../../ui'
 import { navigate } from '../router'
 import { copy, authorizationURL, connectionPath, connectionRoute, returnMessages, type ConnectionState } from './connection'
+import type { DesktopBridge } from './DesktopSession'
 import { refreshCaptureAccess } from './useCaptureAccess'
 import './connection.css'
 
@@ -18,11 +20,34 @@ function returned() {
   return result && Object.hasOwn(returnMessages, result) ? result : ''
 }
 
+// The profile and settings cards can be mounted at different times. One
+// outstanding attempt per host prevents a second start invalidating the first.
+const attempts = new WeakMap<DesktopBridge, Promise<string>>()
+
+async function startURL(preview: boolean) {
+  const result = await request<{ url: string }>('POST', connectionPath + '/start', {})
+  return authorizationURL(result.url, location.origin, preview)
+}
+
+function desktopLogin(bridge: DesktopBridge, preview: boolean) {
+  const active = attempts.get(bridge)
+  if (active) {
+    void bridge.publish({ kind: 'show-authorization' }).catch(() => {})
+    return active
+  }
+  const attempt = startURL(preview)
+    .then(url => bridge.authorize!(url))
+    .finally(() => attempts.delete(bridge))
+  attempts.set(bridge, attempt)
+  return attempt
+}
+
 // Status is local and reads no tasks. Only a click can leave the calendar,
 // check with the provider, change a connection, or revoke a grant.
 export default function ConnectionCard({ compact, manage }: Props) {
   const online = useOnline()
   const enc = useEncryption()
+  const desktop = globalThis.window?.meteorDesktop
   const [state, setState] = useState<ConnectionState>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState(() => compact ? '' : returned())
@@ -49,13 +74,15 @@ export default function ConnectionCard({ compact, manage }: Props) {
     }
     function show(e: PageTransitionEvent) { if (e.persisted) refresh() }
     function visible() { if (document.visibilityState === 'visible' && !busy) refresh() }
+    if (desktop) window.addEventListener('focus', visible)
     window.addEventListener('pageshow', show)
     document.addEventListener('visibilitychange', visible)
     return () => {
+      window.removeEventListener('focus', visible)
       window.removeEventListener('pageshow', show)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [busy])
+  }, [busy, desktop])
   useEffect(() => {
     if (!online) return
     const controller = new AbortController()
@@ -80,9 +107,26 @@ export default function ConnectionCard({ compact, manage }: Props) {
     let leaving = false
     try {
       if (action === 'start') {
-        const result = await request<{ url: string }>('POST', connectionPath + '/start', {})
-        window.location.assign(authorizationURL(result.url, location.origin, !!state.preview))
-        leaving = true
+        if (desktop) {
+          if (!desktop.authorize) {
+            setMessage('upgrade')
+            return
+          }
+          const outcome = await desktopLogin(desktop, !!state.preview)
+          setMessage(Object.hasOwn(returnMessages, outcome) ? outcome : 'invalid')
+          setRetry(n => n + 1)
+          refreshCaptureAccess()
+          void refreshAssistantStatus()
+        } else {
+          const target = await startURL(!!state.preview)
+          const platform = shell()?.platform
+          // The store apps recognize a server redirect as an in-app login.
+          // A direct cross-origin link would leave their cookie store.
+          window.location.assign(platform === 'ios' || platform === 'android'
+            ? connectionPath + '/continue?state=' + new URL(target).searchParams.get('state')
+            : target)
+          leaving = true
+        }
         return
       }
       const body = action === 'disconnect' ? { connection: state.connection } : {}
@@ -114,7 +158,11 @@ export default function ConnectionCard({ compact, manage }: Props) {
   const showLogin = ready && !encrypted && !revoking
   const info = message === 'changed' ? copy.changed : message === 'checked' ? copy.checked : message === 'removed' ? copy.removed :
     message === 'connected' && !connected ? '' : returnMessages[message]
-  const button = compact && (state?.linked || revoking) ? (
+  const waiting = desktop && busy === 'start'
+  const fallback = desktop && (waiting || error === copy.loginError || ['invalid', 'unavailable', 'closed', 'upgrade'].includes(message))
+  const button = waiting ? (
+    <button className="mt-link-login" onClick={() => void desktop.publish({ kind: 'show-authorization' }).catch(() => setError(copy.loginError))}>{copy.showLogin}</button>
+  ) : compact && (state?.linked || revoking) ? (
     <button className="mt-link-manage" onClick={manage ?? (() => navigate(connectionRoute))}>{copy.manage}<Icon name="chevron-right" size={15} /></button>
   ) : showLogin || busy === 'start' ? (
     <button className="mt-link-login" disabled={!!busy} onClick={() => void act('start')}>
@@ -158,7 +206,13 @@ export default function ConnectionCard({ compact, manage }: Props) {
     </>}
     {error && <p className="mt-link-notice" role="alert">{error}
       {!state && <button onClick={() => setRetry(n => n + 1)}>{copy.retry}</button>}</p>}
-    {!compact && info && state && <p className="mt-link-notice" role="status">{info}
+    {fallback && <p className="mt-link-notice" role="status">
+      {message === 'upgrade' ? <>{copy.updateDesktop}
+        <button onClick={() => void desktop.publish({ kind: 'preferences' }).catch(() => setError(copy.loginError))}>{copy.preferences}</button>
+      </> : waiting ? copy.closeFirst : copy.browserHint}
+      <a href="/settings/ai" target="_blank" rel="noopener noreferrer">{copy.browser}</a>
+    </p>}
+    {(!compact || desktop) && info && state && <p className="mt-link-notice" role="status">{info}
       {connected && message === 'connected' && <button onClick={() => navigate({ view: 'today' })}>{copy.today}</button>}</p>}
   </section>
 }

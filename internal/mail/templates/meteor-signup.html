@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>流星日程</title>
+<style>
+  @media only screen and (max-width:480px){
+    .wrap{padding:24px 14px!important}.card{padding:26px 22px!important}
+    .brand{padding:0 0 16px 4px!important}.digits{font-size:32px!important;letter-spacing:5px!important}
+    .heading{font-size:23px!important}.code{padding:21px 4px!important}
+  }
+  @media (prefers-color-scheme:dark){
+    .canvas{background:#14171e!important}.card{background:#20242e!important;border-color:#353b47!important}
+    .title,.heading{color:#f4f6fc!important}.text{color:#c0c8d8!important}.muted{color:#a6b0c3!important}
+    .code{background:#1a2d4c!important;border-color:#324c76!important}.digits{color:#a7cbff!important}
+    .expiry{color:#c6d9f8!important}.rule{border-color:#3b4250!important}
+  }
+</style>
+</head>
+<body class="canvas" style="margin:0;padding:0;background:#f3f6fb;-webkit-text-size-adjust:100%">
+  <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">{{preview}}</div>
+  <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" class="canvas" style="background:#f3f6fb">
+    <tr><td align="center" class="wrap" style="padding:40px 20px 36px">
+      <!--[if mso]><table role="presentation" width="544" align="center" cellpadding="0" cellspacing="0"><tr><td><![endif]-->
+      <table role="presentation" width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width:544px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft Yahei',sans-serif">
+        <tr><td class="brand" style="padding:0 0 19px 6px">
+          <table role="presentation" border="0" cellspacing="0" cellpadding="0"><tr>
+            <td width="56" valign="middle"><img src="cid:meteor-calendar@meteor.invalid" alt="" width="48" height="48" style="display:block;border:0;width:48px;height:48px"></td>
+            <td class="title" valign="middle" style="color:#192337;font-size:19px;line-height:28px;font-weight:700">流星日程</td>
+          </tr></table>
+        </td></tr>
+        <tr><td class="card" style="padding:34px 36px 31px;background:#ffffff;border:1px solid #e1e7f0;border-radius:22px;text-align:left">
+          <h1 class="heading" style="margin:0 0 12px;color:#192337;font-size:26px;line-height:1.35;font-weight:700">{{title}}</h1>
+          <p class="text" style="margin:0;color:#516079;font-size:15px;line-height:1.8">{{intro}}</p>
+          {{verification}}
+          <div class="rule" style="border-top:1px solid #e5eaf2;margin:24px 0 18px;font-size:1px;line-height:1px">&nbsp;</div>
+          <p class="muted" style="margin:0;color:#667289;font-size:13px;line-height:1.8">如果你没有申请注册，请忽略这封邮件。你的账号不会发生变化。</p>
+        </td></tr>
+        <tr><td align="center" class="muted" style="padding:20px 0 0;color:#67748b;font-size:12px;line-height:1.8">此邮件由流星日程自动发送，请勿直接回复。</td></tr>
+      </table>
+      <!--[if mso]></td></tr></table><![endif]-->
+    </td></tr>
+  </table>
+</body>
+</html>

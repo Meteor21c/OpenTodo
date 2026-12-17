@@ -6,8 +6,8 @@
 // every credential screen, the toured and the untoured ones.
 import { describe, expect, it } from 'vitest'
 
-const sources = import.meta.glob('./*.tsx', { query: '?raw', eager: true, import: 'default' }) as Record<string, string>
-const SCREENS = ['AuthScreen', 'ResetScreen', 'InviteScreen', 'WorkspaceInviteScreen', 'ProjectInviteScreen', 'ReauthDialog', 'TwoFactorPanel', 'PasswordSection', 'UnlockScreen']
+const sources = import.meta.glob(['./*.tsx', './meteor/SignupPasswords.tsx', './meteor/EmailSignup.tsx'], { query: '?raw', eager: true, import: 'default' }) as Record<string, string>
+const SCREENS = ['AuthScreen', 'ResetScreen', 'InviteScreen', 'WorkspaceInviteScreen', 'ProjectInviteScreen', 'ReauthDialog', 'TwoFactorPanel', 'PasswordSection', 'UnlockScreen', 'meteor/SignupPasswords', 'meteor/EmailSignup']
 const CREDENTIAL = new Set(['current-password', 'new-password', 'one-time-code', 'username', 'email', 'username webauthn'])
 
 /** The opening tags of the inputs of a source: `<input …>` and `<Input …>`. */

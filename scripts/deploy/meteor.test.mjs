@@ -14,4 +14,9 @@ test('Meteor protects local callbacks and separates personal and operator creden
   assert.match(check({ personal: files.custom }).join(), /do not require/)
   assert.match(check({ custom: files.custom.replace('OPENTODO_METEOR_API_KEY_FILE', 'OPENTODO_METEOR_API_KEY') }).join(), /never inline/)
   assert.match(check({ personal: files.personal.replace('opentodo:ro', 'opentodo:rw') }).join(), /read-only versioned/)
+  for (const name of ['personal', 'custom']) {
+    assert.match(check({ [name]: files[name].replace('required: false', 'required: true') }).join(), /sender file optional/)
+    assert.match(check({ [name]: files[name].replace('sender.env', 'wrong.env') }).join(), /sender file optional/)
+    assert.match(check({ [name]: files[name].replace('registration:ro', 'registration:rw') }).join(), /registration relay read-only/)
+  }
 })

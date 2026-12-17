@@ -2477,6 +2477,7 @@ The calendar session stays signed in throughout authorization. Meteor API handle
 | --- | --- | --- |
 | `GET` | `/api/meteor/connection` | Local enabled and linked flags, group name, model, non-secret `connection` revision, expiry, encryption and pending revocation status. |
 | `POST` | `/api/meteor/connection/start` | A URL for a single-use, session-bound authorization with S256 PKCE. Starting again supersedes the previous attempt. |
+| `GET` | `/api/meteor/connection/continue` | A mobile app navigates here with only the pending `state`. Redirects the originating session to the registered issuer. Never accepts a destination or starts an attempt. |
 | `GET` | `/api/meteor/connection/callback` | Consume the code and state within ten minutes and return to AI settings. A rejected or invalid request preserves the previous selection. |
 | `POST` | `/api/meteor/connection/check` | Retry pending revocation and verify the active grant without running a model. |
 | `POST` | `/api/meteor/connection/disconnect` | Send `{"connection":"<revision>"}` to disable personal use, cancel login attempts and revoke the grant. A stale revision returns 409. Failed revocations are retained encrypted for explicit retry. |

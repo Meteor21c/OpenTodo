@@ -1,6 +1,6 @@
 [package]
 name = "meteor-todo-desktop"
-version = "2.1.1"
+version = "2.1.2"
 description = "流星日程桌面客户端"
 edition = "2021"
 license = "AGPL-3.0-only"

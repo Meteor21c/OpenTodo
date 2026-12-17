@@ -42,3 +42,4 @@
   [data-meteor-connection=profile] .mt-link-symbol{display:none}
   .mt-link-actions button.mt-link-danger{margin-inline-start:0}
 }
+.mt-link-notice a{display:inline-block;color:var(--blue);text-decoration:underline;text-underline-offset:3px;padding-block:5px}

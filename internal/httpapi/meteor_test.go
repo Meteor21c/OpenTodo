@@ -144,7 +144,7 @@ func TestMeteorDrafts(t *testing.T) {
 		case 5:
 			data = `{"tasks":[{"title":"test-secret-only"}]}`
 		case 6:
-			http.Error(w, p.key, 403)
+			http.Error(w, p.key, http.StatusForbidden)
 			return
 		case 7:
 			data = "unparseable"

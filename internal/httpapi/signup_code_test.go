@@ -140,7 +140,7 @@ func TestMeteorCodeLimitsAndDeliveryFailure(t *testing.T) {
 	resp, out = v.do("POST", path, ask, "Origin", testBaseURL)
 	v.mustStatus(resp, 202, out)
 	confirm := map[string]string{"email": ask["email"], "signupChallenge": out["signupChallenge"].(string), "signupCode": "abcdef"}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		resp, out = v.do("POST", path, confirm, "Origin", testBaseURL)
 		v.mustStatus(resp, 400, out)
 	}

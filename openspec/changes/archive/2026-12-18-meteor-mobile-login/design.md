@@ -1,0 +1,5 @@
+## Decisions
+
+1. A phone with the official iOS or Android bridge uses the same explicit POST to start a session-bound attempt. After validating the returned issuer URL it navigates to the calendar's GET /api/meteor/connection/continue with that state. The server rebuilds the issuer URL from its own configuration and the original pending attempt. The route neither creates attempts nor takes a destination. Mismatches return to settings. Use no-store and no-referrer. Do not log query strings.
+2. A redirect from that origin enters the existing SignInFlow in both shells, including their verification frame and controls for leaving. The regular web and independent desktop flows are unchanged. No app packaging, device access, new bridge capability, or change to notification scheduling.
+3. Offline, no connection is started and the local calendar remains available. Returning uses the existing callback and server status. No task data, op, data model or merge change. The redirect uses the existing mutex and pending record, with no new dependency or persistent state. No extra rows of chrome, properties, destinations, scroll regions or shortcuts.

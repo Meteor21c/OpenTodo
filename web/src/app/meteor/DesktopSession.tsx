@@ -27,6 +27,7 @@ import { useCaptureAccess } from './useCaptureAccess'
 
 export type DesktopBridge = {
   protocol: 1
+  authorize?: (url: string) => Promise<string>
   publish: (data: Record<string, unknown>) => Promise<unknown>
 }
 declare global {

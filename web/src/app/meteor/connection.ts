@@ -22,10 +22,11 @@ export function authorizationURL(raw: string, site: string, preview: boolean): s
   const issuer = preview
     ? localhost.test(site) && localhost.test(url.origin) && url.origin !== site
     : site.startsWith('https://') && url.origin === 'https://api.meteor21c.fun'
+  // Count entries, including duplicates, on iOS 16 and WebView 111 (no .size).
   const params = url.searchParams
   const proof = /^[\w-]{43}$/
   if (!issuer || url.username || url.password || url.hash || url.pathname !== '/oauth/todo/authorize' ||
-    params.size !== 7 || params.get('redirect_uri') !== site + connectionPath + '/callback' ||
+    [...params].length !== 7 || params.get('redirect_uri') !== site + connectionPath + '/callback' ||
     params.get('client_id') !== 'meteor-todo' || params.get('scope') !== 'todo.chat' ||
     params.get('response_type') !== 'code' || params.get('code_challenge_method') !== 'S256' ||
     !proof.test(params.get('state') ?? '') || !proof.test(params.get('code_challenge') ?? '')) throw Error()
@@ -35,6 +36,7 @@ export function authorizationURL(raw: string, site: string, preview: boolean): s
 export const returnMessages: Record<string, string> = {
   connected: '设置已保存，试着用一句话安排日程。',
   cancelled: '已取消，原来的设置没有变化。',
+  closed: '已关闭登录窗口。',
   invalid: '这次登录已失效。请在发起登录的设备上重试。',
   unavailable: '未能完成授权，原来的设置没有变化。请稍后重试。',
   pending: '已连接新模型，旧授权仍需撤销。',
@@ -53,6 +55,12 @@ export const copy = {
   again: '重新登录',
   switch: '更换分组或模型',
   opening: '正在跳转…',
+  showLogin: '查看登录窗口',
+  updateDesktop: '请更新桌面客户端后再使用一键登录。也可以先在浏览器登录同一个日程账号。',
+  preferences: '桌面偏好设置',
+  browser: '在浏览器中打开 AI 设置',
+  closeFirst: '验证页面打不开？请先关闭登录窗口，再用浏览器登录同一个日程账号。',
+  browserHint: '验证遇到问题？可在浏览器登录同一个日程账号，再连接流星 API。',
   manage: '管理',
   group: '计费分组',
   model: '默认模型',

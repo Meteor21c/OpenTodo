@@ -10,7 +10,8 @@ export function checkTemplates(facts, files) {
   const require = (ok, msg) => { if (!ok) errors.push(msg) }
   const read = name => {
     try {
-      const service = parseYaml(files[name], YAML_COMPOSE).services?.opentodo
+      // Compose 2.24 supports the optional registration sender as a long-form env_file.
+      const service = parseYaml(files[name], { ...YAML_COMPOSE, mapsInSequences: true }).services?.opentodo
       if (service) return service
     } catch { /* report the template, never a line that might contain a secret */ }
     errors.push(name + '.yaml must define the opentodo service')
@@ -29,12 +30,16 @@ export function checkTemplates(facts, files) {
     const svc = read(name)
     const env = svc.environment ?? {}
     const personal = name === 'personal'
-    require(Object.keys(svc).every(k => k === 'volumes' || k === 'environment'), name + ': override only mounts and environment')
+    require(Object.keys(svc).every(k => ['volumes', 'environment', 'env_file'].includes(k)), name + ': override only mounts and environment')
+    const sender = svc.env_file?.[0]
+    require(Array.isArray(svc.env_file) && svc.env_file.length === 1 && sender?.path === './secrets/registration/sender.env' &&
+      sender.required === 'false' && Object.keys(sender).length === 2, name + ': keep the registration sender file optional')
+    require(svc.volumes?.includes('./secrets/registration/relay:/run/secrets/registration:ro'), name + ': mount the registration relay read-only')
     require(svc.volumes?.includes('./releases/${TODO_RELEASE:?set TODO_RELEASE}/opentodo:/opentodo:ro'), name + ': mount a read-only versioned release')
     require(env.OPENTODO_METEOR_OAUTH_ISSUER === (personal ? '${METEOR_OAUTH_ISSUER:?set METEOR_OAUTH_ISSUER}' : '${METEOR_OAUTH_ISSUER:-}'), name + ': check the issuer opt-in')
     require(!Object.hasOwn(env, 'OPENTODO_METEOR_API_KEY'), name + ': never inline an API key')
     if (personal) {
-      require(Object.keys(env).length === 1 && svc.volumes?.length === 1, 'personal: do not require or mount an operator key')
+      require(Object.keys(env).length === 1 && svc.volumes?.length === 2, 'personal: do not require or mount an operator key')
     } else {
       require(env.OPENTODO_METEOR_API_KEY_FILE === '/run/secrets/meteor_api_key' && svc.volumes?.includes('./secrets/meteor_api_key:/run/secrets/meteor_api_key:ro'), 'custom: keep the operator key in a read-only file')
     }

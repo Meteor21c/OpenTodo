@@ -326,7 +326,7 @@ func Render(m Message, origin string) (subject, body string, err error) {
 		if m.Vars.Existing {
 			return "流星日程 · 注册提醒", "这个邮箱已经注册过流星日程，请直接使用原密码登录。\n\n如果这次注册不是你发起的，请忽略此邮件。你的账号没有发生变化。", nil
 		}
-		return "流星日程 · 注册验证码", "你的注册验证码是 " + m.Vars.SignupCode + "，10 分钟内有效。\n\n请回到刚才的流星日程窗口输入验证码。不要把验证码转发给其他人。\n如果你没有申请注册，请忽略此邮件。", nil
+		return "流星日程 · 注册验证码", "你的注册验证码是 " + m.Vars.SignupCode + "，10 分钟内有效，仅可使用一次。\n\n请回到刚才的流星日程窗口输入验证码。请勿将验证码告诉他人。若已重新发送，请使用最新一封邮件中的验证码。\n如果你没有申请注册，请忽略此邮件。", nil
 	}
 	lang := m.Lang
 	if _, ok := units[lang]; !ok {
@@ -373,6 +373,10 @@ func Render(m Message, origin string) (subject, body string, err error) {
 // encoded subject, a Message-ID on the origin's host and the headers that
 // stop auto-replies.
 func Assemble(from, to, subject, body, origin string, now time.Time) ([]byte, error) {
+	return assemble(from, to, subject, body, origin, now, nil)
+}
+
+func assemble(from, to, subject, body, origin string, now time.Time, signup *Vars) ([]byte, error) {
 	for _, v := range []string{from, to, subject} {
 		if strings.ContainsAny(v, "\r\n") {
 			return nil, ErrHeader
@@ -398,10 +402,16 @@ func Assemble(from, to, subject, body, origin string, now time.Time) ([]byte, er
 	h("Date", now.Format(time.RFC1123Z))
 	h("Message-ID", "<"+strings.ToLower(ids.Secret(16))+"@"+host+">")
 	h("MIME-Version", "1.0")
-	h("Content-Type", "text/plain; charset=utf-8")
-	h("Content-Transfer-Encoding", "quoted-printable")
 	h("Auto-Submitted", "auto-generated")
 	h("X-Auto-Response-Suppress", "All")
+	if signup != nil {
+		if err := writeSignup(&b, body, *signup); err != nil {
+			return nil, err
+		}
+		return b.Bytes(), nil
+	}
+	h("Content-Type", "text/plain; charset=utf-8")
+	h("Content-Transfer-Encoding", "quoted-printable")
 	b.WriteString("\r\n")
 	qp := quotedprintable.NewWriter(&b)
 	if _, err := qp.Write([]byte(strings.ReplaceAll(strings.ReplaceAll(body, "\r\n", "\n"), "\n", "\r\n"))); err != nil {

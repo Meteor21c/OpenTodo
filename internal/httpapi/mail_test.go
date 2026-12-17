@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"fmt"
 	"io"
+	"mime"
+	"mime/multipart"
 	"mime/quotedprintable"
 	"net"
+	stdmail "net/mail"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -68,9 +71,23 @@ func (e *env) configureMail(srv *smtptest.Server) {
 // mailBody decodes the quoted-printable body of a received message.
 func mailBody(t *testing.T, m smtptest.Message) string {
 	t.Helper()
-	data := bytes.ReplaceAll(m.Data, []byte("\r\n"), []byte("\n"))
-	_, body, _ := bytes.Cut(data, []byte("\n\n"))
-	plain, err := io.ReadAll(quotedprintable.NewReader(bytes.NewReader(body)))
+	msg, err := stdmail.ReadMessage(bytes.NewReader(m.Data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kind, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reader io.Reader = quotedprintable.NewReader(msg.Body)
+	if kind == "multipart/alternative" {
+		first, err := multipart.NewReader(msg.Body, params["boundary"]).NextPart()
+		if err != nil || !strings.HasPrefix(first.Header.Get("Content-Type"), "text/plain") {
+			t.Fatal("missing plain text signup alternative")
+		}
+		reader = first
+	}
+	plain, err := io.ReadAll(reader)
 	if err != nil {
 		t.Fatal(err)
 	}

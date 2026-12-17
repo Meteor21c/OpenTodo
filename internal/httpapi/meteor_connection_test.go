@@ -151,6 +151,47 @@ func meteorFinish(e *env, path, want string) {
 	}
 }
 
+func TestMeteorMobileContinuation(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	same := newClientFor(e)
+	meteorDo(same, "POST", "/api/v1/auth/login", map[string]any{"email": "alice@example.org", "password": "correct horse battery"}, 200)
+	const route = meteorConnectionPath + "/continue?state="
+	meteorFinish(e, route+meteorRandom(), "invalid")
+	first := meteorDo(e, "POST", meteorConnectionPath+"/start", map[string]any{}, 200)["url"].(string)
+	initial, _ := url.Parse(first)
+	superseded := route + initial.Query().Get("state")
+	callback := f.start(e)
+	u, _ := url.Parse(callback)
+	state := u.Query().Get("state")
+	path := route + state
+	meteorFinish(same, path, "invalid")
+	for _, bad := range []string{superseded, route, path + "&state=" + state, path + "&url=https://elsewhere.example", path + "&%zz"} {
+		meteorFinish(e, bad, "invalid")
+	}
+	client := *e.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Get(e.srv.URL + path)
+	if err != nil {
+		t.Fatal("mobile navigation failed")
+	}
+	defer res.Body.Close()
+	target, err := res.Location()
+	if err != nil || res.StatusCode != http.StatusSeeOther || target.Scheme != initial.Scheme || target.Host != initial.Host || target.Path != initial.Path ||
+		target.Query().Get("state") != state || target.Query().Get("code_challenge") != f.challenge ||
+		target.Query().Get("redirect_uri") != meteorTestOrigin+meteorCallback || len(target.Query()) != 7 ||
+		res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("Referrer-Policy") != "no-referrer" || len(f.tokens) != 0 {
+		t.Fatal("unexpected mobile redirect")
+	}
+	meteorFinish(e, callback, "connected")
+	meteorFinish(e, path, "invalid")
+	expiring, _ := url.Parse(f.start(e))
+	e.now.Freeze(e.now.Now().Add(10 * time.Minute))
+	meteorFinish(e, route+expiring.Query().Get("state"), "invalid")
+	if len(f.tokens) != 1 {
+		t.Fatal("a continuation exchanged a code")
+	}
+}
+
 func TestMeteorConnectionUserAndSession(t *testing.T) {
 	e, f := meteorConnectedEnv(t)
 	peer := newClientFor(e)

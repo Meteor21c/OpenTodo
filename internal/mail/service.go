@@ -168,7 +168,11 @@ func (s *Service) send(ctx context.Context, m Message, limited bool) error {
 	if err != nil {
 		return err
 	}
-	data, err := Assemble(c.From, m.To, subject, body, m.Origin, s.now())
+	var signup *Vars
+	if m.Kind == KindVerifySignup && m.Vars.CodeSignup {
+		signup = &m.Vars
+	}
+	data, err := assemble(c.From, m.To, subject, body, m.Origin, s.now(), signup)
 	if err != nil {
 		return err
 	}

@@ -18,18 +18,21 @@ fn clean(u: &Url) -> bool {
 pub fn trusted(u: &Url) -> bool {
     clean(u) && u.origin().ascii_serialization() == origin()
 }
-pub fn may_navigate(u: &Url) -> bool {
-    if trusted(u) {
-        return true;
-    }
+pub fn issuer() -> &'static str {
     #[cfg(all(debug_assertions, feature = "smoke"))]
     {
-        return clean(u) && u.origin().ascii_serialization() == "http://127.0.0.1:19320";
+        "http://127.0.0.1:19320"
     }
     #[cfg(not(all(debug_assertions, feature = "smoke")))]
     {
-        clean(u) && u.origin().ascii_serialization() == PROVIDER
+        PROVIDER
     }
+}
+pub fn provider(u: &Url) -> bool {
+    clean(u) && u.origin().ascii_serialization() == issuer()
+}
+pub fn challenge(u: &Url) -> bool {
+    clean(u) && u.origin().ascii_serialization() == "https://challenges.cloudflare.com"
 }
 pub fn local(u: &Url) -> bool {
     clean(u)
@@ -47,6 +50,8 @@ pub fn external(u: &Url) -> bool {
         && !matches!(u.host_str(), Some("tauri.localhost"))
         && !u.path().starts_with("/api/meteor/connection/")
         && !u.path().starts_with("/oauth/")
+        && !challenge(u)
+        && !provider(u)
 }
 pub fn browse(u: &Url) {
     if !external(u) {
@@ -92,7 +97,7 @@ mod tests {
             "javascript:alert(1)",
             "tauri://localhost/",
         ] {
-            assert!(!may_navigate(&Url::parse(value).unwrap()), "{value}");
+            assert!(!trusted(&Url::parse(value).unwrap()), "{value}");
         }
         assert!(!trusted(
             &format!("{PROVIDER}/oauth/todo/authorize").parse().unwrap()

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod authorization;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 mod native;
@@ -26,6 +27,7 @@ use tauri_plugin_autostart::ManagerExt;
 
 #[derive(Default)]
 struct Desktop {
+    login: Option<authorization::Pending>,
     calendar: Value,
     queue: Queue,
     preferences: settings::Preferences,
@@ -138,6 +140,9 @@ fn clear_session(app: &AppHandle, session: Option<&str>) {
     if session.is_some() && session != s.calendar["session"].as_str() {
         return;
     }
+    if let Some(login) = &s.login {
+        login.finish("closed");
+    }
     s.calendar = Value::Null;
     s.dirty = false;
     s.panel_dirty = false;
@@ -201,6 +206,12 @@ async fn desktop_event(window: WebviewWindow, event: Value) -> Result<Value, Str
                 hide(app, "panel");
             }
         }
+        "authorize" => {
+            return authorization::open(app, event["url"].as_str().ok_or("缺少授权地址。")?)
+                .await
+                .map(|result| json!(result))
+        }
+        "show-authorization" => show(app, authorization::LABEL),
         "navigating" => clear_session(app, None),
         "state" => {
             if !event["session"].as_str().is_some_and(|s| s.len() == 36)
@@ -240,7 +251,7 @@ async fn desktop_event(window: WebviewWindow, event: Value) -> Result<Value, Str
         "schedule" => publish_schedule(app, event)?,
         "test" => return Ok(json!(native::request_test().await)),
         "preferences" => show_panel(app, "preferences"),
-        "can-reload" => return Ok(json!(safe_to_restart(app))),
+        "can-reload" => return Ok(json!(safe_to_restart(app) && state(app).login.is_none())),
         "update-status" => return Ok(json!(state(app).next)),
         _ => return Err("未支持的日程操作。".into()),
     }
@@ -367,6 +378,9 @@ async fn panel_action(window: WebviewWindow, action: String, data: Value) -> Res
             let expected = data["version"].as_str().ok_or("无效版本。")?;
             {
                 let mut s = state(app);
+                if s.login.is_some() {
+                    return Err("请先完成或关闭登录窗口。".into());
+                }
                 if s.updating || s.next.as_deref() != Some(expected) {
                     return Err("请重新检查更新。".into());
                 }
@@ -412,6 +426,9 @@ fn clock(app: &AppHandle) {
         loop {
             std::thread::sleep(Duration::from_millis(900));
             let at = now();
+            if let Some(login) = &state(&app).login {
+                login.expire();
+            }
             if at >= check {
                 check = at + 6 * 3_600_000;
                 let handle = app.clone();
@@ -576,7 +593,7 @@ fn calendar(app: &AppHandle) -> tauri::Result<()> {
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(init)
         .on_navigation(|url| {
-            if navigation::may_navigate(url) {
+            if navigation::trusted(url) {
                 return true;
             }
             if !navigation::local(url) {
@@ -646,6 +663,10 @@ fn main() {
         .invoke_handler(tauri::generate_handler![desktop_event, panel_action])
         .setup(setup)
         .on_window_event(|window, event| {
+            // The login sheet is disposable. Main and tray views are persistent.
+            if window.label() == authorization::LABEL {
+                return;
+            }
             let app = window.app_handle();
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();

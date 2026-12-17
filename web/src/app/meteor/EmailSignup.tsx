@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../../lib/api'
 import { Button, ErrorText } from '../../ui'
+import { SignupPasswords } from './SignupPasswords'
 import { emailSignup as words } from './messages'
 
 function errorMessage(error: unknown) {
@@ -99,12 +100,7 @@ export default function EmailSignup({ email, setEmail, busy, setBusy, onAuthenti
           <input className="ui-input" type="email" required autoFocus autoComplete="email" autoCapitalize="none"
             readOnly={busy} value={email} onChange={(event) => { setEmail(event.target.value); setError('') }} />
         </label>
-        <label className="block text-body">
-          <span className="mb-1 block text-muted">{words.password}</span>
-          <input className="ui-input" type="password" required minLength={10} placeholder={words.passwordHint}
-            autoComplete="new-password" readOnly={busy} value={password}
-            onChange={(event) => { setPassword(event.target.value); setError('') }} />
-        </label>
+        <SignupPasswords value={password} busy={busy} onChange={next => { setPassword(next); setError('') }} />
       </> : <>
         <div className="mt-auth-delivery" role="status">
           <p>{words.sent}</p>

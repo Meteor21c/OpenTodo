@@ -4,11 +4,13 @@
 // confirmation, offline and disabled states; verification that never completes on
 // load, the invalid link, and the "check your email" state with resend.
 import 'fake-indexeddb/auto'
+import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuthStatus } from '../lib/types'
 import { click, flush, render, type, waitFor } from '../ui/test-utils'
 import { AuthScreen } from './AuthScreen'
 import { ForgotScreen, VerifyScreen } from './EmailScreens'
+import { WorkspaceInviteScreen } from './WorkspaceInviteScreen'
 
 const anon: AuthStatus = { setupRequired: false, signupAllowed: true, authenticated: false, user: null, version: 'test' }
 let calls: { key: string; body: unknown }[] = []
@@ -135,6 +137,91 @@ describe('Meteor email signup', () => {
   const signup = { ...anon, emailCodeSignup: true, passkeysAvailable: true }
   const path = 'POST /api/v1/auth/register'
   const challenge = 'a-test-only-challenge'
+  const passwords = (root: ParentNode) => [...root.querySelectorAll<HTMLInputElement>('input[autocomplete="new-password"]')]
+  const reveal = (root: ParentNode, title: string) => root.querySelector<HTMLButtonElement>('button[aria-label="' + title + '"]')!
+
+  it('checks both entries exactly on the device, including an edit to the first entry', async () => {
+    serve({ [path]: [202, { verificationRequired: true, signupChallenge: challenge }] })
+    const r = await render(<AuthScreen status={signup} onAuthenticated={() => {}} />)
+    await click(button(r.container, '注册'))
+    await waitFor(() => !!r.container.querySelector('[data-email-signup]'))
+    await type(r.container.querySelector<HTMLInputElement>('input[type=email]')!, 'person@example.test')
+    const [first, second] = passwords(r.container)
+    expect(second.required).toBe(true)
+    await type(first, 'long-enough-password ')
+    const send = button(r.container, '获取验证码')
+    await click(send)
+    expect(calls).toHaveLength(0)
+    await type(second, 'long-enough-password')
+    await click(send)
+    expect(calls).toHaveLength(0)
+    expect(second.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(second)
+    expect(document.getElementById(second.getAttribute('aria-describedby')!)?.textContent).toContain('两次输入的密码不一致')
+    await type(first, second.value)
+    expect(r.container.textContent).not.toContain('两次输入的密码不一致')
+    await type(first, 'different-password')
+    await click(send)
+    expect(calls).toHaveLength(0)
+    await type(second, first.value)
+    await click(send)
+    await waitFor(() => !!r.container.querySelector('[autocomplete="one-time-code"]'))
+    expect(calls).toEqual([{ key: path, body: { email: 'person@example.test', name: '', password: 'different-password' } }])
+    await click(button(r.container, '修改邮箱'))
+    expect(passwords(r.container).map(el => el.type)).toEqual(['password', 'password'])
+    expect(passwords(r.container)[1].value).toBe('')
+    await r.unmount()
+  })
+
+  it('reveals each password independently without submitting, then masks both when hidden', async () => {
+    serve({})
+    const r = await render(<AuthScreen status={signup} onAuthenticated={() => {}} />)
+    await click(button(r.container, '注册'))
+    await waitFor(() => !!r.container.querySelector('[data-email-signup]'))
+    const [first, second] = passwords(r.container)
+    expect([first.type, second.type]).toEqual(['password', 'password'])
+    for (const field of [first, second]) await type(field, 'long-enough-password')
+    expect(reveal(r.container, '显示密码').getAttribute('aria-controls')).toBe(first.id)
+    await click(reveal(r.container, '显示密码'))
+    expect([first.type, second.type]).toEqual(['text', 'password'])
+    await click(reveal(r.container, '显示确认密码'))
+    await click(reveal(r.container, '隐藏密码'))
+    expect([first.type, second.type]).toEqual(['password', 'text'])
+    expect(first.value).toBe(second.value)
+    await click(reveal(r.container, '显示密码'))
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+    expect([first.type, second.type]).toEqual(['password', 'password'])
+    expect(calls).toHaveLength(0)
+    await r.unmount()
+  })
+
+  it.each(['invitation', 'projectInvite', 'workspaceInvite'])('confirms before accepting a Meteor %s', async (kind) => {
+    const preview = { inviterName: 'Alex', email: 'person@example.test', expiresAt: Date.now() + 60000 }
+    const project = kind === 'projectInvite' ? { name: 'Example', role: 'editor' } : undefined
+    serve({
+      'GET /api/v1/workspace-invites/fixture': [200, { ...preview, workspaceName: 'Example', role: 'member', canCreateAccount: true }],
+      [path]: [400, { error: { code: 'invitation_invalid' } }],
+    })
+    const r = await render(kind === 'workspaceInvite'
+      ? <WorkspaceInviteScreen token="fixture" user={null} status={signup} onAuthenticated={() => {}} />
+      : <AuthScreen invite={{ token: 'fixture', preview, project }} status={signup} onAuthenticated={() => {}} />)
+    if (kind === 'workspaceInvite') {
+      await waitFor(() => !!button(r.container, 'Create an account'))
+      await click(button(r.container, 'Create an account'))
+    }
+    const [first, second] = passwords(r.container)
+    const submit = r.container.querySelector<HTMLButtonElement>('button[type=submit]')!
+    await type(first, 'long-enough-password')
+    await type(second, 'wrong-confirmation')
+    await click(submit)
+    expect(calls.some(call => call.key === path)).toBe(false)
+    await type(second, first.value)
+    await click(submit)
+    expect(calls.at(-1)).toEqual({ key: path, body: { email: preview.email, name: '', password: first.value, [kind]: 'fixture' } })
+    await r.unmount()
+  })
+
   it('keeps the account pending until the email code succeeds in this window', async () => {
     const routes: Record<string, [number, unknown]> = { [path]: [202, { verificationRequired: true, signupChallenge: challenge }] }
     serve(routes)
@@ -144,9 +231,9 @@ describe('Meteor email signup', () => {
     await click(button(r.container, '注册'))
     await waitFor(() => !!r.container.querySelector('[data-email-signup]'))
     const field = (selector: string) => r.container.querySelector<HTMLInputElement>(selector)!
-    expect(r.container.querySelectorAll('form input')).toHaveLength(2)
+    expect(r.container.querySelectorAll('form input')).toHaveLength(3)
     await type(field('input[type="email"]'), 'person@example.test')
-    await type(field('input[type="password"]'), 'long-enough-password')
+    for (const entry of passwords(r.container)) await type(entry, 'long-enough-password')
     await click(button(r.container, '获取验证码'))
     await waitFor(() => !!field('[autocomplete="one-time-code"]'))
     expect(done).not.toHaveBeenCalled()
@@ -171,7 +258,7 @@ describe('Meteor email signup', () => {
     await click(button(r.container, '注册'))
     await waitFor(() => !!r.container.querySelector('[data-email-signup]'))
     await type(r.container.querySelector<HTMLInputElement>('input[type="email"]')!, 'person@example.test')
-    await type(r.container.querySelector<HTMLInputElement>('input[type="password"]')!, 'long-enough-password')
+    for (const entry of passwords(r.container)) await type(entry, 'long-enough-password')
     await click(button(r.container, '获取验证码'))
     await waitFor(() => r.container.textContent!.includes('暂时无法发送'))
     await click(button(r.container, '登录'))
