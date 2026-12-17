@@ -1966,6 +1966,10 @@
       "403",
       "listed"
     ],
+    "invalid_email": [
+      "400",
+      "listed"
+    ],
     "invalid_energy": [
       "400",
       "listed"
@@ -1984,6 +1988,10 @@
       "listed"
     ],
     "invalid_op": [
+      "400",
+      "listed"
+    ],
+    "invalid_password": [
       "400",
       "listed"
     ],
@@ -2306,8 +2314,20 @@
       "403",
       "listed"
     ],
+    "signup_attempts": [
+      "429",
+      "listed"
+    ],
     "signup_closed": [
       "403",
+      "listed"
+    ],
+    "signup_mail_limit": [
+      "429",
+      "listed"
+    ],
+    "signup_unavailable": [
+      "503",
       "listed"
     ],
     "smtp_disabled": [
@@ -2388,6 +2408,7 @@
       "listed"
     ],
     "verification_invalid": [
+      "400",
       "404",
       "listed"
     ],
@@ -4865,6 +4886,7 @@
         "demo.sandboxHours.idle": "number",
         "demo.sandboxHours.max": "number",
         "demo.token": "string",
+        "emailCodeSignup": "boolean",
         "encryption": "object",
         "encryption.enabled": "boolean",
         "encryption.keyVersion": "number",
@@ -9607,11 +9629,14 @@
         "password": "string",
         "projectInvite": "string",
         "setupToken": "string",
+        "signupChallenge": "string?",
+        "signupCode": "string?",
         "workspaceInvite": "string"
       },
       "response": {
         "projectId": "string",
         "role": "string",
+        "signupChallenge": "string",
         "user": "object|null",
         "user.createdAt": "number",
         "user.email": "string",

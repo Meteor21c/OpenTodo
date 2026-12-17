@@ -162,6 +162,9 @@ var fieldTypes = map[string]struct{ when, typ string }{
 // requestDefaults are request fields a handler fills in when they are left
 // out, though their Go type does not say so (no pointer, no omitempty).
 var requestDefaults = map[string][]string{
+	// A signup confirmation replaces the password with a challenge and code.
+	"POST /api/v1/auth/register": {"name", "invitation", "projectInvite", "workspaceInvite", "setupToken", "password"},
+	"POST /api/v1/auth/login":    {"name", "invitation", "projectInvite", "workspaceInvite", "setupToken"},
 	// appendHandler: an empty id gets a new one.
 	"POST /api/v1/notes/{id}/append":      {"id"},
 	"POST /api/v1/tasks/{id}/note/append": {"id"},

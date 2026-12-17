@@ -147,11 +147,9 @@ func (s *Server) deviceRevocation(r *http.Request, out map[string]any, sess *aut
 }
 
 type credentials struct {
-	Email           string `json:"email"`
-	Name            string `json:"name"`
-	Password        string `json:"password"`
-	SignupChallenge string `json:"signupChallenge"`
-	SignupCode      string `json:"signupCode"`
+	Email    string `json:"email"`
+	Name     string `json:"name"`
+	Password string `json:"password"`
 	// Invitation is an optional invitation secret that admits one member while
 	// sign-up is closed (OpenSpec `invitations`).
 	Invitation string `json:"invitation"`
@@ -166,6 +164,13 @@ type credentials struct {
 	SetupToken string `json:"setupToken"`
 }
 
+// The second step belongs only to registration. Login never accepts a signup code.
+type registrationCredentials struct {
+	credentials
+	SignupChallenge string `json:"signupChallenge,omitempty"`
+	SignupCode      string `json:"signupCode,omitempty"`
+}
+
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !allowAttempt(w, r, s.registerLimiter) {
 		return
@@ -174,7 +179,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "bad_origin", "cross-site request rejected")
 		return
 	}
-	var c credentials
+	var c registrationCredentials
 	if err := readJSON(r, &c); err != nil {
 		badBody(w, err)
 		return
@@ -211,7 +216,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_input", "send one of invitation, projectInvite or workspaceInvite")
 			return
 		}
-		s.registerWithWorkspaceInvite(w, r, c)
+		s.registerWithWorkspaceInvite(w, r, c.credentials)
 		return
 	}
 	if c.ProjectInvite != "" {
@@ -219,13 +224,13 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_input", "send either invitation or projectInvite, not both")
 			return
 		}
-		s.registerWithProjectInvite(w, r, c)
+		s.registerWithProjectInvite(w, r, c.credentials)
 		return
 	}
 	// Open sign-up on a server that can send mail verifies the address first
 	// (OpenSpec `outgoing-email` D4); invitations and the first account never do.
 	if n > 0 && c.Invitation == "" && s.auth.OpenSignup() && s.mailEnabled(r.Context()) {
-		s.registerWithVerification(w, r, c)
+		s.registerWithVerification(w, r, c.credentials)
 		return
 	}
 	// Without a setup token, a first registration from a public address needs

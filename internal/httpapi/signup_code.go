@@ -15,7 +15,7 @@ func (s *Server) codeSignupAvailable(ctx context.Context) bool {
 		s.cfg.Origin() != "" && s.mail.SignupEnabled(ctx)
 }
 
-func (s *Server) sendSignupCode(w http.ResponseWriter, r *http.Request, c credentials) {
+func (s *Server) sendSignupCode(w http.ResponseWriter, r *http.Request, c registrationCredentials) {
 	email, err := auth.SignupAddress(c.Email)
 	if err != nil {
 		writeError(w, 400, "invalid_email", "enter one email address")
@@ -57,7 +57,7 @@ func (s *Server) sendSignupCode(w http.ResponseWriter, r *http.Request, c creden
 	writeJSON(w, 202, map[string]any{"verificationRequired": true, "signupChallenge": pending.Challenge})
 }
 
-func (s *Server) confirmSignupCode(w http.ResponseWriter, r *http.Request, c credentials) {
+func (s *Server) confirmSignupCode(w http.ResponseWriter, r *http.Request, c registrationCredentials) {
 	invalid := func() { writeError(w, 400, "verification_invalid", "incorrect or expired verification code") }
 	if len(c.SignupChallenge) != 32 || c.Password != "" || c.SetupToken != "" {
 		invalid()

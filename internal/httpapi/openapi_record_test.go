@@ -125,9 +125,7 @@ func recordExamples(t *testing.T) (map[string]recordedExample, map[string]any) {
 	anon := newClientFor(e)
 	_, out := anon.do("GET", "/api/v1/me", nil)
 	errs["unauthorized"] = out
-	resp, out := e.do("POST", "/api/v1/auth/register", map[string]string{"email": "ada@example.com", "name": "Ada", "password": "correct horse battery staple"})
-	e.mustStatus(resp, 201, out)
-	x.stable(out) // the account's id is the first placeholder
+	x.call("POST /api/v1/auth/register", "/api/v1/auth/register", map[string]string{"email": "ada@example.com", "name": "Ada", "password": "correct horse battery staple"}, 201)
 	x.call("GET /api/v1/me", "/api/v1/me", nil, 200)
 
 	project := x.call("POST /api/v1/projects", "/api/v1/projects", map[string]any{"name": "Home", "color": "#3b82f6"}, 201)["id"].(string)
@@ -173,7 +171,7 @@ func recordExamples(t *testing.T) (map[string]recordedExample, map[string]any) {
 
 	// A device that is up to date sends one op (from cursor 0 the answer's first
 	// op would be any of a batch's ops, which share a sequence number).
-	resp, out = e.do("POST", "/api/v1/sync", map[string]any{"device": "laptop", "cursor": 0, "ops": []any{}})
+	resp, out := e.do("POST", "/api/v1/sync", map[string]any{"device": "laptop", "cursor": 0, "ops": []any{}})
 	e.mustStatus(resp, 200, out)
 	x.call("POST /api/v1/sync", "/api/v1/sync", map[string]any{"device": "laptop", "cursor": out["cursor"], "ops": []any{
 		map[string]any{"id": "laptop-1", "entity": "task", "entityId": task, "field": "title", "value": "Buy green paint", "ts": openAPIExampleTime.UnixMilli(), "device": "laptop"},

@@ -76,6 +76,12 @@ func TestMeteorEmailSignup(t *testing.T) {
 	wrong := map[string]string{"email": "new@example.com", "signupChallenge": challenge, "signupCode": "abcdef"}
 	resp, out = v.do("POST", path, wrong, "Origin", testBaseURL)
 	v.mustStatus(resp, 400, out)
+	// Registration proofs must never be accepted by the password sign-in endpoint.
+	resp, out = v.do("POST", "/api/v1/auth/login", confirm, "Origin", testBaseURL)
+	v.mustStatus(resp, 400, out)
+	if hasCookie(resp, sessionCookie) {
+		t.Fatal("login accepted registration proof")
+	}
 	resp, out = v.do("POST", path, confirm, "Origin", testBaseURL)
 	v.mustStatus(resp, 201, out)
 	member := out["user"].(map[string]any)

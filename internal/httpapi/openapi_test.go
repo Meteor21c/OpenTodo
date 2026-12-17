@@ -228,6 +228,13 @@ func openAPIOperation(method, path string, r map[string]any, docs []docRoute, en
 	unknown := 0
 	if req, ok := r["request"].(map[string]any); ok && len(req) > 0 && method != "GET" {
 		body, n := buildBody(withFieldTypes(method+" "+path, req))
+		if method == "POST" && path == "/api/v1/auth/register" {
+			// The same endpoint accepts a first request or the emailed proof.
+			body["oneOf"] = []any{
+				schema{"type": "object", "required": []any{"password"}},
+				schema{"type": "object", "required": []any{"signupChallenge", "signupCode"}},
+			}
+		}
 		unknown += n
 		// A handler whose reader refuses an empty body needs one (surfaceRoutes "body").
 		op["requestBody"] = schema{"required": r["body"] == "required", "content": schema{"application/json": schema{"schema": body}}}
@@ -239,7 +246,18 @@ func openAPIOperation(method, path string, r map[string]any, docs []docRoute, en
 		unknown += n
 		resBody = useEntities(resBody, entities)
 	}
-	op["responses"] = openAPIResponses(r, resBody, policy)
+	answers := openAPIResponses(r, resBody, policy)
+	if method == "POST" && path == "/api/v1/auth/register" {
+		// Do not suggest that the pending response includes an authenticated user.
+		pending := jsonMedia(answers["202"].(schema))
+		// Keep the additive shared shape and require only the fields guaranteed by each status.
+		accepted := maps.Clone(pending["schema"].(schema))
+		accepted["required"] = []any{"verificationRequired"}
+		pending["schema"] = accepted
+		pending["example"] = schema{"verificationRequired": true, "signupChallenge": "example-challenge-received-by-app"}
+		answers["503"] = schema{"$ref": "#/components/responses/Error"}
+	}
+	op["responses"] = answers
 	return op, unknown
 }
 
@@ -891,6 +909,22 @@ func TestOpenAPIShapes(t *testing.T) {
 	for _, f := range []string{"ops", "cursor", "device"} {
 		if _, ok := sync["properties"].(map[string]any)[f]; !ok {
 			t.Errorf("POST /api/v1/sync: no %s in the request", f)
+		}
+	}
+	// A client can request a code without a code, then use it without a password.
+	registration := jsonSchemaOf(op("post", "/api/v1/auth/register")["requestBody"].(schema)).(schema)
+	for _, tc := range []struct {
+		input schema
+		ok    bool
+	}{
+		{schema{"email": "user@example.com", "password": "test password"}, true},
+		{schema{"email": "user@example.com", "signupChallenge": "challenge", "signupCode": "example"}, true},
+		{schema{"email": "user@example.com"}, false},
+		{schema{"email": "user@example.com", "signupChallenge": "challenge"}, false},
+		{schema{"email": "user@example.com", "signupChallenge": "challenge", "signupCode": "example", "password": "test password"}, false},
+	} {
+		if problems := fitsSchema(tc.input, registration, nil, "register", 0); (len(problems) == 0) != tc.ok {
+			t.Errorf("registration schema expected valid=%v: %v", tc.ok, problems)
 		}
 	}
 	// Auth: public routes need nothing, session-only routes only the cookie.

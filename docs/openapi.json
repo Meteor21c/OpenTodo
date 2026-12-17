@@ -160,11 +160,13 @@
                   "internal",
                   "invalid_aisle",
                   "invalid_credentials",
+                  "invalid_email",
                   "invalid_energy",
                   "invalid_file",
                   "invalid_grant",
                   "invalid_input",
                   "invalid_op",
+                  "invalid_password",
                   "invalid_redirect_uri",
                   "invalid_request",
                   "invalid_rotation",
@@ -245,7 +247,10 @@
                   "set_by_environment",
                   "setup_code_invalid",
                   "setup_token_invalid",
+                  "signup_attempts",
                   "signup_closed",
+                  "signup_mail_limit",
+                  "signup_unavailable",
                   "smtp_disabled",
                   "sso_required",
                   "stale_ciphertext",
@@ -4217,12 +4222,7 @@
                 },
                 "required": [
                   "email",
-                  "invitation",
-                  "name",
-                  "password",
-                  "projectInvite",
-                  "setupToken",
-                  "workspaceInvite"
+                  "password"
                 ],
                 "type": "object"
               }
@@ -4971,7 +4971,7 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "description": "`{email, name?, password, invitation?, projectInvite?, setupToken?}` → 201 `{user}` + cookie. The first account becomes owner; when `OPENTODO_SETUP_TOKEN` is set (`setupTokenRequired` in the status), it needs `setupToken` with that value, otherwise 403 `setup_token_invalid`; without a token, a client the status asks for the code (`setupCodeRequired`: from another machine with `OPENTODO_SETUP_CODE=required`, or under a domain name while no `OPENTODO_BASE_URL` is set) sends the one-time setup code from the server log as `setupToken` (case and dashes ignored), otherwise 403 `setup_code_invalid`; afterwards an `invitation` secret admits one member while sign-up is closed, and a `projectInvite` secret creates a member who joins that project (201 `{user, projectId, role}`, see [Project invite links](https://open-todo.app/docs/api/#project-invite-links)). With open sign-up and [outgoing email](https://open-todo.app/docs/api/#outgoing-email), a registration without an invitation answers 202 `{verificationRequired: true}` and mails a link instead of creating the account\n\nNo authentication.",
+        "description": "`{email, name?, password, invitation?, projectInvite?, setupToken?}` → 201 `{user}` + cookie. The first account becomes owner; when `OPENTODO_SETUP_TOKEN` is set (`setupTokenRequired` in the status), it needs `setupToken` with that value, otherwise 403 `setup_token_invalid`; without a token, a client the status asks for the code (`setupCodeRequired`: from another machine with `OPENTODO_SETUP_CODE=required`, or under a domain name while no `OPENTODO_BASE_URL` is set) sends the one-time setup code from the server log as `setupToken` (case and dashes ignored), otherwise 403 `setup_code_invalid`; afterwards an `invitation` secret admits one member while sign-up is closed, and a `projectInvite` secret creates a member who joins that project (201 `{user, projectId, role}`, see [Project invite links](https://open-todo.app/docs/api/#project-invite-links)). With open sign-up and [outgoing email](https://open-todo.app/docs/api/#outgoing-email), a registration without an invitation answers 202 `{verificationRequired: true}` and mails a link instead of creating the account. When `emailCodeSignup` is true, use the [email code flow](https://open-todo.app/docs/api/#email-code-registration) for new accounts without an invitation\n\nNo authentication.",
         "externalDocs": {
           "url": "https://open-todo.app/docs/api/#health-and-authentication"
         },
@@ -4981,14 +4981,25 @@
             "application/json": {
               "example": {
                 "email": "ada@example.com",
-                "invitation": "example",
                 "name": "Ada",
-                "password": "correct horse battery staple",
-                "projectInvite": "example",
-                "setupToken": "ot_example_token",
-                "workspaceInvite": "example"
+                "password": "correct horse battery staple"
               },
               "schema": {
+                "oneOf": [
+                  {
+                    "required": [
+                      "password"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "required": [
+                      "signupChallenge",
+                      "signupCode"
+                    ],
+                    "type": "object"
+                  }
+                ],
                 "properties": {
                   "email": {
                     "type": "string"
@@ -5008,18 +5019,18 @@
                   "setupToken": {
                     "type": "string"
                   },
+                  "signupChallenge": {
+                    "type": "string"
+                  },
+                  "signupCode": {
+                    "type": "string"
+                  },
                   "workspaceInvite": {
                     "type": "string"
                   }
                 },
                 "required": [
-                  "email",
-                  "invitation",
-                  "name",
-                  "password",
-                  "projectInvite",
-                  "setupToken",
-                  "workspaceInvite"
+                  "email"
                 ],
                 "type": "object"
               }
@@ -5032,17 +5043,13 @@
             "content": {
               "application/json": {
                 "example": {
-                  "projectId": "00000000-0000-4000-8000-000000000001",
-                  "role": "member",
                   "user": {
-                    "createdAt": 1794906000000,
+                    "createdAt": 1794906000002,
                     "email": "ada@example.com",
                     "id": "00000000-0000-4000-8000-000000000001",
                     "name": "Ada",
-                    "role": "member"
-                  },
-                  "verificationRequired": false,
-                  "workspaceId": "00000000-0000-4000-8000-000000000001"
+                    "role": "owner"
+                  }
                 },
                 "schema": {
                   "properties": {
@@ -5050,6 +5057,9 @@
                       "type": "string"
                     },
                     "role": {
+                      "type": "string"
+                    },
+                    "signupChallenge": {
                       "type": "string"
                     },
                     "user": {
@@ -5099,17 +5109,8 @@
             "content": {
               "application/json": {
                 "example": {
-                  "projectId": "00000000-0000-4000-8000-000000000001",
-                  "role": "member",
-                  "user": {
-                    "createdAt": 1794906000000,
-                    "email": "ada@example.com",
-                    "id": "00000000-0000-4000-8000-000000000001",
-                    "name": "Ada",
-                    "role": "member"
-                  },
-                  "verificationRequired": false,
-                  "workspaceId": "00000000-0000-4000-8000-000000000001"
+                  "signupChallenge": "example-challenge-received-by-app",
+                  "verificationRequired": true
                 },
                 "schema": {
                   "properties": {
@@ -5117,6 +5118,9 @@
                       "type": "string"
                     },
                     "role": {
+                      "type": "string"
+                    },
+                    "signupChallenge": {
                       "type": "string"
                     },
                     "user": {
@@ -5156,6 +5160,9 @@
                       "type": "string"
                     }
                   },
+                  "required": [
+                    "verificationRequired"
+                  ],
                   "type": "object"
                 }
               }
@@ -5163,6 +5170,9 @@
             "description": "Accepted"
           },
           "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "503": {
             "$ref": "#/components/responses/Error"
           }
         },
@@ -5176,7 +5186,7 @@
     },
     "/api/v1/auth/status": {
       "get": {
-        "description": "`{setupRequired, setupTokenRequired, setupCodeRequired, setupCodeForHost, signupAllowed, authenticated, user, version, passkeysAvailable, oidc, outgoingEmail, mfa?, encryption?, minClientVersion?, demo?}`; `outgoingEmail` is `{enabled}`, true when [outgoing email](https://open-todo.app/docs/api/#outgoing-email) is configured (never on a demo instance); `version` is empty until signed in; `mfa`, `encryption` and `minClientVersion` only when signed in; `setupCodeRequired` is true while no account exists and no setup token is configured, when either `OPENTODO_SETUP_CODE=required` and the request does not come over a direct loopback connection without forwarding headers, or no `OPENTODO_BASE_URL` is set and the request is addressed to a domain name (not an IP address, a name without a dot or a local-only name such as `*.local`, `*.lan` or `*.home.arpa`); `setupCodeForHost` is true when the second reason alone asks for the code; `demo` (`{token, sandboxHours: {idle, max}, resetsAt}`: a fresh single-use sandbox-creation token valid for 10 minutes, the sandbox lifetimes in hours and the next nightly reset; no credentials) only on a [demo instance](https://open-todo.app/docs/self-hosting/demo/); `wipeKey` for a signed-in browser session, and `revoked: {proof}` for the cookie of a session ended by sign out everywhere, deactivation or deletion, where `proof` is base64url(HMAC-SHA256(wipe key, `opentodo device revoked v1`)): the web app removes its local copy when it matches the key it stored (see [Two-factor authentication](https://open-todo.app/docs/api/#two-factor-authentication), [Single sign-on](https://open-todo.app/docs/api/#single-sign-on), [End-to-end encryption](https://open-todo.app/docs/api/#end-to-end-encryption))\n\nNo authentication.",
+        "description": "`{setupRequired, setupTokenRequired, setupCodeRequired, setupCodeForHost, signupAllowed, emailCodeSignup, authenticated, user, version, passkeysAvailable, oidc, outgoingEmail, mfa?, encryption?, minClientVersion?, demo?}`; `outgoingEmail` is `{enabled}`, true when [outgoing email](https://open-todo.app/docs/api/#outgoing-email) is configured (never on a demo instance); `version` is empty until signed in; `mfa`, `encryption` and `minClientVersion` only when signed in; `setupCodeRequired` is true while no account exists and no setup token is configured, when either `OPENTODO_SETUP_CODE=required` and the request does not come over a direct loopback connection without forwarding headers, or no `OPENTODO_BASE_URL` is set and the request is addressed to a domain name (not an IP address, a name without a dot or a local-only name such as `*.local`, `*.lan` or `*.home.arpa`); `setupCodeForHost` is true when the second reason alone asks for the code; `demo` (`{token, sandboxHours: {idle, max}, resetsAt}`: a fresh single-use sandbox-creation token valid for 10 minutes, the sandbox lifetimes in hours and the next nightly reset; no credentials) only on a [demo instance](https://open-todo.app/docs/self-hosting/demo/); `wipeKey` for a signed-in browser session, and `revoked: {proof}` for the cookie of a session ended by sign out everywhere, deactivation or deletion, where `proof` is base64url(HMAC-SHA256(wipe key, `opentodo device revoked v1`)): the web app removes its local copy when it matches the key it stored (see [Two-factor authentication](https://open-todo.app/docs/api/#two-factor-authentication), [Single sign-on](https://open-todo.app/docs/api/#single-sign-on), [End-to-end encryption](https://open-todo.app/docs/api/#end-to-end-encryption))\n\nNo authentication.",
         "externalDocs": {
           "url": "https://open-todo.app/docs/api/#health-and-authentication"
         },
@@ -5199,6 +5209,7 @@
                     },
                     "token": "ot_example_token"
                   },
+                  "emailCodeSignup": false,
                   "encryption": {
                     "enabled": false,
                     "keyVersion": 1
@@ -5292,6 +5303,9 @@
                         "token"
                       ],
                       "type": "object"
+                    },
+                    "emailCodeSignup": {
+                      "type": "boolean"
                     },
                     "encryption": {
                       "properties": {
@@ -5454,6 +5468,7 @@
                   "required": [
                     "authenticated",
                     "branding",
+                    "emailCodeSignup",
                     "oidc",
                     "outgoingEmail",
                     "passkeyDomain",

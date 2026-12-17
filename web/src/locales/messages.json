@@ -6214,6 +6214,9 @@
   "Email project members: {subject}": [
     "web/src/lib/rules/proposal.ts"
   ],
+  "Email registration is unavailable. Try again later.": [
+    "web/src/lib/i18n/errors.ts"
+  ],
   "Email sent": [
     "web/src/app/auditFormat.ts"
   ],
@@ -6456,6 +6459,9 @@
   ],
   "Enter a title.": [
     "web/src/app/assistant/ItemEditor.tsx"
+  ],
+  "Enter a valid email address.": [
+    "web/src/lib/i18n/errors.ts"
   ],
   "Enter a valid redirect address: the exact address, starting with https://, without wildcards.": [
     "web/src/lib/i18n/errors.ts"
@@ -19606,7 +19612,8 @@
   ],
   "The new password needs at least 10 characters.": [
     "web/src/app/PasswordSection.tsx",
-    "web/src/app/ResetScreen.tsx"
+    "web/src/app/ResetScreen.tsx",
+    "web/src/lib/i18n/errors.ts"
   ],
   "The next action of every project, by context.": [
     "web/src/lib/method/vocabulary.json"
@@ -21540,6 +21547,9 @@
     "web/src/app/EmailScreens.tsx",
     "web/src/app/LinkCard.tsx"
   ],
+  "Too many attempts. Request a new verification code.": [
+    "web/src/lib/i18n/errors.ts"
+  ],
   "Too many attempts. Try again in {n, plural, one {# second} other {# seconds}}.": [
     "web/src/lib/e2ee.ts"
   ],
@@ -21554,6 +21564,9 @@
   ],
   "Too many changes at once. Wait a moment and try again.": [
     "web/src/app/PublicListScreen.tsx"
+  ],
+  "Too many emails requested. Try again later.": [
+    "web/src/lib/i18n/errors.ts"
   ],
   "Too many failed attempts for this account. Wait 15 minutes and try again.": [
     "web/src/app/AuthScreen.tsx",
