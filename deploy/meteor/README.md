@@ -71,7 +71,7 @@
 ## 构建与部署
 
 1. 在开发机按仓库的 Go 和 Node 版本安装依赖。在干净的 web 目录执行 `npm ci`。首次构建在仓库外用 `go run ./cmd/websign keygen -out <密钥路径>` 生成本实例的签名密钥，替换版本时沿用它。
-2. 在仓库根目录设置 `WEB_SIGNING_KEY` 指向该密钥，执行 `deploy/meteor/build.sh v1.21.1-meteor.12`（示例，请使用清单中尚未发布的编号）。每次正式发布使用新版本号。脚本在 `bin/` 保留上一份前端及压缩前的资源，检查类型、签名、所有文件散列和首屏体积。Linux amd64 二进制和 SHA256SUMS 位于仓库旁边的 `releases/版本号/`，本机构建位于 `bin/版本号`。
+2. 在仓库根目录设置 `WEB_SIGNING_KEY` 指向该密钥，执行 `deploy/meteor/build.sh v1.21.1-meteor.13`（示例，请使用清单中尚未发布的编号）。每次正式发布使用新版本号。脚本在 `bin/` 保留上一份前端及压缩前的资源，检查类型、签名、所有文件散列和首屏体积。Linux amd64 二进制和 SHA256SUMS 位于仓库旁边的 `releases/版本号/`，本机构建位于 `bin/版本号`。
 3. 在主机的独立目录放置 compose.yaml、所选覆盖配置（custom.yaml 或 personal.yaml）和 nginx.conf.tmpl。创建 data、secrets 和 releases/版本号 目录。data 属于容器 UID 65532，权限 0700。将发布二进制放到 releases/版本号/opentodo，核验 SHA256SUMS，设为 0555。用只读方式挂载二进制，基础镜像固定为官方 1.21.1 的摘要。
 4. 用单独的 secrets/backup 文件保存随机备份口令并妥善保留异机副本。仅 custom.yaml 需要将模型服务的独立限额密钥写入 secrets/meteor_api_key，两个文件仅允许 UID 65532 读取。无模型时可先用空的模型密钥文件。本地规则仍可用。不要将这些文件加入版本库。
 5. 在主机部署目录的 .env 配置 TODO_DOMAIN、TODO_RELEASE 和上述 COMPOSE_FILE。使用 custom.yaml 时另配 METEOR_BASE_URL、METEOR_MODEL。网址采用独立域名，模型基址形如 `https://api.example.org/v1`。首次部署建议设置至少 32 个随机字符的 SETUP_TOKEN，完成所有者注册后移除。模板保持公开注册关闭。

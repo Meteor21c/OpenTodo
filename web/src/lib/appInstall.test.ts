@@ -49,6 +49,7 @@ class MemoryCaches {
 type Signer = 'release' | 'recovery' | 'unknown'
 
 interface Release {
+  meteor?: unknown
   version: string
   files: Record<string, string>
   lazy?: string[]
@@ -72,7 +73,7 @@ async function envelope(r: Release): Promise<string> {
     files[p] = { sha256: sha(body), size: Buffer.byteLength(body), load: r.lazy?.includes(p) || lang ? 'lazy' : 'install', ...(lang ? { lang } : {}) }
   }
   const payload = Buffer.from(JSON.stringify({
-    app: 'opentodo-web', version: r.version, ...(r.build ? { build: r.build } : {}), refuse: r.refuse ?? false,
+    app: 'opentodo-web', version: r.version, meteor: r.meteor, ...(r.build ? { build: r.build } : {}), refuse: r.refuse ?? false,
     keys: (r.names ?? ['release', 'recovery']).map((n) => ({ spki: keys[n].spki, role: n })),
     worker: { path: 'sw.js', sha256: sha(r.files['sw.js'] ?? '') }, files,
   }))
@@ -246,6 +247,21 @@ describe('updates while reporting (refusal off)', () => {
     expect(await text(await cachedFile(e, r, 'assets/index-1.js'))).toBe('one')
     expect(srv.requests).not.toContain('/assets/MapView-1.js')
     expect(await checkForUpdate(e)).toEqual({ kind: 'unchanged' })
+  })
+
+  it('restores release notes omitted by a legacy worker only for a verified cache', async () => {
+    const { srv, e } = await installed()
+    const meteor = { product: 'meteor-todo', version: '2.0.0' }
+    await srv.serve({ ...v2, meteor })
+    expect(await checkForUpdate(e)).toMatchObject({ kind: 'installed' })
+    const old = structuredClone(e.record())
+    delete old.current!.meteor
+    await e.save({ ...old, verified: { ...old.verified!, payloadHash: 'different' } })
+    expect(await checkForUpdate(e)).toEqual({ kind: 'unchanged' })
+    expect(e.record().current?.meteor).toBeUndefined()
+    await e.save(old)
+    expect(await checkForUpdate(e)).toEqual({ kind: 'unchanged' })
+    expect(e.record().current).toEqual({ ...old.current, meteor })
   })
 
   it('installs a tampered chunk anyway and records the cause and the path', async () => {

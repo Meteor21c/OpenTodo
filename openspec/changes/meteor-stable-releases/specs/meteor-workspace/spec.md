@@ -22,6 +22,11 @@ The active Meteor app SHALL offer verified updates without automatically reloadi
 - **WHEN** the connection is lost or a release fails validation
 - **THEN** the current page remains usable, manual check reports the state and no success action is offered for that release
 
+#### Scenario: First upgrade from a pre-release client
+- **WHEN** the earlier worker installs a signed stable build but does not persist its release notes or reply to manual checks
+- **THEN** the new client can recognize that exact verified payload without clearing data or offering an unstaged refresh
+- **AND** the current worker restores the missing notes only for the matching verified payload
+
 ### Requirement: Preserve a new selection during project restore
 The archived project list SHALL clear restored rows without cancelling subsequent selections when earlier work completes asynchronously.
 

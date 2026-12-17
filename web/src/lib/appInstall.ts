@@ -253,6 +253,18 @@ export async function checkForUpdate(env: InstallEnv): Promise<CheckOutcome> {
     if (record.lastCheck?.cause === 'no-list' && record.verified?.payloadHash === payloadHash) {
       await recordCheck({ at: now, version: list.manifest.version, passed: true, refused: false }, null)
     }
+    // A worker from before release notes can stage the exact signed files,
+    // then hand over to this worker. Never re-label a different cached set.
+    if (list.manifest.meteor && !list.manifest.build && record.current.meteor === undefined &&
+        record.mode === 'signed' && record.verified?.payloadHash === payloadHash) {
+      await env.update(stored => {
+        if (!stored?.current || !unchanged(stored) || !stored.lastCheck?.passed ||
+            stored.current.meteor !== undefined || stored.current.payloadHash !== payloadHash ||
+            stored.verified?.payloadHash !== payloadHash || stored.verified.version !== list.manifest.version ||
+            stored.current.version !== list.manifest.version) return null
+        return { ...stored, current: { ...stored.current, meteor: list.manifest.meteor } }
+      })
+    }
     return { kind: 'unchanged' }
   }
   // Refusals are remembered by the whole list, signatures included.

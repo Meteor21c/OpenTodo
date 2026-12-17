@@ -10,3 +10,4 @@
 - [x] 2.2 Verify the signed production build on phone and desktop viewports and test an upgrade.
 
 - [x] 2.3 Exercise a delayed restore completion followed by a fresh selection in the archived list.
+- [x] 2.4 Cover a first upgrade when the old worker has no release notes or message reply channel.

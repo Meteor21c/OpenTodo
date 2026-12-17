@@ -1,4 +1,4 @@
-import { compareVersions, MANIFEST_PATH, parseList, verifyList } from '../../lib/appCode'
+import { compareVersions, MANIFEST_PATH, parseList, sha256Hex, verifyList } from '../../lib/appCode'
 import { loadTrust, type TrustRecord } from '../../lib/appTrust'
 import { readString, writeString } from '../../lib/deviceStorage'
 import { createStore } from '../../lib/store'
@@ -60,18 +60,30 @@ export async function installed(): Promise<Result> {
 }
 
 async function ask(worker: ServiceWorker): Promise<Result> {
-  const channel = new MessageChannel()
   const outcome = await new Promise<string>(resolve => {
+    const workers = navigator.serviceWorker
+    let channel: MessageChannel
     const finish = (value: string) => {
       clearTimeout(timeout)
+      workers.removeEventListener('controllerchange', changed)
       channel.port1.close()
       resolve(value)
     }
+    const send = (target: ServiceWorker) => {
+      channel = new MessageChannel()
+      channel.port1.onmessage = e => finish(e.data)
+      try {
+        target.postMessage({ type: 'opentodo-app', check: true }, [channel.port2])
+      } catch { finish('unavailable') }
+    }
+    const changed = () => {
+      channel.port1.close()
+      if (workers.controller) send(workers.controller)
+      else finish('unavailable')
+    }
     const timeout = setTimeout(() => finish('unavailable'), 25_000)
-    channel.port1.onmessage = e => finish(e.data)
-    try {
-      worker.postMessage({ type: 'opentodo-app', check: true }, [channel.port2])
-    } catch { finish('unavailable') }
+    workers.addEventListener('controllerchange', changed)
+    send(worker)
   })
   if (outcome === 'refused') return 'refused'
   if (outcome !== 'unchanged' && outcome !== 'installed') return 'unknown'
@@ -83,14 +95,26 @@ async function ask(worker: ServiceWorker): Promise<Result> {
 export async function checkRelease(): Promise<Result> {
   if (navigator.onLine === false) return 'offline'
   try {
-    const worker = navigator.serviceWorker?.controller
-    if (worker) return await ask(worker)
+    const workers = navigator.serviceWorker
+    // The previous worker recognizes 'check' but cannot reply on a message port.
+    // During handover bind the signed response to the exact staged bytes.
+    const record = workers?.controller ? await loadTrust() : null
+    const worker = workers?.controller
+    if (worker && (!record?.current || record.current.meteor !== undefined)) return await ask(worker)
     const response = await fetch('/' + MANIFEST_PATH, {
       cache: 'no-store', credentials: 'same-origin', redirect: 'error', signal: AbortSignal.timeout(15_000),
     })
     if (!response.ok) return 'unknown'
     const list = parseList(await response.text())
-    if (!list || list.manifest.build || !('signer' in await verifyList(list, __APP_KEYS__))) return 'refused'
+    const trusted = worker && record ? record.keys : __APP_KEYS__
+    if (!list || list.manifest.build || !('signer' in await verifyList(list, trusted))) return 'refused'
+    if (worker && record?.current) {
+      if (await sha256Hex(list.payload) !== record.current.payloadHash) {
+        worker.postMessage({ type: 'opentodo-app', check: true })
+        return 'unknown'
+      }
+      return fromTrust({ ...record, current: { ...record.current, meteor: list.manifest.meteor } })
+    }
     return candidate(list.manifest.meteor, list.manifest.version)
   } catch { return 'unknown' }
 }

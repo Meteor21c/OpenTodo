@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { click, render, waitFor } from '../../ui/test-utils'
 import type { TrustRecord } from '../../lib/appTrust'
+import * as trust from '../../lib/appTrust'
 import { writeString } from '../../lib/deviceStorage'
 import { available, candidate, checkRelease, current, deferRelease, deferred, fromTrust, releaseText } from './release'
 import ReleaseNotice, { ReleaseCard } from './ReleaseNotice'
@@ -20,6 +21,7 @@ afterEach(() => {
   writeString('meteor.updateDeferred', null)
   writeString('meteor.releaseSeen', null)
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
 describe('Meteor stable distribution', () => {
@@ -41,6 +43,23 @@ describe('Meteor stable distribution', () => {
     expect(deferred(next.build, 101)).toBe(true)
     expect(deferred(current.build, 101)).toBe(false)
     expect(deferred(next.build, 100 + 6 * 3600_000)).toBe(false)
+  })
+  it('resends an in-flight manual check when a new worker takes over', async () => {
+    const old = { postMessage: vi.fn() }
+    const workers = Object.assign(new EventTarget(), { controller: old })
+    vi.spyOn(trust, 'loadTrust').mockResolvedValue(record)
+    vi.stubGlobal('navigator', { onLine: true, serviceWorker: workers })
+    const result = checkRelease()
+    await waitFor(() => old.postMessage.mock.calls.length === 1)
+    const updated = vi.fn((_: unknown, ports: MessagePort[]) => {
+      ports[0].postMessage('installed')
+      ports[0].close()
+    })
+    workers.controller = { postMessage: updated }
+    workers.dispatchEvent(new Event('controllerchange'))
+    expect(await result).toEqual(next)
+    workers.dispatchEvent(new Event('controllerchange'))
+    expect(updated).toHaveBeenCalledTimes(1)
   })
   it('does not make a network request while offline', async () => {
     const fetch = vi.fn()
