@@ -226,7 +226,13 @@ test('Meteor web and desktop assets match the separately reviewed distribution i
   const web = sizes.map(size => `deploy/meteor/icons/icon-${size}.png`)
   const desktop = ['32x32.png', '128x128.png', '128x128@2x.png', 'icon.icns', 'icon.ico', 'tray.png']
     .map(name => 'desktop/src-tauri/icons/' + name)
-  assert.deepEqual(Object.keys(meteor).sort(), ['deploy/meteor/identity.svg', ...web, ...desktop].sort())
+  const extra = ['deploy/meteor/icons/maskable-512.png', 'desktop/artwork/meteor-calendar.png']
+  assert.deepEqual(Object.keys(meteor).sort(), ['deploy/meteor/identity.svg', ...web, ...desktop, ...extra].sort())
+  const mask = read(extra[0])
+  assert.deepEqual([mask.readUInt32BE(16), mask.readUInt32BE(20)], [512, 512])
+  const favicon = read('deploy/meteor/identity.svg').toString()
+  assert.match(favicon, /href="data:image\/png;base64,[A-Za-z0-9+/=]+"/)
+  assert.notEqual(sha256(mask), sha256(read(web[2])), 'the maskable tile needs a solid background')
   for (const [path, digest] of Object.entries(meteor)) assert.equal(sha256(read(path)), digest, path)
   for (const [index, file] of web.entries()) {
     const png = read(file)

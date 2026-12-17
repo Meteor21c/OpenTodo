@@ -32,7 +32,7 @@ function meteorIdentity(): Plugin {
       for (const [name, file] of Object.entries({
         'apple-touch-icon.png': 'icons/icon-180.png', 'favicon.svg': 'identity.svg',
         'pwa-192.png': 'icons/icon-192.png', 'pwa-512.png': 'icons/icon-512.png',
-        'pwa-maskable-512.png': 'icons/icon-512.png',
+        'pwa-maskable-512.png': 'icons/maskable-512.png',
       })) fs.copyFileSync(path.join(from, file), path.join(dir, name))
     },
   }
