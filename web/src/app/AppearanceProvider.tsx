@@ -20,7 +20,7 @@ type Source = 'builtin' | 'custom' | 'instance'
 import { useCustomThemeStamp } from '../lib/theme/customStamp'
 import { readThemeCache, type AppliedTheme, type ThemeCache } from '../lib/theme/apply'
 
-export function AppearanceProvider({ children }: { children: ReactNode }) {
+export function AppearanceProvider({ children, meteor = false }: { children: ReactNode; meteor?: boolean }) {
   // undefined while loading (keep what appearance.js applied); null when there is no row (the defaults).
   const row = useUserPrefsRow()
   const a = row === undefined ? null : readAppearance(row)
@@ -30,7 +30,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   const density = a?.density
   // The server's themes (theme-instance-default D3): a side following the server default, or one of its themes, re-resolves when they change.
   const inst = useInstanceThemes()
-  const choices = row === undefined ? null : readThemeChoices(row, null, null, inst)
+  // The workspace supplies its own palette. Keep stored theme selections for
+  // other clients without leaking their tokens into inner screens and overlays.
+  const choices = meteor || row === undefined ? null : readThemeChoices(row, null, null, inst)
   const lightId = choices?.light.status === 'theme' ? choices.light.id : null
   const darkId = choices?.dark.status === 'theme' ? choices.dark.id : null
   const sourceOf = (c: SideChoice | undefined): Source => (c?.custom ? 'custom' : c?.instance ? 'instance' : 'builtin')

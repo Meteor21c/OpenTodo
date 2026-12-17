@@ -217,20 +217,21 @@ export function scopeOf(section: SettingsSection, page?: SettingsPage | null): S
 }
 
 /** The sections this user may see, in list order. */
-export function visibleSections(user: User): SettingsSection[] {
-  return SETTINGS_SECTIONS.filter((s) => !s.visible || s.visible(user))
+export function visibleSections(user: User, appearance?: SettingsSection): SettingsSection[] {
+  const sections = SETTINGS_SECTIONS.filter((s) => !s.visible || s.visible(user))
+  return appearance ? sections.map(s => s.id === 'appearance' ? appearance : s) : sections
 }
 
 /** Visible sections grouped for the list; empty groups are omitted. */
-export function groupedSections(user: User): { group: (typeof SETTINGS_GROUPS)[number]; sections: SettingsSection[] }[] {
-  const visible = visibleSections(user)
+export function groupedSections(user: User, appearance?: SettingsSection): { group: (typeof SETTINGS_GROUPS)[number]; sections: SettingsSection[] }[] {
+  const visible = visibleSections(user, appearance)
   return SETTINGS_GROUPS.map((group) => ({ group, sections: visible.filter((s) => s.group === group.id) })).filter((g) => g.sections.length > 0)
 }
 
 /** The section to show for a route's section id, or null (no id, unknown, or not visible to this role). */
-export function resolveSection(user: User, id: SettingsSectionId | undefined): SettingsSection | null {
+export function resolveSection(user: User, id: SettingsSectionId | undefined, appearance?: SettingsSection): SettingsSection | null {
   if (!id) return null
-  return visibleSections(user).find((s) => s.id === id) ?? null
+  return visibleSections(user, appearance).find((s) => s.id === id) ?? null
 }
 
 /** The section `/settings` opens from 1024 px, and the one an unknown or hidden id falls back to. */

@@ -38,7 +38,7 @@ import { hasScope, useShortcutDispatcher, useShortcutScope } from './shortcuts'
 import { closePanelIfStale, panelTaskId, usePanel, usePanelCovering } from './panel'
 import { currentAddress, openTaskPage, settleTrail } from './taskTrail'
 import { AddButton, FramedChrome, TAB_BAR_ROOM, TabBar } from './TabBar'
-import { useFrameState } from './nativeFrame'
+import { useMeteorPresentation } from './meteor/presentation'
 import { PHONE_BAR_FRAME, PHONE_BAR_LINE, hasPhoneChrome } from './phoneFrame'
 import { usePhoneOwnBar } from '../phone/chrome'
 import { usePhoneChrome } from './useScrollDirection'
@@ -64,7 +64,7 @@ import { closeConnections, useConnectionsRequest } from './signals'
 import { assistantStatus, openAssistant, refreshAssistantStatus, showLauncher, useAssistantOpen, useAssistantStatus } from '../lib/assistantStatus'
 import { t } from '../lib/i18n'
 import { onRootBack } from '../lib/shell'
-import { meteorDesktopBuild, meteorPhoneBuild, meteorRequest, meteorSelection } from '../lib/meteorRequest'
+import { meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useRunningRepair } from '../lib/timeEntries'
 import { TrackingPill } from './TrackingIndicator'
 import { BreakReminder } from './focus/BreakReminder'
@@ -108,12 +108,6 @@ function ListScreen({ route, user, phoneUi, onMenu, meteor }: { route: ListRoute
 function PhoneOr({ on, onMenu, children }: { on: boolean; onMenu: () => void; children: ReactNode }) {
   // Its chunk is fetched only below 768 px; the screens mount once it is here.
   return on ? <Suspense fallback={null}><PhoneChrome onMenu={onMenu}>{children}</PhoneChrome></Suspense> : <>{children}</>
-}
-/** Whether the phone UI's screens are shown: the window is a phone's, narrower than 768 px (phone-ui-only). */
-function usePhoneUi(): boolean {
-  // What the "New phone screens" switch stored: the switch is gone and nothing reads it, so it leaves the device (phone-ui-only D2).
-  useEffect(() => removeItem('opentodo.phoneUi'), [])
-  return !useMediaQuery(DESKTOP_HEADER_QUERY)
 }
 // Pull to sync (pull-to-sync): the gesture and its mark load only on a touch device, where a pull is possible; a mouse
 // or a trackpad never loads them, and a chunk that is gone just leaves the gesture out.
@@ -291,13 +285,16 @@ function scrollerRoom(phoneChrome: boolean, addRoom: boolean): CSSProperties | u
 
 function useMeteorHome(user: User, route: ReturnType<typeof useRoute>) {
   const today = route.view === 'today'
-  const phoneUi = usePhoneUi()
-  const framed = useFrameState()
+  const { phoneUi, framed, meteor } = useMeteorPresentation()
+  // Retire the old phone UI trial flag on this device (phone-ui-only D2).
+  useEffect(() => removeItem('opentodo.phoneUi'), [])
   const { current, all } = useWorkspaceState()
-  const available = phoneUi ? meteorPhoneBuild() : meteorDesktopBuild()
-  const meteor = available && !framed.hosted && !framed.sidebar
   useEffect(() => { meteorSelection.set({ day: null }) }, [user.id, current, all])
   useEffect(() => { if (!today) meteorSelection.set({ day: null }) }, [today])
+  // Saved editor links land on the controls used by this presentation.
+  useEffect(() => {
+    if (meteor && route.view === 'theme-editor') navigate({ view: 'settings', section: 'appearance', page: 'theme' }, { replace: true })
+  }, [meteor, route.view])
   const hub = meteor && (route.view === 'projects' || route.view === 'assigned') && route.overview ? route.view : null
   return { phoneUi, framed, meteor, meteorDay: meteor && today, hub }
 }
@@ -484,8 +481,8 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
           {!on(ROUTE_FEATURES[route.view]) ? <Suspense fallback={null}><FeatureOff id={ROUTE_FEATURES[route.view]!} /></Suspense> : route.view === 'help' ? (
             <Suspense fallback={<p className="px-4 py-6 text-body text-muted" role="status">{t('Loading help…')}</p>}><HelpView page={route.page} q={route.q} /></Suspense>
           ) : route.view === 'settings' ? (
-            <Suspense fallback={SCREEN_LOADING}><SettingsView user={user} onLogout={onLogout} section={route.section} page={route.page} anchor={route.anchor} /></Suspense>
-          ) : route.view === 'theme-editor' ? <Suspense fallback={null}><ThemeEditorPage id={route.id} /></Suspense> : route.view === 'import' ? (
+            <Suspense fallback={SCREEN_LOADING}><SettingsView user={user} meteor={meteor} onLogout={onLogout} section={route.section} page={route.page} anchor={route.anchor} /></Suspense>
+          ) : route.view === 'theme-editor' ? (meteor ? null : <Suspense fallback={null}><ThemeEditorPage id={route.id} /></Suspense>) : route.view === 'import' ? (
             <Suspense fallback={SCREEN_LOADING}><ImportScreen /></Suspense>
           ) : route.view === 'labels' ? (
             <LabelsView route={route} />

@@ -1,0 +1,71 @@
+/* Only the two Meteor appearance pages use these compact, grouped controls. */
+.mt-appearance {container-type:inline-size}
+.mt-appearance .mt-look-group + .mt-look-group {margin-top:1.5rem}
+.mt-look-group h2 {font-size:.875rem;font-weight:600;margin:0 0 .65rem 2px}
+.mt-look-note {font-size:.875rem;line-height:1.6;color:var(--soft);margin-bottom:1.125rem}
+.mt-look-rows {
+  background:var(--base); border:1px solid var(--hair); border-radius:19px;
+  padding-inline:1.25rem; box-shadow:0 3px 20px var(--drop)
+}
+.mt-look-rows [data-setting-row] {gap:1rem;min-height:3.75rem;padding: .875rem 0}
+.mt-look-rows [data-setting-row] + [data-setting-row] {border-top:1px solid var(--hair)}
+.mt-look-rows [data-setting-row] label,.mt-look-rows [data-setting-row] .text-body {font-size:.9375rem;font-weight:520}
+.mt-look-rows [data-setting-row] p {font-size:.8125rem;margin-top:3px}
+.mt-look-rows :is(select,button) {font-size:.875rem}
+.mt-look-rows [data-setting-control] {min-width:0}
+.mt-look-rows [data-setting-control] select {min-width:7.5rem;max-width:100%;border-radius:10px}
+.mt-look-rows [role=radiogroup],.mt-appearance .mt-segment {
+  top:0; margin:0; padding:3px; gap:3px; border:0; background:var(--tone); border-radius:12px;
+  display:flex; flex-wrap:wrap
+}
+.mt-look-rows [role=radiogroup] button,.mt-appearance .mt-segment button {
+  flex:1 1 auto; padding:6px 14px; min-height:32px; line-height:1.4; color:var(--soft); border-radius:9px;
+  background:transparent; white-space:nowrap; text-align:center
+}
+.mt-look-rows [role=radiogroup] [aria-checked=true],.mt-appearance .mt-segment [aria-pressed=true] {
+  background:var(--base); color:var(--fg); font-weight:600; box-shadow:0 1px 4px #10214722
+}
+.mt-look-rows button:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+.mt-appearance .mt-swatches {margin:0;flex-wrap:wrap;gap:3px}
+.mt-appearance .mt-swatches span {width:26px;height:26px}
+.mt-appearance .mt-swatches [aria-pressed=true] span {outline:2px solid var(--blue);outline-offset:3px}
+.mt-look-preview {
+  position:relative;isolation:isolate;margin:0 -1.25rem;overflow:hidden;border-radius:18px 18px 0 0;
+  background:linear-gradient(to bottom,var(--tint),var(--base));padding:2.65rem 1rem 1rem
+}
+.mt-look-preview img {position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.mt-look-preview>div {
+  display:grid;grid-template-columns:repeat(7,minmax(0,1fr));max-width:27rem;background:var(--glass);
+  backdrop-filter:blur(14px);margin:auto;border-radius:18px;padding:.6rem .3rem;box-shadow:0 2px 10px var(--drop)
+}
+.mt-look-preview span {display:grid;justify-items:center;gap:4px;color:var(--soft);font-size:.75rem}
+.mt-look-preview b {display:grid;place-items:center;font-weight:560;font-size:min(.94rem,6.2cqi);color:var(--fg);width:min(1.875rem,11cqi);aspect-ratio:1;border-radius:50%}
+.mt-look-preview [data-today] {background:var(--solid);color:white;box-shadow:0 2px 5px var(--drop)}
+@container (max-width: 32rem) {
+  .mt-look-rows {padding-inline:1rem}
+  .mt-look-preview {margin-inline:-1rem;padding:2rem .75rem .875rem}
+  .mt-look-rows [data-setting-row] {grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.625rem}
+  .mt-look-rows :is(#appearance-mode,#appearance-theme,#task-open,#row-click) {grid-template-columns:minmax(0,1fr)}
+  .mt-look-rows :is(#appearance-mode,#appearance-theme,#task-open,#row-click) [data-setting-control]>* {width:100%}
+  .mt-appearance .mt-swatches {justify-content:space-between}
+  .mt-look-rows [role=radiogroup] button,.mt-appearance .mt-segment button {padding-inline:.65rem}
+}
+@container (max-width: 32rem) {
+  .mt-appearance .mt-look-group + .mt-look-group {margin-top:1.125rem}
+  .mt-look-rows [data-setting-row] {min-height:3.375rem;padding-block:.625rem}
+  .mt-look-rows [data-setting-row]#appearance-mode {padding-top:.875rem}
+}
+@container (min-width: 21rem) and (max-width: 32rem) {
+  .mt-look-rows #appearance-theme[data-setting-row] {grid-template-columns:minmax(0,1fr) auto}
+  .mt-look-rows #appearance-theme [data-setting-control] {justify-content:flex-end}
+}
+@container (max-width: 15rem) {
+  .mt-look-rows [data-setting-row]:not([data-setting-inline]) {grid-template-columns:minmax(0,1fr)}
+  .mt-look-rows [data-setting-control] select {min-width:0;width:100%}
+  .mt-look-rows [role=radiogroup] {width:100%}
+  .mt-appearance .mt-swatches {gap:0}
+}
+@media (pointer:coarse) {
+  .mt-look-rows [role=radiogroup] button,.mt-appearance .mt-segment button {min-height:40px}
+  .mt-appearance .mt-swatches button {min-width:44px;min-height:44px}
+}

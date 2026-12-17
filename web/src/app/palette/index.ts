@@ -9,7 +9,8 @@ import { originText } from '../../lib/originText'
 import { originOf } from '../../lib/taskOrigin'
 import type { Label, Project, Task, User, View } from '../../lib/types'
 import { navigate } from '../router'
-import { SETTINGS_SECTIONS, visibleSections } from '../settingsSections'
+import type { MeteorSettings } from '../meteor/appearanceSettings'
+import { visibleSections } from '../settingsSections'
 import { openSetting, visibleEntries } from '../settingsIndex'
 import { openTaskInList } from '../signals'
 import type { Entry } from './entries'
@@ -21,6 +22,7 @@ export interface IndexSource {
   labels: readonly Label[]
   views: readonly View[]
   user: User | null
+  meteor?: MeteorSettings
   today?: string
   /** The name of another workspace an entry belongs to, shown as its marker (workspaces "Palette crosses workspaces"); undefined for the current one. */
   elsewhere?: (kind: 'task' | 'project', row: Task | Project) => string | undefined
@@ -61,6 +63,7 @@ export function makeTaskEntry(projects: readonly Project[], today?: string, else
 
 /** Entries in kind order (tasks, projects, labels, views, settings); open before completed, live before archived. */
 export function buildEntries(src: IndexSource): Entry[] {
+  const sections = src.user ? visibleSections(src.user, src.meteor?.section) : []
   const byId = new Map(src.projects.map((p) => [p.id, p]))
   const live = (task: Task) => !task.deleted_at
   const taskEntry = makeTaskEntry(src.projects, src.today, src.elsewhere, inboxParents(src.tasks))
@@ -83,13 +86,15 @@ export function buildEntries(src: IndexSource): Entry[] {
       kind: 'view', key: `view:${v.id}`, label: v.name, secondary: v.kind === 'dashboard' ? t('Dashboard') : t('Saved view'),
       ...(v.icon ? { catalogueIcon: v.icon } : {}), run: () => navigate({ view: 'view', id: v.id }),
     })),
-    ...(src.user ? visibleSections(src.user) : []).map((s): Entry => ({
+    // Commands already include a direct link to Meteor appearance. A second
+    // overview matching its description would precede the exact control.
+    ...sections.filter(s => !src.meteor || s.id !== 'appearance').map((s): Entry => ({
       kind: 'settings', key: `settings:${s.id}`, label: t('Settings: {section}', { section: s.label }), secondary: s.description(src.user!), icon: s.icon,
       run: () => navigate({ view: 'settings', section: s.id }),
     })),
     // Individual settings (settings-navigation "Settings search"): the same index as the settings list's search.
-    ...(src.user ? visibleEntries(src.user) : []).map((e): Entry => {
-      const section = SETTINGS_SECTIONS.find((s) => s.id === e.section)!
+    ...(src.user ? visibleEntries(src.user, src.meteor) : []).map((e): Entry => {
+      const section = sections.find((s) => s.id === e.section)!
       const page = e.page ? section.pages?.find((p) => p.id === e.page) : undefined
       const parts = [t('Settings'), section.label]
       if (page && page.label !== e.label) parts.push(page.label)

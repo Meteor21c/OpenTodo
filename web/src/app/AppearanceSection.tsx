@@ -101,7 +101,7 @@ function roving<T>(e: KeyboardEvent, items: readonly T[], current: T, choose: (v
   focus(next)
 }
 
-function Segmented<T extends string>({ label, items, labels, value, onChange, testId }: {
+export function Segmented<T extends string>({ label, items, labels, value, onChange, testId }: {
   label: string; items: readonly T[]; labels: Record<T, string>; value: T; onChange: (v: T) => void; testId: string
 }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([])

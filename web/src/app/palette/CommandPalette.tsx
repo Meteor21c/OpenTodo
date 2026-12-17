@@ -155,7 +155,7 @@ export default function CommandPalette({ user, onClose, showShortcuts, initialMo
   }, [route, user, today, list, task, query, vimEnabled, showShortcuts, projects, memberships, views, labels, tasks, startView, sectionInfo, prefs, agentExclusions, reviewEvery, workspaceState, missedBlocks, earlier, habitsOn, history, features, review, finding])
 
   const taskEntry = useMemo(() => makeTaskEntry(projects, today), [projects, today])
-  const entities = usePaletteEntities(user, today, projects, labels, views, tasks)
+  const entities = usePaletteEntities(user, today, projects, labels, views, tasks, meteor)
   const content = useMemo(() => finding ? searchContent(entities, scope) : entities, [finding, entities, scope])
   const commandsMode = bar === 'commands'
   const category = useMemo(() => finding && !commandsMode ? categoryResults(typed, content, labels, tasks) : null,

@@ -2,6 +2,7 @@ import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } fr
 import { lazy, preloadable } from '../lib/lazy'
 import { Button, ErrorText, Skeleton } from '../ui'
 import { AppearanceProvider } from './AppearanceProvider'
+import { useMeteorPresentation } from './meteor/presentation'
 import { DateTimePrefsProvider } from './DateTimePrefsProvider'
 import { LanguageProvider } from './LanguageProvider'
 import { useLanguageVersion, t } from '../lib/i18n'
@@ -139,7 +140,19 @@ function ColdStart({ route }: { route: Route }) {
   )
 }
 
+// Resume an invitation after sign-in. Only clients with the theme library
+// can consume a pending import, so a hidden editor never takes over the app.
+function usePendingLinks(phase: Phase['kind'], view: Route['view'], meteor: boolean) {
+  useEffect(() => {
+    if (phase !== 'ready' || view === 'project-invite' || view === 'workspace-invite') return
+    const token = takePendingInvite()
+    if (token) navigate(token.startsWith('otw_') ? { view: 'workspace-invite', token } : { view: 'project-invite', token }, { replace: true })
+    else if (!meteor) void followPendingThemeLink()
+  }, [phase, view, meteor])
+}
+
 export function App() {
+  const { meteor } = useMeteorPresentation()
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' })
   const route = useRoute()
   const sync = useSyncStatus()
@@ -249,19 +262,12 @@ export function App() {
   // Another tab signed out and cleared the local data: this one reloads to the sign-in screen.
   useEffect(() => onSignOutElsewhere(() => window.location.reload()), [])
 
-  // A visitor who went to sign in from a project invite link or a theme link (possibly
-  // through the identity provider, which returns to /) comes back to it (theme-library D3).
-  useEffect(() => {
-    if (phase.kind !== 'ready' || route.view === 'project-invite' || route.view === 'workspace-invite') return
-    const token = takePendingInvite()
-    if (token) navigate(token.startsWith('otw_') ? { view: 'workspace-invite', token } : { view: 'project-invite', token }, { replace: true }); else void followPendingThemeLink()
-  }, [phase.kind, route.view])
-
+  usePendingLinks(phase.kind, route.view, meteor)
   const logout = useSignOut(refresh)
 
   // ReauthHost answers `reauth_required` on any screen (OpenSpec `mfa-totp`).
   return (
-    <AppearanceProvider>
+    <AppearanceProvider meteor={meteor}>
       <LanguageProvider>
         <DateTimePrefsProvider>
           <ReauthHost />

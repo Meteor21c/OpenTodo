@@ -12,7 +12,7 @@ import { Icon } from '../ui'
 import { followLink } from './settingsLinks'
 import { openSetting } from './settingsIndex'
 import { routePath, type SettingsSectionId } from './router'
-import { groupedSections } from './settingsSections'
+import { groupedSections, type SettingsSection } from './settingsSections'
 
 export interface AttentionItem {
   id: 'backups' | 'outgoing-email' | 'mfa' | 'push'
@@ -78,7 +78,7 @@ function useHomeState(user: User, online: boolean, hosted: boolean, override?: H
   return override ?? state
 }
 
-export function SettingsHome({ user, stateOverride, onlineOverride }: { user: User; stateOverride?: HomeState; onlineOverride?: boolean }) {
+export function SettingsHome({ user, stateOverride, onlineOverride, appearance }: { user: User; appearance?: SettingsSection; stateOverride?: HomeState; onlineOverride?: boolean }) {
   const netOnline = useOnline()
   const online = onlineOverride ?? netOnline
   const hosted = useHosted()
@@ -119,7 +119,7 @@ export function SettingsHome({ user, stateOverride, onlineOverride }: { user: Us
       )}
 
       <div className="grid gap-6 sm:grid-cols-2" data-settings-home-groups>
-        {groupedSections(user).map(({ group, sections }) => (
+        {groupedSections(user, appearance).map(({ group, sections }) => (
           <section key={group.id} aria-labelledby={`home-group-${group.id}`} className="space-y-2" data-settings-home-group={group.id}>
             <h2 id={`home-group-${group.id}`} className="text-h3 font-semibold text-strong">{group.label}</h2>
             <ul className="divide-y divide-(--ot-border) border-y border-soft">

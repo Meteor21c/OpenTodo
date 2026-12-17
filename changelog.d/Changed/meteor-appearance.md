@@ -1,0 +1,1 @@
+- Meteor web settings now use the same colours and Today background as the workspace. List and detail options have their own page. Settings search and commands no longer offer the old sidebar or theme controls.

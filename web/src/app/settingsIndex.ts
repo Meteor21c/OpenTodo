@@ -3,12 +3,14 @@
 // SETTINGS_SECTIONS so every settings card and row is findable without a second
 // hand-kept list. The settings search field and the command palette read the
 // same index.
+import type { MeteorSettings } from './meteor/appearanceSettings'
+import { createSignal } from '../lib/store'
 import { getHosted } from '../lib/hosted'
 import { t } from '../lib/i18n'
 import { SETTINGS_COPY, type CardCopyEntry, type CopyText, type SettingsCopyId } from '../lib/settingsCopy'
 import type { User } from '../lib/types'
 import { prepare, prepareQuery } from '../ui'
-import { navigate, type Route, type SettingsSectionId } from './router'
+import { navigate, routePath, type Route, type SettingsSectionId } from './router'
 import { resolveSection, SETTINGS_SECTIONS, type SettingsSection, visiblePages, visibleSections } from './settingsSections'
 
 export interface SettingsEntry {
@@ -299,14 +301,15 @@ function materialize(r: RawSettingsEntry): SettingsEntry {
 }
 
 /** The entries this user may open, in section order. */
-export function visibleEntries(user: User): SettingsEntry[] {
-  const sections = visibleSections(user)
+export function visibleEntries(user: User, meteor?: MeteorSettings): SettingsEntry[] {
+  const sections = visibleSections(user, meteor?.section)
   const order = new Map(sections.map((s, i) => [s.id, i]))
   const hosted = getHosted()
   const out = RAW_INDEX
-    .filter((e) => order.has(e.section) && (!e.visible || e.visible(user)) &&
+    .filter((e) => (!meteor || e.section !== 'appearance') && order.has(e.section) && (!e.visible || e.visible(user)) &&
       (e.hosted === 'managed' ? !hosted : e.hosted === 'only' ? hosted : true))
     .map(materialize)
+  if (meteor) out.push(...meteor.entries)
   out.sort((a, b) => (order.get(a.section) ?? 99) - (order.get(b.section) ?? 99))
   return out
 }
@@ -345,16 +348,16 @@ function wordTier(
  * Ranked by best field per word: label word prefix (5) > label substring (4) >
  * keyword (3) > description (2) > section/page name (1); ties keep section order.
  */
-export function searchSettingsRanked(query: string, user: User): RankedSettingHit[] {
+export function searchSettingsRanked(query: string, user: User, meteor?: MeteorSettings): RankedSettingHit[] {
   const q = prepareQuery(query)
   if (!q.q) return []
-  const sections = visibleSections(user)
+  const sections = visibleSections(user, meteor?.section)
   const sectionById = new Map(sections.map((s) => [s.id, s]))
   const pageLabels = new Map<string, string>()
   for (const s of sections) {
     for (const p of visiblePages(user, s)) pageLabels.set(`${s.id}/${p.id}`, p.label)
   }
-  const entries = visibleEntries(user)
+  const entries = visibleEntries(user, meteor)
   const hits: (RankedSettingHit & { index: number })[] = []
   entries.forEach((entry, index) => {
     const section = sectionById.get(entry.section)
@@ -390,7 +393,13 @@ export function entryRoute(user: User, e: Pick<SettingsEntry, 'section' | 'page'
  * opens the sub-page, or the section, that holds it. Matches a sub-page id, a
  * page's earlier wrapper ids, then the index's anchors (same section first).
  */
-export function anchorTarget(user: User, section: SettingsSectionId, anchor: string): { section: SettingsSectionId; page?: string; anchor?: string } | null {
+export function anchorTarget(user: User, section: SettingsSectionId, anchor: string, meteor?: MeteorSettings): { section: SettingsSectionId; page?: string; anchor?: string } | null {
+  if (meteor && section === 'appearance') {
+    const match = meteor.entries.find(e => e.anchor === anchor)
+    if (match) return { section, page: match.page, anchor }
+    if (anchor.startsWith('sidebar-') || anchor === 'task-details-heading') return { section, page: 'layout' }
+    if (anchor.startsWith('appearance-')) return { section, page: 'theme' }
+  }
   const own = SETTINGS_SECTIONS.find((s) => s.id === section)
   const byPage = own?.pages?.find((p) => p.id === anchor || p.anchors?.includes(anchor))
   if (byPage) return { section, page: byPage.id, ...(byPage.id === anchor || byPage.anchors?.[0] === anchor ? {} : { anchor }) }
@@ -405,6 +414,8 @@ export function anchorTarget(user: User, section: SettingsSectionId, anchor: str
 // (settings search, the palette, in-app links): handed over out of band because
 // the address carries only the section and sub-page.
 let pending: string | null = null
+// A result on the current page has no route change to retrigger focus.
+export const refocusSetting = createSignal()
 
 export function requestSettingsFocus(anchor: string): void {
   pending = anchor
@@ -419,5 +430,7 @@ export function takeSettingsFocus(): string | null {
 /** Opens the page that holds a setting, scrolled to it (settings search, the palette, in-app links). */
 export function openSetting(user: User, e: Pick<SettingsEntry, 'section' | 'page'> & { anchor?: string }): void {
   if (e.anchor) requestSettingsFocus(e.anchor)
-  navigate(entryRoute(user, e))
+  const route = entryRoute(user, e)
+  if (e.anchor && typeof location !== 'undefined' && location.pathname === routePath(route)) refocusSetting.notify()
+  navigate(route)
 }

@@ -162,3 +162,41 @@ export const unread = '有未读消息'
 export const messages = '消息与邀请'
 export const loginLine = '把想做的事，安排到合适的时间。'
 export const collab = '协作'
+
+// The same titles and destinations are used in Settings and in Commands.
+export const appearanceTitle = '外观'
+export const displayPage = '显示与反馈'
+export const listsPage = '清单与详情'
+export const appearanceSummary = '颜色、背景、文字大小和清单显示'
+export const listSummary = '适用于项目、分类和其他事项列表。单独设置过的列表会保留自己的显示方式。'
+export const detailGroup = '打开事项'
+export const displayGroup = '显示'
+export const feedbackGroup = '操作反馈'
+export const deviceGroup = '仅此设备'
+export const listGroup = '清单显示'
+export const modeNames = { auto: '跟随系统', light: '浅色', dark: '深色' }
+export const accentNames = ['蓝色', '紫色', '绿色', '橙色']
+export const customColor = '自定义颜色'
+export const textSizeNames = { default: '默认', large: '大', larger: '更大', largest: '最大' }
+export const densityNames = { comfortable: '舒适', compact: '紧凑' }
+export const taskRowNames = { line: '单行', detailed: '详细' }
+export const circleNames = { filled: '实心', outline: '空心' }
+export const detailNames = { page: '独立页面', panel: '侧边面板', dialog: '对话框' }
+export const clickNames = { select: '先选中，再编辑标题', open: '打开详情' }
+export const defaultClick = (name: string) => '默认（' + name + '）'
+export const appearanceRows = {
+  mode: ['显示模式', '', '主题 浅色 深色 夜间 跟随系统 light dark system theme'],
+  theme: [accent, '', '颜色 配色 自定义 蓝色 紫色 绿色 橙色 accent color colour'],
+  sky: [sky, deviceGroup, '壁纸 首页 背景 wallpaper background'],
+  textSize: ['文字大小', deviceGroup, '字号 字体 放大 text size font'],
+  zoom: ['双指缩放', deviceGroup, '手势 缩放 pinch zoom'],
+  completionSound: ['完成事项时播放提示音', '', '声音 音效 完成任务 sound'],
+  haptics: ['触感反馈', '', '振动 震动 haptic feedback'],
+  density: ['列表间距', '', '紧凑 舒适 密度 行距 density compact'],
+  rows: ['事项信息', '详细模式会显示父事项、日期和标签。', '任务行 单行 详细 task rows'],
+  priorityCircles: ['优先级圆圈', '用于 P1 和 P2 事项。', '实心 空心 priority circles'],
+  titles: ['显示完整标题', '长标题在列表和看板中自动换行。', '任务标题 换行 省略 title wrap'],
+  deadlineDates: ['用日期显示截止时间', '用具体日期替换倒计时。', '截止日期 倒计时 deadline dates'],
+  open: ['详情打开方式', '', '任务详情 侧边面板 对话框 页面 task details panel dialog'],
+  click: ['单击列表中的事项', '', '鼠标 点击 选中 编辑标题 row click'],
+} as const

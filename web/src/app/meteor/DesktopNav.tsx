@@ -1,12 +1,10 @@
 import * as words from './messages'
 import { useMemo, useState } from 'react'
-import { setAppearance, setCustomAccent } from '../../lib/appearance'
-import { act } from '../actionError'
+import { AccentChoices, ModeChoices, setBackdrop } from './LookControls'
 import { useFeatures } from '../../lib/features'
 import { useHabitsEnabled } from '../../lib/habitPrefs'
 import { useLabels, useWorkspaceState } from '../../lib/localData'
 import { categoryColor, monthDays, moveMonth, weekNames } from '../../lib/meteorAgenda'
-import { colors, look } from '../../lib/meteorLook'
 import { meteorSelection } from '../../lib/meteorRequest'
 import type { User } from '../../lib/types'
 import { inToday } from '../../lib/views'
@@ -141,18 +139,9 @@ export default function DesktopNav({ user, route, folded, toggle, close, search,
       <div className="mt-person"><b>{user.name || words.brand}</b><span>{user.email}</span></div>
       <StatusCards user={user} visit={visit} />
       <div className="mt-options">
-        <div className="mt-segment">{(['auto', 'light', 'dark'] as const).map((mode, i) =>
-          <button key={mode} aria-pressed={theme.mode === mode} onClick={() => {
-              look.set({ ...theme, mode })
-              act(setAppearance('theme_mode', mode === 'auto' ? 'system' : mode))
-            }}>
-            {['跟随系统', '浅色', '深色'][i]}
-          </button>)}</div>
-        <div className="mt-option">{words.accent}<div className="mt-swatches">{colors.map((accent, i) =>
-          <button key={accent} aria-label={['蓝色', '紫色', '绿色', '橙色'][i]} aria-pressed={theme.accent === accent}
-            onClick={() => { look.set({ ...theme, accent }); act(setCustomAccent(accent)) }}><span style={{ background: accent }}>
-              {theme.accent === accent && <Icon name="check" size={16} />}</span></button>)}</div></div>
-        <button className="mt-option" role="switch" aria-checked={theme.sky} onClick={() => look.set({ ...theme, sky: !theme.sky })}>
+        <ModeChoices theme={theme} />
+        <div className="mt-option">{words.accent}<AccentChoices theme={theme} /></div>
+        <button className="mt-option" role="switch" aria-checked={theme.sky} onClick={() => setBackdrop(!theme.sky)}>
           {words.sky}<span className="mt-switch" /></button>
       </div>
       </>}

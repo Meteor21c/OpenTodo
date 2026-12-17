@@ -17,7 +17,7 @@ import { navigate, type Route } from '../router'
 import { NotificationBell } from '../NotificationBell'
 import { assigneeWithUndo } from '../undoable'
 import { useLook, meteorStyle, PhoneSheet } from './Elements'
-import { useAgenda } from './useAgenda'
+import { useAgenda, useAgendaPanel } from './useAgenda'
 import { Masthead } from './Masthead'
 import './desktop.css'
 
@@ -32,6 +32,7 @@ export default function Hub({ view, user, onMenu, onSearch }: {
   const [subset, setSubset] = useState<Route['view'] | null>(null)
   const { personal, visible, today, projects, memberships, loaded } = useAgenda(user.id)
   const desktop = useMediaQuery(DESKTOP_HEADER_QUERY)
+  useAgendaPanel(desktop)
   const theme = useLook(), labels = useLabels(), sections = useLiveSections()
   const [creating, setCreating] = useState(false)
   const [invite, setInvite] = useState(false)

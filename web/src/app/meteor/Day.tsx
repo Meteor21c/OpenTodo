@@ -1,10 +1,10 @@
 import * as words from './messages'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent } from 'react'
+import { useMemo, useRef, useState, type CSSProperties, type TouchEvent } from 'react'
 import { openAssistantWith, useAssistantStatus } from '../../lib/assistantStatus'
 import { addDaysISO } from '../../lib/dates'
 import { inboxTasks } from '../../lib/inbox'
-import { useAgenda } from './useAgenda'
-import { useLabels, useUserPrefsRow } from '../../lib/localData'
+import { useAgenda, useAgendaPanel } from './useAgenda'
+import { useLabels } from '../../lib/localData'
 import { locationLabel, shownLocation, usePlaceRows } from '../../lib/locations'
 import {
   categoryColor, compactDate, dayIndex, daySummary, fireLabel, monthDays, moveMonth, nextReminders,
@@ -17,7 +17,7 @@ import { useMinuteNow } from '../../lib/timeEntries'
 import type { Reminder, User } from '../../lib/types'
 import { Icon } from '../../ui'
 import { act } from '../actionError'
-import { openTaskPanel, setTaskSplit } from '../panel'
+import { openTaskPanel } from '../panel'
 import { navigate } from '../router'
 import { completeWithUndo, setDueWithUndo } from '../undoable'
 import { useLook, meteorStyle, Orb, PhoneSheet } from './Elements'
@@ -106,10 +106,7 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
   const [limit, setLimit] = useState(60)
   const completed = completedFor === selected
   const home = useRef<HTMLDivElement>(null)
-  const taskOpen = useUserPrefsRow()?.task_open
-  useEffect(() => {
-    if (desktop && taskOpen !== 'page' && taskOpen !== 'dialog') return setTaskSplit(true)
-  }, [desktop, taskOpen])
+  useAgendaPanel(desktop)
   const theme = useLook(), places = usePlaceRows(), labels = useLabels()
   const now = useMinuteNow(true), assistant = useAssistantStatus(), online = useOnline()
   const placeMap = useMemo(() => new Map(places.map(p => [p.id, p])), [places])

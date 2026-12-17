@@ -1,3 +1,5 @@
+import { MeteorAppearance } from './meteor/Appearance'
+import { useMeteorSettings, type MeteorSettings } from './meteor/appearanceSettings'
 import { SettingsPendingGate } from './settingsPending'
 import { PersonAvatar } from './PersonAvatar'
 import { Badge, Icon, type IconName, Input, LearnMore, PageBody, PageHeader, SettingsPageProvider, TruncatedText, useMediaQuery, useSettingsPageLead, Kbd } from '../ui'
@@ -5,7 +7,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useStat
 import type { User } from '../lib/types'
 import { LEGACY_SETTINGS_IDS, SETTINGS_TWO_COLUMN_QUERY, navigate, routePath, type SettingsSectionId } from './router'
 import { firstSection, groupedSections, resolvePage, resolveSection, scopeOf, soleVisiblePage, visiblePages, type SettingsPage, type SettingsScope, type SettingsSection } from './settingsSections'
-import { anchorTarget, entryRoute, openSetting, requestSettingsFocus, searchSettingsRanked, takeSettingsFocus, type RankedSettingHit } from './settingsIndex'
+import { anchorTarget, entryRoute, openSetting, refocusSetting, requestSettingsFocus, searchSettingsRanked, takeSettingsFocus, type RankedSettingHit } from './settingsIndex'
 import { ConfigWarningsNotice } from './ConfigWarnings'
 import { msg, t } from '../lib/i18n'
 import { cardIcon, SETTINGS_SEARCH_SUGGESTIONS } from '../lib/settingsCopy'
@@ -75,8 +77,10 @@ let leftPage: { section: string; page: string } | null = null
  * their content, and an unknown or hidden id opens the first visible section (or the
  * section's overview), all replacing the address.
  */
-export function SettingsView({ user, onLogout, section, page: pageId, anchor }: { user: User; onLogout: () => void; section?: SettingsSectionId; page?: string; anchor?: string }) {
-  const current = resolveSection(user, section)
+export function SettingsView({ user, onLogout, section, page: pageId, anchor, meteor = false }: { user: User; meteor?: boolean; onLogout: () => void; section?: SettingsSectionId; page?: string; anchor?: string }) {
+  const workspace = useMeteorSettings(meteor)
+  const appearance = workspace && section === 'appearance' ? workspace : undefined
+  const current = resolveSection(user, section, workspace?.section)
   const twoColumn = useMediaQuery(SETTINGS_TWO_COLUMN_QUERY)
   const first = firstSection(user)
   const parts = typeof location !== 'undefined' ? location.pathname.split('/') : []
@@ -100,7 +104,13 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
   const paneRef = useRef<HTMLElement>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
-  const rankedHits = useMemo(() => searchSettingsRanked(searchQuery, user), [searchQuery, user])
+  const rankedHits = useMemo(() => searchSettingsRanked(searchQuery, user, workspace), [searchQuery, user, workspace])
+  const [focusRequest, setFocusRequest] = useState(0)
+  useEffect(() => refocusSetting.subscribe(() => {
+    setSearchQuery('')
+    setActiveIndex(0)
+    setFocusRequest(n => n + 1)
+  }), [])
   const shownId = shown?.id
   const subId = sub?.id
   const onSearchChange = (next: string) => { setSearchQuery(next); setActiveIndex(0) }
@@ -125,7 +135,7 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
     heading?.focus({ preventScroll: true })
     // The hash only matters on the first render of an address.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownId, subId, anchor])
+  }, [shownId, subId, anchor, focusRequest])
 
   // Address repair, in place so Back leaves Settings (settings-navigation "Legacy settings addresses").
   // After the focus effect, so a setting it asks the next page to focus is not taken here.
@@ -133,7 +143,7 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
     if (!requested || requested === 'import') return
     if (!current) { navigate({ view: 'settings', section: first.id }, { replace: true }); return }
     // An anchor of an earlier layout (/settings/integrations#webhooks, /settings/account/profile#habits) opens the page that holds it.
-    const moved = hash ? anchorTarget(user, current.id, hash) : null
+    const moved = hash ? anchorTarget(user, current.id, hash, workspace) : null
     if (moved && (moved.section !== current.id || (moved.page && moved.page !== pageId))) {
       if (moved.anchor) requestSettingsFocus(moved.anchor)
       navigate({ view: 'settings', section: moved.section, ...(moved.page ? { page: moved.page } : {}) }, { replace: true })
@@ -143,13 +153,13 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
     // A moved sub-page (LEGACY_SUBPAGES: /settings/ai/mcp → /settings/ai/apps) shows its new address too.
     const relocated = requested !== current.id || (!!requestedPage && !!resolvedSub && requestedPage !== resolvedSub.id)
     if (requested in LEGACY_SETTINGS_IDS || relocated || (requestedPage && !resolvedSub) || (skipsOverview && !resolvedSub)) navigate(canonical, { replace: true })
-  }, [requested, requestedPage, section, pageId, current, sub, resolvedSub, skipsOverview, first.id, hash, user])
+  }, [requested, requestedPage, section, pageId, current, sub, resolvedSub, skipsOverview, first.id, hash, user, workspace])
 
   if (!shown && !isHome) {
     return (
       <PageBody width="form" className="space-y-6" data-settings-overview>
         <PageHeader title={t('Settings')} titleRef={headingRef} titleTabIndex={-1} help="settings" sticky={false} />
-        <SettingsList user={user} />
+        <SettingsList user={user} workspace={workspace} />
       </PageBody>
     )
   }
@@ -161,7 +171,7 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
         </div>
         <div className="lg:-mt-page-gap lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
           <aside ref={paneRef} className="hidden border-e border-soft lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-4.5rem)] lg:min-h-[calc(100dvh-4.5rem)] lg:self-start lg:overflow-y-auto lg:ps-page-gutter lg:pe-3 lg:py-3" aria-label={t('Settings')} data-settings-pane>
-            <SettingsList user={user} compact
+            <SettingsList user={user} workspace={workspace} compact
               query={searchQuery} onQueryChange={onSearchChange} hits={rankedHits}
               activeIndex={activeIndex} onActiveIndexChange={setActiveIndex} onOpenResult={openRanked}
               onEscapeEmpty={() => paneRef.current?.querySelector<HTMLElement>('[data-settings-link]')?.focus()} />
@@ -171,7 +181,7 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
               <SettingsSearchResults user={user} query={searchQuery} hits={rankedHits} activeIndex={activeIndex}
                 onActiveIndexChange={setActiveIndex} onOpen={openRanked} onSuggest={onSearchChange} />
             ) : (
-              <SettingsHome user={user} />
+              <SettingsHome user={user} appearance={workspace?.section} />
             )}
           </div>
         </div>
@@ -205,13 +215,13 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
   return (
     <div ref={pageRef} className="outline-none" data-settings-section={shown.id} data-settings-page={sub?.id}>
       <div className="px-page-gutter">
-        <PageHeader title={title} leading={crumb} titleRef={headingRef} titleTabIndex={-1} help={sub?.help ?? PAGE_HELP_SCREENS[shown.id]} sticky={false}
+        <PageHeader title={title} leading={crumb} titleRef={headingRef} titleTabIndex={-1} help={appearance ? undefined : sub?.help ?? PAGE_HELP_SCREENS[shown.id]} sticky={false}
           back={twoColumn && sub ? undefined : back} />
       </div>
       <div className="lg:-mt-page-gap lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
         {twoColumn && (
           <aside ref={paneRef} className="hidden border-e border-soft lg:sticky lg:top-0 lg:block lg:max-h-[calc(100dvh-4.5rem)] lg:min-h-[calc(100dvh-4.5rem)] lg:self-start lg:overflow-y-auto lg:ps-page-gutter lg:pe-4 lg:py-5" aria-label={t('Settings')} data-settings-pane>
-            <SettingsList user={user} current={shown.id} page={sub?.id} inPage={!!sub} compact
+            <SettingsList user={user} workspace={workspace} current={shown.id} page={sub?.id} inPage={!!sub} compact
               query={searchQuery} onQueryChange={onSearchChange} hits={rankedHits}
               activeIndex={activeIndex} onActiveIndexChange={setActiveIndex} onOpenResult={openRanked}
               onEscapeEmpty={() => paneRef.current?.querySelector<HTMLElement>('[data-settings-link]')?.focus()} />
@@ -224,11 +234,12 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor }: 
               onActiveIndexChange={setActiveIndex} onOpen={openRanked} onSuggest={onSearchChange} />
           ) : (
             <SettingsPageProvider key={`${shown.id}/${sub?.id ?? ''}`} title={title}>
-              <SettingsPageHead title={title} showTitle={twoColumn} scope={scopeOf(shown, sub ?? sole)}
-                lead={sub ? (PAGE_LEADS[`${shown.id}/${sub.id}`] ? t(PAGE_LEADS[`${shown.id}/${sub.id}`]) : undefined) : PAGE_LEADS[shown.id] ? t(PAGE_LEADS[shown.id]) : shown.description(user)} />
+              {!(appearance && sub) && <SettingsPageHead title={title} showTitle={twoColumn} scope={scopeOf(shown, sub ?? sole)}
+                lead={sub ? (PAGE_LEADS[`${shown.id}/${sub.id}`] ? t(PAGE_LEADS[`${shown.id}/${sub.id}`]) : undefined) : PAGE_LEADS[shown.id] ? t(PAGE_LEADS[shown.id]) : shown.description(user)} />}
               <SettingsPendingGate key={`${shown.id}/${sub?.id ?? ''}`}>
                 {hasOverview && !sub
                   ? <SettingsOverviewPage section={shown} user={user} />
+                  : appearance && sub ? <MeteorAppearance page={sub.id} settings={appearance} />
                   : <SettingsPageContent section={shown} page={sub} sole={sole} user={user} onLogout={onLogout} />}
               </SettingsPendingGate>
             </SettingsPageProvider>
@@ -311,6 +322,7 @@ function SettingsOverviewPage({ section, user }: { section: SettingsSection; use
  * beside a section page.
  */
 interface SettingsListProps {
+  workspace?: MeteorSettings
   user: User
   current?: SettingsSectionId
   page?: string
@@ -326,7 +338,7 @@ interface SettingsListProps {
 }
 
 export function SettingsList({
-  user, current, page, inPage = false, compact = false,
+  user, workspace, current, page, inPage = false, compact = false,
   query: controlledQuery, onQueryChange, hits: controlledHits,
   activeIndex: controlledActive, onActiveIndexChange, onOpenResult, onEscapeEmpty,
 }: SettingsListProps) {
@@ -345,7 +357,7 @@ export function SettingsList({
     if (controlled && onActiveIndexChange) onActiveIndexChange(i)
     else setLocalActive(i)
   }
-  const hits = useMemo(() => controlledHits ?? searchSettingsRanked(query, user), [controlledHits, query, user])
+  const hits = useMemo(() => controlledHits ?? searchSettingsRanked(query, user, workspace), [controlledHits, query, user, workspace])
   const open = (hit: RankedSettingHit) => {
     if (onOpenResult) onOpenResult(hit)
     else {
@@ -362,7 +374,7 @@ export function SettingsList({
         onOpen={open} onEscapeEmpty={onEscapeEmpty} showInlineResults={!controlled} />
       {!compact && <ConfigWarningsNotice user={user} />}
       <nav aria-label={t('Settings sections')} className={compact ? 'space-y-4' : 'space-y-6'}>
-        {groupedSections(user).map(({ group, sections }) => (
+        {groupedSections(user, workspace?.section).map(({ group, sections }) => (
           <section key={group.id} aria-labelledby={`group-${group.id}`}>
             <h2 id={`group-${group.id}`} className={compact ? 'px-2 pb-1 text-hint text-faint' : 'mb-2 px-1 text-hint font-semibold uppercase tracking-wide text-faint'}>{group.label}</h2>
             <ul className={compact ? 'space-y-0.5' : 'divide-y divide-(--ot-border) overflow-hidden rounded-card border border-default bg-surface shadow-1'}>{/* surface-lint-allow: the section list, not a section */}

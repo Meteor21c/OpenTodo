@@ -1,6 +1,7 @@
 // The command bar's entities (tasks, projects, labels, views, Settings) from local
 // rows, shared by the bar and by PaletteWarmer, which prepares their search text
 // before the bar first opens (list-rendering-at-scale D6).
+import { useMeteorSettings } from '../meteor/appearanceSettings'
 import { useMemo } from 'react'
 import { useTasksOfEveryWorkspace } from '../../lib/liveTasks'
 import { useProjectsOfEveryWorkspace, useWorkspaceState } from '../../lib/localData'
@@ -24,7 +25,8 @@ export function elsewhereOf(state: WorkspaceState, everyProject: readonly Projec
   }
 }
 
-export function usePaletteEntities(user: User | null, today: string, projects: Project[], labels: Label[], views: View[], tasks: Task[]): Entry[] {
+export function usePaletteEntities(user: User | null, today: string, projects: Project[], labels: Label[], views: View[], tasks: Task[], workspace = false): Entry[] {
+  const meteor = useMeteorSettings(workspace)
   const workspaceState = useWorkspaceState()
   // Tasks and projects of every workspace: picking one elsewhere switches the device (workspaces).
   const everyTask = useTasksOfEveryWorkspace() ?? tasks
@@ -32,8 +34,8 @@ export function usePaletteEntities(user: User | null, today: string, projects: P
   const elsewhere = useMemo(() => elsewhereOf(workspaceState, everyProject, everyTask), [workspaceState, everyProject, everyTask])
   // The entities do not follow the text typed (ctx does): built once per data change,
   // so the combobox folds their text once (performance-10k).
-  return useMemo(() => buildEntries({ tasks: everyTask, projects: everyProject.length ? everyProject : projects, labels, views, user, today, elsewhere }),
-    [everyTask, everyProject, projects, labels, views, user, today, elsewhere])
+  return useMemo(() => buildEntries({ tasks: everyTask, projects: everyProject.length ? everyProject : projects, labels, views, user, today, elsewhere, meteor }),
+    [everyTask, everyProject, projects, labels, views, user, today, elsewhere, meteor])
 }
 
 /** Folds an entry's text as the bar's combobox does (label; secondary text and keywords), into the shared cache. */

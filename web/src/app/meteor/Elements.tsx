@@ -1,7 +1,7 @@
 import { useLayoutEffect, type ComponentProps, type CSSProperties } from 'react'
 import { readAppearance } from '../../lib/appearance'
 import { useUserPrefsRow } from '../../lib/localData'
-import { look, type Look } from '../../lib/meteorLook'
+import { colors, look, type Look } from '../../lib/meteorLook'
 import { Dialog } from '../../ui'
 import './meteor.css'
 
@@ -12,8 +12,15 @@ export function useLook(): Look {
   const row = useUserPrefsRow()
   const prefs = readAppearance(row)
   const mode = !row?.theme_mode ? local.mode : prefs.mode === 'system' ? 'auto' : prefs.mode
-  const accent = prefs.custom ?? local.accent
+  const accent = prefs.accent === 'custom' && prefs.custom ? prefs.custom : local.accent
   return { mode, sky: local.sky, accent }
+}
+
+// Use the picker’s contrast-adjusted button colour for arbitrary custom
+// colours. The four workspace swatches keep their established values.
+function workspaceAccent(accent: string) {
+  return colors.includes(accent) ? accent
+    : `light-dark(var(--ot-al-accent, ${colors[0]}),var(--ot-ad-accent,var(--ot-al-accent, ${colors[0]})))`
 }
 
 export function useWorkspaceLook() {
@@ -23,7 +30,7 @@ export function useWorkspaceLook() {
     const root = document.body
     root.dataset.meteorMode = mode
     root.dataset.meteorSky = sky ? 'on' : 'off'
-    root.style.setProperty('--mt-accent', accent)
+    root.style.setProperty('--mt-accent', workspaceAccent(accent))
     return () => {
       delete root.dataset.meteorMode
       delete root.dataset.meteorSky
@@ -38,7 +45,7 @@ export function Orb() {
 }
 
 export function meteorStyle(value: Look): CSSProperties {
-  return { '--mt-accent': value.accent, colorScheme: value.mode === 'auto' ? undefined : value.mode } as CSSProperties
+  return { '--mt-accent': workspaceAccent(value.accent), colorScheme: value.mode === 'auto' ? undefined : value.mode } as CSSProperties
 }
 
 export function PhoneSheet({ children, title, footer, ...props }: ComponentProps<typeof Dialog>) {
