@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -151,6 +152,7 @@ func (st *Store) CountMemberKeyUsers(ctx context.Context) (int, error) {
 // whether the key is the user's own. The key is unexported so a Route never
 // reaches JSON or logs.
 type Route struct {
+	client   *http.Client
 	Provider string
 	Model    string
 	// Own is true when the turn runs on the user's own key (their own
@@ -162,11 +164,33 @@ type Route struct {
 	base   ProviderSettings
 }
 
+type personalRoute struct {
+	uid   string
+	route Route
+}
+
+// WithMeteor overlays a single user's request. It never modifies persisted
+// settings, member keys, or the owner's provider configuration.
+func (s Settings) WithMeteor(uid, model, token, base string, client *http.Client) Settings {
+	s.personal = &personalRoute{uid, Route{Provider: Meteor, Model: model, key: token, Own: true, client: client, base: ProviderSettings{BaseURL: base, Model: model}}}
+	s.Enabled = true
+	s.AllowMemberKeys = false
+	return s
+}
+
+func (s Settings) UsesMeteor() bool { return s.personal != nil }
+
 // Resolve decides the provider, model and key of a turn of userID (design
 // D3): the member's own provider when member keys are allowed, a choice is
 // stored and its key is set; otherwise the owner's default provider with the
 // operator's key, or the user's own key for that provider as before.
 func (st *Store) Resolve(ctx context.Context, userID string, set Settings) (Route, error) {
+	if p := set.personal; p != nil {
+		if p.uid != userID || userID == "" {
+			return Route{}, ErrNoKey
+		}
+		return p.route, nil
+	}
 	sec, err := st.secrets.Load()
 	if err != nil {
 		return Route{}, err

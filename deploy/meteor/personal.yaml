@@ -1,0 +1,7 @@
+# Use with compose.yaml instead of custom.yaml for personal connections only.
+services:
+  opentodo:
+    environment:
+      OPENTODO_METEOR_OAUTH_ISSUER: ${METEOR_OAUTH_ISSUER:?set METEOR_OAUTH_ISSUER}
+    volumes:
+      - ./releases/${TODO_RELEASE:?set TODO_RELEASE}/opentodo:/opentodo:ro

@@ -38,6 +38,8 @@ const (
 	OpenAI     = "openai"
 	Gemini     = "gemini"
 	Compatible = "compatible"
+	// Meteor is a per-user registered grant, never a manually typed provider.
+	Meteor = "meteor"
 )
 
 // ProviderNames lists the providers in display order.
@@ -108,6 +110,7 @@ type ProviderSettings struct {
 // Settings is the owner configuration (settings key "assistant"). Keys are not
 // part of it: they live in the secrets file.
 type Settings struct {
+	personal             *personalRoute
 	Enabled              bool                        `json:"enabled"`
 	Providers            map[string]ProviderSettings `json:"providers"`
 	DefaultProvider      string                      `json:"default_provider"`
@@ -155,6 +158,9 @@ func (s *Settings) normalise() {
 
 // Active reports whether turns can run at all: enabled with an enabled default provider.
 func (s Settings) Active() bool {
+	if s.personal != nil {
+		return s.Enabled && s.personal.route.HasKey()
+	}
 	return s.Enabled && s.Providers[s.DefaultProvider].Enabled
 }
 
@@ -167,6 +173,8 @@ func (s Settings) DeviceActive() bool {
 // ProviderLabel is the name shown in the disclosure.
 func ProviderLabel(name string) string {
 	switch name {
+	case Meteor:
+		return "流星 API"
 	case Anthropic:
 		return "Anthropic (Claude)"
 	case OpenAI:

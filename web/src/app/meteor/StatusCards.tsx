@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { lazy } from '../../lib/lazy'
+import { Suspense, useEffect, useState } from 'react'
 import { useOnline } from '../../lib/online'
 import { has } from '../../lib/shell'
 import type { User } from '../../lib/types'
@@ -6,6 +7,8 @@ import { Icon } from '../../ui'
 import type { Route } from '../router'
 import * as words from './messages'
 import { useCaptureAccess } from './useCaptureAccess'
+
+const ConnectionCard = lazy(() => import('./ConnectionCard'))
 
 // Reading the cards never asks for permission, schedules a reminder or sends a test.
 export function StatusCards({ user, visit }: { user: User; visit: (route: Route) => void }) {
@@ -34,12 +37,14 @@ export function StatusCards({ user, visit }: { user: User; visit: (route: Route)
     void check().then(text => { if (alive) setNotify(text) }, () => { if (alive) setNotify('暂时无法核实') })
     return () => { alive = false }
   }, [online])
-  return <><div className="mt-status-cards">
-    <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <Icon name="sparkles" size={18} /><strong>{words.smartStatus}</strong><span>{label}</span></button>
-    <button onClick={() => visit({ view: 'settings', section: 'notifications' })}>
-      <Icon name="bell" size={18} /><strong>{words.notificationStatus}</strong><span>{notify}</span></button>
-  </div>
+  return <>
+    <Suspense fallback={null}><ConnectionCard key={user.id} compact manage={() => visit({ view: 'settings', section: 'ai' })} /></Suspense>
+    <div className="mt-status-cards">
+      <button aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <Icon name="sparkles" size={18} /><strong>{words.smartStatus}</strong><span>{label}</span></button>
+      <button onClick={() => visit({ view: 'settings', section: 'notifications' })}>
+        <Icon name="bell" size={18} /><strong>{words.notificationStatus}</strong><span>{notify}</span></button>
+    </div>
     {expanded && <div className="mt-options mt-access">
       <p className="mt-note">{privacy}</p>
       {(available || choice === 'ai') && <button className="mt-option" role="switch" aria-checked={choice === 'ai'}

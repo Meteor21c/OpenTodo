@@ -156,7 +156,7 @@ export const inboxCount = (count: number) => '收件箱有 ' + count + ' 项待�
 export const memberCount = (count: number) => count + ' 位成员'
 
 export const smartStatus = '智能录入'
-export const entryHint = '点底部输入框左侧的「＋」，可调整分类和默认提醒。录入与 AI 助手目前分别设置。'
+export const entryHint = '底部输入框左侧的「＋」可调整分类和默认提醒，也可临时只用本地整理。'
 export const notificationStatus = '通知与提醒'
 export const unread = '有未读消息'
 export const messages = '消息与邀请'

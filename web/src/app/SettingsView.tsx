@@ -1,9 +1,11 @@
+import { copy as connectionCopy } from './meteor/connection'
 import { MeteorAppearance } from './meteor/Appearance'
 import { useMeteorSettings, type MeteorSettings } from './meteor/appearanceSettings'
 import { SettingsPendingGate } from './settingsPending'
 import { PersonAvatar } from './PersonAvatar'
 import { Badge, Icon, type IconName, Input, LearnMore, PageBody, PageHeader, SettingsPageProvider, TruncatedText, useMediaQuery, useSettingsPageLead, Kbd } from '../ui'
-import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy } from '../lib/lazy'
+import { Suspense, type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import type { User } from '../lib/types'
 import { LEGACY_SETTINGS_IDS, SETTINGS_TWO_COLUMN_QUERY, navigate, routePath, type SettingsSectionId } from './router'
 import { firstSection, groupedSections, resolvePage, resolveSection, scopeOf, soleVisiblePage, visiblePages, type SettingsPage, type SettingsScope, type SettingsSection } from './settingsSections'
@@ -22,6 +24,8 @@ import { useServerVersion } from '../lib/serverVersion'
 import { useNewsDot } from '../lib/whatsNew'
 import { NewsDot } from './NewsDot'
 import { composing } from '../lib/composeKey'
+
+const ConnectionCard = lazy(() => import('./meteor/ConnectionCard'))
 
 export { followLink }
 
@@ -234,11 +238,12 @@ export function SettingsView({ user, onLogout, section, page: pageId, anchor, me
               onActiveIndexChange={setActiveIndex} onOpen={openRanked} onSuggest={onSearchChange} />
           ) : (
             <SettingsPageProvider key={`${shown.id}/${sub?.id ?? ''}`} title={title}>
-              {!(appearance && sub) && <SettingsPageHead title={title} showTitle={twoColumn} scope={scopeOf(shown, sub ?? sole)}
+              {!(appearance && sub) && !(workspace && shown.id === 'ai' && !sub) && <SettingsPageHead title={title} showTitle={twoColumn} scope={scopeOf(shown, sub ?? sole)}
                 lead={sub ? (PAGE_LEADS[`${shown.id}/${sub.id}`] ? t(PAGE_LEADS[`${shown.id}/${sub.id}`]) : undefined) : PAGE_LEADS[shown.id] ? t(PAGE_LEADS[shown.id]) : shown.description(user)} />}
               <SettingsPendingGate key={`${shown.id}/${sub?.id ?? ''}`}>
+                {workspace && shown.id === 'ai' && !sub && <Suspense fallback={null}><ConnectionCard key={user.id} /></Suspense>}
                 {hasOverview && !sub
-                  ? <SettingsOverviewPage section={shown} user={user} />
+                  ? <SettingsOverviewPage section={shown} user={user} meteor={!!workspace} />
                   : appearance && sub ? <MeteorAppearance page={sub.id} settings={appearance} />
                   : <SettingsPageContent section={shown} page={sub} sole={sole} user={user} onLogout={onLogout} />}
               </SettingsPendingGate>
@@ -307,11 +312,13 @@ function SettingsPageHead({ title, showTitle, lead, scope }: { title: string; sh
 }
 
 /** A section's overview with the demo note when the demo refuses something on its pages. */
-function SettingsOverviewPage({ section, user }: { section: SettingsSection; user: User }) {
+function SettingsOverviewPage({ section, user, meteor }: { section: SettingsSection; user: User; meteor?: boolean }) {
+  const personal = meteor && section.id === 'ai' ? { ...section, pages: section.pages?.map(p =>
+    p.id === 'assistant' ? { ...p, line: () => connectionCopy.assistantLine } : p) } : section
   return (
     <>
       <SectionDemoNote section={section} user={user} />
-      <SettingsOverview section={section} user={user} />
+      <SettingsOverview section={personal} user={user} />
     </>
   )
 }

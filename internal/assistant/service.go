@@ -133,6 +133,12 @@ var ErrNoKey = errors.New("no_key")
 // ProviderFor builds the provider of a turn on route r (see Store.Resolve).
 // A member's own provider is always a built-in host on the fixed client.
 func (s *Service) ProviderFor(r Route, set Settings) (Provider, error) {
+	if r.Provider == Meteor {
+		if !set.UsesMeteor() || r.client == nil || r.key == "" || r.Model == "" || r.base.BaseURL == "" {
+			return nil, ErrNoKey
+		}
+		return &ChatProvider{Name: Compatible, BaseURL: r.base.BaseURL, Model: r.Model, Key: r.key, HTTP: r.client}, nil
+	}
 	if r.Member && !IsMemberProvider(r.Provider) {
 		return nil, errors.New("members cannot use this provider")
 	}

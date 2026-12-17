@@ -51,7 +51,8 @@ const sessionCookie = "opentodo_session"
 
 // Server holds the dependencies of the HTTP layer.
 type Server struct {
-	meteor *meteorParser
+	meteor      *meteorParser
+	meteorLinks *meteorConnections
 	// clock is the request path's time source (clock.go): time.Now unless WithClock.
 	clock   func() time.Time
 	cfg     config.Config

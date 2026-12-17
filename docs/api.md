@@ -2418,19 +2418,6 @@ Choosing a provider or storing a key needs the owner's "Let members bring their 
 
 **Usage** — `GET /api/v1/me/assistant/usage` → `{month, input_tokens, cached_tokens, cache_write_tokens, output_tokens, total_tokens, turns, cap, resets_at, counted_tokens, cap_member_keys, own_key: {input_tokens, cached_tokens, cache_write_tokens, output_tokens, total_tokens, turns}, routines, drafts}` for the current UTC month, counted from the provider's usage fields. `input_tokens` is fresh input, `cached_tokens` input read from the provider's prompt cache and `cache_write_tokens` input written to it (turns recorded before these were reported have their cached input in `input_tokens`). `total_tokens` counts every token of every turn, `own_key` the turns on your own key, and `counted_tokens` what is measured against `cap`: cache reads count at one tenth (rounded up), everything else in full, and everything but `own_key` unless `cap_member_keys` is on. `routines` (routines' AI steps) and `drafts` (Describe it's routine drafts) are `{input_tokens, output_tokens, total_tokens, calls}` (cached input included in `input_tokens`), parts already counted in the totals.
 
-**Chinese smart capture (Meteor edition).** The standalone service accepts the signed-in owner's browser session or app grant. Encrypted accounts, other members and offline devices can use local capture.
-
-| Method | Path | Result |
-| --- | --- | --- |
-| `GET` | `/api/meteor/status` | Returns `{available}` without contacting the model, using quota or disclosing provider credentials. |
-| `POST` | `/api/meteor/parse` | With consent, proposes up to 20 drafts. The request never creates tasks or sends notifications. |
-
-After explicit opt-in, submitting the field sends `{text, projects, autoClassify, defaultMinutes, defaultUrgent, consent: true, zone?, selectedDay?}`. Input is limited to 2,000 characters. The optional `projects` list contains up to 32 personal category names. A device can send its IANA time zone and selected calendar date (`YYYY-MM-DD`). Older clients use Asia/Shanghai. An explicit date in the text wins over the selected day.
-
-Each draft in `tasks` contains `title`, `notes`, `project` (a personal category), `due` (a local date or minute), optional `deadline` (the independent last acceptable date), `reminderMinutes` (minutes before the planned time or null) and `urgent`. Project IDs and member choices stay on the device. The user reviews every item before the device applies a single undoable sync batch. Local capture remains available when the model is unavailable.
-
-The operator sets `OPENTODO_METEOR_BASE_URL` to a public HTTPS Chat Completions base URL ending in `/v1`, sets `OPENTODO_METEOR_MODEL` and mounts the key at `OPENTODO_METEOR_API_KEY_FILE`. Without a file path the server reads `OPENTODO_METEOR_API_KEY`. Its separate limit is one request at a time and 60 requests an hour. Missing consent returns 403, disabled model access or encryption returns 409, rate limiting returns 429 and an invalid provider response returns 502.
-
 **Skills** — `GET /api/v1/assistant/skills` → `{"skills": [{"id": "plan-week", "name": "Plan my week", "description": "…", "example": "…", "result": "changes"}]}`: the six built-in skills `idea-to-project`, `plan-week`, `weekly-review`, `triage-inbox`, `break-down` and `capture` ("Turn this into tasks": typed, spoken, pasted or photographed material into one proposed change set; it never trashes), or an empty list when the assistant is not available to you (off, or an encrypted account). Ids are only ever added. Each turn that runs a skill is counted per month in `assistant_skill_usage`.
 
 **A turn** — `POST /api/v1/assistant/turn`, **signed-in sessions only**:
@@ -2472,6 +2459,33 @@ In `usage`, `input` is fresh input, `cached` input read from the provider's prom
 `block` (change `assistant-generative-ui`) is a view the app shows in the answer where it arrives, between the text before and after it: at most 4 per answer, each with its kind and checked parameters only, never the content of what it names (the app reads that from its own data). Kinds: `tasks` (`ids`, optional `title`), `calendar` (`date`, `span` `day` or `week`), `choice` (`question`, `options`: 2 to 4 answers; the one the person picks is sent as their next message), `map` (`task_ids`, `place_ids`), `note` (`id`), `project` (`id`), and (change `assistant-time-blocks`) `time` (`from`, `to`, `group_by` `project` or `day`), `free_time` (`date`, `span`, `min_minutes`) and `deadlines` (`from`, `to`), whose ranges are at most 31 days, and (change `assistant-project-blocks`) `board` (`id` of a project, optional `section_id` of one of its sections), `timeline` (`id` of a project), `activity` (`of` `project` or `task`, `id`), `stats` (`from`, `to`, at most 31 days), `task` (`id`) and `habit` (`id` of a habit task), and (change `assistant-followups`) `followups` (`suggestions`: 1 to 3 next steps of at most 60 characters, at most once per answer, never with a `choice`, outside the 4-block limit; the app shows them as buttons under the latest answer and sends the one picked as the next message). A turn without a skill offers every display tool; a skill turn offers the skill's own, those its `view` suggests (`project`: board and timeline; `today`: stats and deadlines) and `suggest_followups`. Every id names something the person can see and that is not in a project kept away from assistants. A client skips event types it does not know.
 
 `changeset` comes at most once, only after `end_turn`, with at most 50 entities: `patch` is what to write, `base` the values it was planned on (for "changed since proposed"), `create` marks new entities, `shared` marks shared projects. The server never applies it: the app applies the confirmed part as ordinary ops with device `assistant:<device-id>`, which `/api/v1/sync` accepts and history labels "Assistant". `done.stop_reason` is `end_turn`, `max_tokens` (with a `message`; no change set), `refusal` (`message`: "The model declined this request."; no change set) or `round_limit` (more than 12 model calls). A failure ends the stream with `event: error` and `{code, message}`: `provider_auth`, `provider_not_found`, `provider_rate_limited`, `provider_error`, `images_unsupported` (the provider refused the photos) or `timeout`; never a key or the provider's error text. Usage is recorded whatever the outcome.
+
+### Meteor personal connection
+
+The calendar session stays signed in throughout authorization. Meteor API handles the account, group, model and choice of billing key. Connection management needs a browser session. Send an empty JSON object to start or check a connection. These endpoints are unavailable on demos. Self-hosted servers must opt in to the registered issuer.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| `GET` | `/api/meteor/connection` | Local enabled and linked flags, group name, model, non-secret `connection` revision, expiry, encryption and pending revocation status. |
+| `POST` | `/api/meteor/connection/start` | A URL for a single-use, session-bound authorization with S256 PKCE. Starting again supersedes the previous attempt. |
+| `GET` | `/api/meteor/connection/callback` | Consume the code and state within ten minutes and return to AI settings. A rejected or invalid request preserves the previous selection. |
+| `POST` | `/api/meteor/connection/check` | Retry pending revocation and verify the active grant without running a model. |
+| `POST` | `/api/meteor/connection/disconnect` | Send `{"connection":"<revision>"}` to disable personal use, cancel login attempts and revoke the grant. A stale revision returns 409. Failed revocations are retained encrypted for explicit retry. |
+
+The calendar protects grants in its secrets directory. They allow up to 90 days of use. The provider enforces the selected model and group. Personal capture, the assistant and briefs share this route. The assistant keeps its disclosure and routines require separate consent. A rejected personal connection cannot silently fall back to the operator's account.
+
+**Chinese smart capture (Meteor edition).** The service accepts a signed-in browser session or app grant. Members need their own connection. The owner can use the separate operator configuration. Encrypted accounts and offline devices use local capture.
+
+| Method | Path | Result |
+| --- | --- | --- |
+| `GET` | `/api/meteor/status` | Returns `{available, connection?}` locally. The optional connection revision identifies the selected route and grants no access. |
+| `POST` | `/api/meteor/parse` | With consent, proposes up to 20 drafts. The request never creates tasks or sends notifications. |
+
+After explicit opt-in, submitting the field sends `{text, projects, autoClassify, defaultMinutes, defaultUrgent, consent: true, zone?, selectedDay?, connection?}`. Echo the current personal connection revision when present. A stale revision returns 409. Input is limited to 2,000 characters. The optional `projects` list contains up to 32 personal category names. A device can send its IANA time zone and selected calendar date (`YYYY-MM-DD`). Older clients use Asia/Shanghai. An explicit date in the text wins over the selected day.
+
+Each draft in `tasks` contains `title`, `notes`, `project` (a personal category), `due` (a local date or minute), optional `deadline` (the independent last acceptable date), `reminderMinutes` (minutes before the planned time or null) and `urgent`. Project IDs and member choices stay on the device. The user reviews every item before the device applies a single undoable sync batch. Local capture remains available when the model is unavailable.
+
+The operator sets `OPENTODO_METEOR_BASE_URL` to a public HTTPS Chat Completions base URL ending in `/v1`, sets `OPENTODO_METEOR_MODEL` and mounts the key at `OPENTODO_METEOR_API_KEY_FILE`. Without a file path the server reads `OPENTODO_METEOR_API_KEY`. Its separate limit is one request at a time and 60 requests an hour. Missing consent returns 403, disabled model access or encryption returns 409, rate limiting returns 429 and an invalid provider response returns 502.
 
 ### Hosted servers
 

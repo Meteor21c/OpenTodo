@@ -524,7 +524,7 @@ export function UserAssistantSettings({ part = 'assistant', ...p }: UserViewProp
       <SettingRow {...rowCopy('assistant-settings', 'yours')}
         status={(
           <span className="block space-y-1">
-            <span className="block">{t.rich(s.source === 'own' ? 'Provider: <strong>{provider}</strong>{model}, with your own key.' : 'Provider: <strong>{provider}</strong>{model}.', { provider: s.provider_label, model: s.model ? ` (${s.model})` : '', strong: (chunks) => <strong>{chunks}</strong> })}</span>
+            <span className="block">{t.rich(s.source === 'own' && s.provider !== 'meteor' ? 'Provider: <strong>{provider}</strong>{model}, with your own key.' : 'Provider: <strong>{provider}</strong>{model}.', { provider: s.provider_label, model: s.model ? ` (${s.model})` : '', strong: (chunks) => <strong>{chunks}</strong> })}</span>
             <span className="flex flex-wrap items-center gap-2 text-muted">
               <StatusIndicator tone={toneForHue(s.consented ? 'green' : 'slate')}>{s.consented ? t('Accepted') : t('Not accepted yet')}</StatusIndicator>
               {s.consented ? t('You accepted what is sent.') : t('You have not accepted yet; the assistant asks before your first message.')}{' '}{t.rich('Open it with {keys}.', { keys: <Kbd hint k={keysOf('global.assistant')} /> })}

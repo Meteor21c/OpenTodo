@@ -1,6 +1,7 @@
 services:
   opentodo:
     environment:
+      OPENTODO_METEOR_OAUTH_ISSUER: ${METEOR_OAUTH_ISSUER:-}
       OPENTODO_METEOR_API_KEY_FILE: /run/secrets/meteor_api_key
       OPENTODO_METEOR_BASE_URL: ${METEOR_BASE_URL:?set METEOR_BASE_URL}
       OPENTODO_METEOR_MODEL: ${METEOR_MODEL:?set METEOR_MODEL}

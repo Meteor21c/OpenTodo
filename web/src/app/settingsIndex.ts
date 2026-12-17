@@ -309,7 +309,14 @@ export function visibleEntries(user: User, meteor?: MeteorSettings): SettingsEnt
     .filter((e) => (!meteor || e.section !== 'appearance') && order.has(e.section) && (!e.visible || e.visible(user)) &&
       (e.hosted === 'managed' ? !hosted : e.hosted === 'only' ? hosted : true))
     .map(materialize)
-  if (meteor) out.push(...meteor.entries)
+  if (meteor) {
+    out.push(...meteor.entries)
+    if (!hosted && order.has('ai')) out.push({
+      section: 'ai', cardId: 'assistant-settings', rowKey: 'meteor-login', anchor: 'meteor-login',
+      label: '流星 API', description: '一键登录、更换分组和模型、解除连接',
+      keywords: '流星API 一键登录 智能录入 智能助手 简报 计费分组 模型 授权 解绑 meteor api',
+    })
+  }
   out.sort((a, b) => (order.get(a.section) ?? 99) - (order.get(b.section) ?? 99))
   return out
 }

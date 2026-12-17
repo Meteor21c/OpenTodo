@@ -76,6 +76,18 @@ A test reads the code and fails when a variable is read but missing here, or lis
 | `OPENTODO_STT_MODEL` | unset (locks) | `Systran/faster-whisper-small` | [Speech to text](speech-to-text.md) |
 | `OPENTODO_STT_KEY_FILE` | unset (locks) | `/run/secrets/stt_key` | [Speech to text](speech-to-text.md) |
 
+## Meteor edition
+
+All five options are optional. Personal login requires a matching client registration on the provider and an HTTPS `OPENTODO_BASE_URL`. The regular capture endpoint is a separate owner-only option. See [the Meteor endpoints](../api.md#meteor-personal-connection).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `OPENTODO_METEOR_OAUTH_ISSUER` | unset, off | Set to `https://api.meteor21c.fun` to allow individual Meteor API connections. |
+| `OPENTODO_METEOR_BASE_URL` | unset, off | Public HTTPS Chat Completions base ending in `/v1` for the owner's capture. |
+| `OPENTODO_METEOR_MODEL` | unset | Text model for the owner. |
+| `OPENTODO_METEOR_API_KEY_FILE` | unset | Mounted secret for the owner. A file takes precedence even if it cannot be read. |
+| `OPENTODO_METEOR_API_KEY` | unset | Owner's key when no file is configured. Prefer a mounted secret. |
+
 ## Outgoing email
 
 `HOST` and `FROM` go together. Each one set locks its field in **Settings → Server → Outgoing email**.

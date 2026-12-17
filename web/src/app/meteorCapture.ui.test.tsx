@@ -21,6 +21,7 @@ const action = (label: string) => [...dialog()!.querySelectorAll('button')].find
 const original = window.matchMedia
 let width = 1280
 let connected = false
+let personalRevision: string | undefined
 let n = 0
 let providerCalls: string[] = []
 
@@ -31,13 +32,14 @@ beforeEach(() => {
   sessionStorage.clear()
   width = 1280
   connected = false
+  personalRevision = undefined
   providerCalls = []
   window.matchMedia = ((q: string) => ({
     matches: minWidthPx(q) <= width, media: q, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-    if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected }))
+    if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected, connection: personalRevision }))
     if (String(url).includes('/api/meteor/parse')) {
       providerCalls.push(String(init?.body))
       return new Response('{"error":{"code":"assistant_disabled","message":"offline"}}', { status: 409, headers: { 'Content-Type': 'application/json' } })
@@ -144,6 +146,22 @@ describe('Meteor workspace', () => {
     expect(entry().value).toBe('')
     expect(JSON.stringify(sessionStorage)).not.toContain('明天下午三点开组会')
     expect(providerCalls).toHaveLength(0)
+    await r.unmount()
+  })
+
+  it('uses a member’s own grant on submit, with local fallback and no write before review', async () => {
+    connected = true
+    personalRevision = 'personal-revision'
+    const r = await shell('member')
+    await waitFor(() => !!document.querySelector('.mt-entry-info')?.textContent?.includes('AI 整理'))
+    await type(entry(), '明天核对图表')
+    expect(providerCalls).toHaveLength(0)
+    await submit()
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(1)
+    expect(JSON.parse(providerCalls[0])).toMatchObject({ consent: true, connection: personalRevision })
+    expect(dialog()?.textContent).toContain('本机整理')
+    expect(await db.tasks.count()).toBe(0)
     await r.unmount()
   })
 

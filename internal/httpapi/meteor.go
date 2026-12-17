@@ -27,6 +27,7 @@ type meteorParser struct {
 }
 
 type meteorInput struct {
+	Connection     string   `json:"connection,omitempty"`
 	Text           string   `json:"text"`
 	Projects       []string `json:"projects"`
 	AutoClassify   bool     `json:"autoClassify"`
@@ -57,20 +58,31 @@ func (s *Server) registerMeteor(mux *routes) {
 		p.limit = s.limit("meteor.parse", 60, time.Hour)
 	}
 	s.meteor = p
-	mux.handle("GET /api/meteor/status", ownerOnly("use smart capture").FullTokens().DemoDenied(), s.handleMeteorStatus)
-	mux.handle("POST /api/meteor/parse", ownerOnly("use smart capture").FullTokens().DemoDenied(), s.handleMeteor)
+	s.registerMeteorConnections(mux)
+	capture := ownerOnly("use smart capture")
+	if s.meteorLinks.provider != nil {
+		capture = signedIn
+	}
+	mux.handle("GET /api/meteor/status", capture.FullTokens().DemoDenied(), s.handleMeteorStatus)
+	mux.handle("POST /api/meteor/parse", capture.FullTokens().DemoDenied(), s.handleMeteor)
 }
 
 // The composer may check availability without sending a draft or contacting a model.
 func (s *Server) handleMeteorStatus(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
-	available := s.meteor.limit != nil && (sessionFrom(ctx) != nil || tokenFrom(ctx).Scope == auth.ScopeApp)
+	u := userFrom(ctx)
+	g, personal := s.personalMeteor(u.ID)
+	available := (g != nil || !personal && u.Role == auth.RoleOwner && s.meteor.limit != nil) && (sessionFrom(ctx) != nil || tokenFrom(ctx).Scope == auth.ScopeApp)
 	if available {
 		encrypted, err := s.keys().Enabled(ctx, userFrom(ctx).ID)
 		available = err == nil && !encrypted
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"available": available})
+	out := map[string]any{"available": available}
+	if available && g != nil {
+		out["connection"] = g.ID
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // The mounted secret takes precedence over the environment, including on a
@@ -112,11 +124,16 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "session_required", "sign in to use smart capture")
 		return
 	}
-	if p.limit == nil {
+	uid := userFrom(ctx).ID
+	g, personal := s.personalMeteor(uid)
+	if !personal && userFrom(ctx).Role != auth.RoleOwner {
+		writeError(w, 403, "forbidden", "connect your own account to use smart capture")
+		return
+	}
+	if personal && g == nil || !personal && p.limit == nil {
 		writeError(w, http.StatusConflict, "assistant_disabled", "smart capture provider is unavailable")
 		return
 	}
-	uid := userFrom(ctx).ID
 	encrypted, err := s.keys().Enabled(ctx, uid)
 	if err != nil {
 		s.internal(w, err)
@@ -135,6 +152,13 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "consent_required", "allow model processing before requesting suggestions")
 		return
 	}
+	// Reject an old tab after switching accounts, even when the owner has
+	// also configured a site-wide provider. Never send the revision to AI.
+	if g != nil && in.Connection != g.ID || g == nil && in.Connection != "" {
+		writeError(w, 409, "provider_changed", "check your AI connection")
+		return
+	}
+	in.Connection = ""
 	if in.Zone == "" {
 		in.Zone = "Asia/Shanghai"
 	}
@@ -161,12 +185,22 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "check your text, category names and reminder settings")
 		return
 	}
-	select {
-	case p.busy <- struct{}{}:
-		defer func() { <-p.busy }()
-	default:
-		writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another capture is in progress")
-		return
+	if g != nil {
+		release, err := s.assistant.Acquire(uid)
+		if err != nil {
+			writeError(w, 503, "assistant_busy", "another request is in progress")
+			return
+		}
+		defer release()
+		p = &meteorParser{endpoint: s.meteorLinks.provider.issuer + "/v1/chat/completions", model: g.Model, key: g.Token, client: s.meteorClient(uid, g), limit: s.meteorLinks.parseLimit}
+	} else {
+		select {
+		case p.busy <- struct{}{}:
+			defer func() { <-p.busy }()
+		default:
+			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another capture is in progress")
+			return
+		}
 	}
 	if !p.limit.allow(uid) {
 		refuseLimited(w, p.limit, uid, "too many capture requests")

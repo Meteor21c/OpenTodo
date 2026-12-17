@@ -1,0 +1,42 @@
+.meteor-ui.mt-link{display:grid;gap:16px;min-width:0;background:var(--base);border-radius:20px;padding:20px 22px;box-shadow:0 3px 20px var(--drop),inset 0 0 0 1px var(--hair);overflow-wrap:anywhere}
+.meteor-ui.mt-link[data-meteor-connection=profile]{margin-block:15px -6px;padding:14px;box-shadow:none;gap:9px;border-radius:18px}
+.mt-link-head{display:flex;gap:12px;align-items:center}
+.mt-link-symbol{flex-shrink:0;display:grid;place-items:center;color:#fff;width:46px;height:46px;border-radius:15px;background:linear-gradient(140deg,#56c2fa,#2467e7 55%,#896aea);box-shadow:0 5px 10px #2868c31e}
+.mt-link-caption{flex:1;min-width:0}
+.mt-link-caption>div{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px}
+.mt-link-caption strong{font-size:17px;font-weight:620}
+.mt-link-caption p,.mt-link-note,.mt-link-confirm p,.mt-link-notice{color:var(--soft);font-size:13px;line-height:1.6}
+.mt-link-caption p{margin-top:3px}
+.mt-link-demo,.mt-link-ok{font-size:11px;line-height:1.5;padding:1px 7px;border-radius:9px;font-weight:550;background:var(--tint);color:var(--blue)}
+.mt-link-ok{background:light-dark(#e6f7ef,#18372e);color:light-dark(#11734b,#6dd8ab)}
+.mt-link-actions{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap}
+.mt-link-actions:empty{display:none}
+.mt-link button{display:inline-flex;align-items:center;justify-content:center;gap:2px;border-radius:12px;min-height:42px;font-size:14px;line-height:1.35;font-weight:550;white-space:nowrap;padding:9px 14px;color:var(--blue);background:var(--tint)}
+.mt-link button.mt-link-login{background:light-dark(#1065dc,#2071df);color:#fff}
+.mt-link button.mt-link-danger{background:transparent;color:light-dark(#be3535,#ff928b);margin-inline-start:auto}
+.mt-link button.mt-link-manage{background:transparent;padding:7px 0 7px 6px}
+.mt-link button:hover{filter:brightness(.95)}
+.mt-link button:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.mt-link-details{display:grid;gap:0;border-block:1px solid var(--hair);padding-block:5px}
+.mt-link-details>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:9px 0;font-size:14px}
+.mt-link-details span{flex-shrink:0;color:var(--soft)}
+.mt-link-details strong{font-weight:550;text-align:end}
+.mt-link-confirm{display:grid;gap:12px;padding:13px;background:var(--plain);border-radius:14px}
+.mt-link-notice{border-top:1px solid var(--hair);padding-top:12px}
+.mt-link-notice button{padding:4px 8px;min-height:32px;background:transparent}
+[data-meteor-connection=profile] .mt-link-symbol{width:38px;height:38px;border-radius:13px}
+[data-meteor-connection=profile] .mt-link-head{gap:10px}
+[data-meteor-connection=profile] .mt-link-caption strong{font-size:15px}
+[data-meteor-connection=profile] .mt-link-caption p{font-size:12px;line-height:1.45}
+[data-meteor-connection=profile] button.mt-link-login{font-size:13px;min-height:38px;padding:9px 13px;border-radius:20px}
+@media(max-width:30rem){
+  .meteor-ui.mt-link{padding:17px;gap:14px}
+  .mt-link-actions button{padding-inline:10px;font-size:13px}
+  .mt-link-actions{gap:5px}
+  .mt-link-actions button.mt-link-login{flex:auto}
+  .mt-link-details>div{font-size:13px}
+}
+@media(max-width:23rem){
+  [data-meteor-connection=profile] .mt-link-symbol{display:none}
+  .mt-link-actions button.mt-link-danger{margin-inline-start:0}
+}

@@ -267,6 +267,7 @@ var demoRules = []demoRule{
 	{"The assistant", false, prefix("/api/v1/assistant")},
 	{"Smart capture", false, exact("/api/meteor/parse")},
 	{"Smart capture status", false, exact("/api/meteor/status")},
+	{"Personal AI connection", false, prefix("/api/meteor/connection")},
 	{"The assistant", false, prefix("/api/v1/me/assistant")},
 	// Listing archives contacts the destination, and restore is never for a
 	// demo (backup-restore-web): every method.

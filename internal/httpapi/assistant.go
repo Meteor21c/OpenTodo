@@ -71,7 +71,7 @@ func (s *Server) registerAssistantRoutes(mux *routes) {
 func (s *Server) handleAssistantSkills(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	out := []agenttools.Skill{}
-	if s.assistantSettings(ctx).Active() {
+	if s.assistantSettingsFor(ctx, userFrom(ctx).ID).Active() {
 		enc, err := s.keys().Enabled(ctx, userFrom(ctx).ID)
 		if err != nil {
 			s.internal(w, err)
@@ -303,7 +303,7 @@ var deviceConsentFields = []string{
 }
 
 func (s *Server) myAssistant(ctx context.Context, u *auth.User) (map[string]any, error) {
-	set := s.assistantSettings(ctx)
+	set := s.assistantSettingsFor(ctx, u.ID)
 	encrypted, err := s.keys().Enabled(ctx, u.ID)
 	if err != nil {
 		return nil, err
@@ -345,7 +345,7 @@ func (s *Server) myAssistant(ctx context.Context, u *auth.User) (map[string]any,
 		fields = deviceConsentFields
 	}
 	source := "server"
-	if route.Member {
+	if route.Member || set.UsesMeteor() {
 		source = "own"
 	}
 	// provider, provider_label and model name what a turn uses now (the
@@ -372,7 +372,7 @@ func (s *Server) myAssistant(ctx context.Context, u *auth.User) (map[string]any,
 		// (voice-ramble D5); on a device the device's own provider decides.
 		"images": mode == "device" || (reason == "" && assistant.ReadsImages(route, set)),
 	}
-	if choice != nil {
+	if choice != nil && !set.UsesMeteor() {
 		out["own_provider"] = map[string]any{"provider": choice.Provider, "provider_label": assistant.ProviderLabel(choice.Provider),
 			"model": choice.Model, "key_set": sec.Has(assistant.UserKey(u.ID, choice.Provider))}
 	}
@@ -429,7 +429,7 @@ func (s *Server) handlePutMyAssistant(w http.ResponseWriter, r *http.Request) {
 		badBodyWith(w, err, "invalid_input", err.Error())
 		return
 	}
-	set := s.assistantSettings(ctx)
+	set := s.assistantSettingsFor(ctx, u.ID)
 	if strings.HasPrefix(in.Provider, assistant.DeviceConsentPrefix) {
 		// Consent for the on-device assistant (assistant-on-device D6).
 		if in.Consent == nil || in.OwnKey != nil || in.OwnProvider != nil || in.OwnModel != nil {
@@ -445,6 +445,17 @@ func (s *Server) handlePutMyAssistant(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Routines != nil && (in.Consent == nil || !*in.Consent) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "routines: send it with consent: true")
+		return
+	}
+	if set.UsesMeteor() {
+		if in.Consent == nil || in.OwnKey != nil || in.OwnProvider != nil || in.OwnModel != nil {
+			writeError(w, 409, "conflict", "manage this model in Meteor API")
+			return
+		}
+		if *in.Consent && !s.canConsent(w, r, set, in.Provider, assistant.Meteor) {
+			return
+		}
+		s.saveAssistantConsent(w, r, assistant.Meteor, in.Consent, in.Routines)
 		return
 	}
 	// Storing a key or choosing a provider needs the owner's permission;
@@ -542,12 +553,17 @@ func (s *Server) handlePutMyAssistant(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if in.Consent != nil {
+	s.saveAssistantConsent(w, r, effective, in.Consent, in.Routines)
+}
+
+func (s *Server) saveAssistantConsent(w http.ResponseWriter, r *http.Request, provider string, consent, routine *bool) {
+	if consent != nil {
 		var routines []bool
-		if in.Routines != nil {
-			routines = []bool{*in.Routines}
+		if routine != nil {
+			routines = []bool{*routine}
 		}
-		if err := s.assistant.Store.SetConsent(ctx, u.ID, effective, *in.Consent, routines...); err != nil {
+		ctx := r.Context()
+		if err := s.assistant.Store.SetConsent(ctx, userFrom(ctx).ID, provider, *consent, routines...); err != nil {
 			s.internal(w, err)
 			return
 		}
@@ -684,7 +700,7 @@ func turnUsage(t assistant.Tokens, monthTotal, turnCap int64, own bool) map[stri
 // key, or the owner's (assistant-member-provider); consentWhen ends its message.
 func (s *Server) assistantAccess(w http.ResponseWriter, r *http.Request, encrypted, consentWhen string) (assistant.Settings, *auth.User, assistant.Route, bool) {
 	ctx := r.Context()
-	set := s.assistantSettings(ctx)
+	set := s.assistantSettingsFor(ctx, userFrom(ctx).ID)
 	if !set.Enabled {
 		writeError(w, http.StatusNotFound, "not_found", "the assistant is not enabled on this server")
 		return set, nil, assistant.Route{}, false

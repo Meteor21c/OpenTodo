@@ -30,6 +30,7 @@ export function validDraft(value: unknown): value is CaptureTask {
 }
 
 export interface CaptureOptions {
+  connection?: string
   text: string
   projects: string[]
   autoClassify: boolean
@@ -232,6 +233,7 @@ function localCapture(options: CaptureOptions, warning?: string): CaptureResult 
 
 const errorHints: Record<string, string> = {
   assistant_disabled: '服务器尚未配置 AI，已使用本地解析。',
+  provider_changed: 'AI 连接已更改。本次已在本地整理，请刷新后重试。',
   encryption_enabled: '加密账户仅使用本地解析。',
   rate_limited: 'AI 请求次数已达上限，已使用本地解析。',
   assistant_busy: 'AI 正在处理另一条输入，已使用本地解析。',
@@ -252,7 +254,7 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   try {
     const data = await request<{ tasks: CaptureTask[] }>('POST', '/api/meteor/parse', {
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
-      zone: options.zone, selectedDay: options.selectedDay,
+      zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
     }, false, { signal, timeoutMs: 38_000 })
     signal?.throwIfAborted()
     if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 20 && data.tasks.every(validDraft)) {

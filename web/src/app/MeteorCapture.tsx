@@ -147,7 +147,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const request = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels()
-  const { available: canAI, choice, choose, privacy } = useCaptureAccess(user, inline)
+  const { available: canAI, choice, choose, privacy, connection } = useCaptureAccess(user, inline)
   const selected = meteorSelection.use(), state = useWorkspaceState()
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
   const project = route?.view === 'project' && memberships && canEditTask({ project_id: route.id }, memberships)
@@ -191,7 +191,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
       // Never send names collected from several workspaces. An explicit label
       // is also applied locally and needs no classification by a provider.
       const projects = prefs.autoClassify && !target.label ? state.all && useAI ? categories : options : []
-      const result = await parseCapture({ text: text.trim(), projects, ...prefs, zone: viewerZone(), selectedDay: target.day, useAI, signal: controller.signal })
+      const result = await parseCapture({ text: text.trim(), projects, ...prefs, zone: viewerZone(), selectedDay: target.day, useAI, connection, signal: controller.signal })
       if (controller.signal.aborted) return
       if (result.tasks.length) capture.change({ minimised: false, preview: { ...result, tasks: result.tasks.map(task => ({
         ...task,

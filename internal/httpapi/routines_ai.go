@@ -41,7 +41,7 @@ func (a routineAI) Complete(ctx context.Context, uid string, c rules.AICall) (ru
 	if a.s.assistant == nil {
 		return rules.AIAnswer{}, &rules.AIError{Code: ruleval.ReasonAINotConfigured, Msg: "the assistant is not set up on this server"}
 	}
-	ans, err := a.s.assistant.Routine(ctx, a.s.assistantSettings(ctx), a.call(c, uid))
+	ans, err := a.s.assistant.Routine(ctx, a.s.assistantSettingsFor(ctx, uid), a.call(c, uid))
 	// A routine's daily budget weighs cache reads like the monthly cap.
 	out := rules.AIAnswer{Text: ans.Text, Lines: ans.Lines, Input: ans.CountedInput(), Output: ans.Output, Blocks: runBlocks(ans.Blocks)}
 	// The log holds the provider, the outcome and the counts, never text.
@@ -83,7 +83,7 @@ func (s *Server) routineAIEnv(ctx context.Context, uid string, env *ruleval.Env)
 	if s.assistant == nil {
 		return
 	}
-	configured, consented, err := s.assistant.RoutineReady(ctx, uid, s.assistantSettings(ctx))
+	configured, consented, err := s.assistant.RoutineReady(ctx, uid, s.assistantSettingsFor(ctx, uid))
 	if err != nil {
 		s.log.Error("routine AI availability", "err", err)
 		return

@@ -4,6 +4,7 @@ import { t } from '../../lib/i18n'
 import { disclosureField } from '../../lib/assistantDisclosure'
 import type { DeviceSetup } from '../../lib/assistantDevice/settings'
 import { DeviceDisclosure } from './AssistantDevice'
+import { personalDisclosure } from '../meteor/connection'
 import { RoutinesDisclosure } from './RoutinesDisclosure'
 import { Button, ErrorText } from '../../ui'
 
@@ -31,7 +32,9 @@ export function AssistantConsent({ status, connected, busy, error, onAccept, dev
     <section className="space-y-3 text-body" aria-labelledby="assistant-consent-heading" data-assistant-consent>
       <h3 id="assistant-consent-heading" className="text-body font-semibold">{t('Before you start')}</h3>
       {changed && <p className="rounded-control bg-warning-soft p-2 text-on-warning-soft">{own ? t('The model provider changed.') : t('The server owner changed the model provider.')}{' '}{t('Read what is sent now and accept again.')}</p>}
-      {device ? <DeviceDisclosure setup={device.setup} onChange={device.onChange} /> : own ? (
+      {device ? <DeviceDisclosure setup={device.setup} onChange={device.onChange} /> : status.provider === 'meteor' ? (
+        <p data-consent-own>{personalDisclosure(status.model)}</p>
+      ) : own ? (
         <p data-consent-own>
           {t.rich('To answer, the assistant sends what you type and the task data it needs from this server to <strong>{provider}</strong>{model}, with your own API key. You chose it in Settings → Integrations → Assistant. Nothing is sent before you accept.', { provider: status.provider_label, model: status.model ? <>{' '}{t.rich('(model <code>{model}</code>)', { model: status.model, code: (chunks) => <code className="rounded-control bg-sunken dark:bg-raised px-1">{chunks}</code> })}</> : '', strong: (chunks) => <strong>{chunks}</strong> })}
         </p>
@@ -49,7 +52,7 @@ export function AssistantConsent({ status, connected, busy, error, onAccept, dev
       <p className="text-muted">
         {t('In shared projects this includes text other members wrote. Changes are only proposed: nothing in your tasks changes until you review and apply them, and you can undo them. Conversations stay on this device. You can withdraw consent in Settings → Integrations → Assistant.')}
       </p>
-      {!device && <RoutinesDisclosure />}
+      {!device && status.provider !== 'meteor' && <RoutinesDisclosure />}
       {status.allow_member_keys && !own && !device && (
         <label className="block">
           {t.rich('<span>Your own API key (optional)</span><span2>Used instead of the server’s key. It is stored on the server, never shown again and never sent to your browser.</span2>', { span: (chunks) => <span className="font-medium">{chunks}</span>, span2: (chunks) => <span className="block text-meta text-muted">{chunks}</span> })}

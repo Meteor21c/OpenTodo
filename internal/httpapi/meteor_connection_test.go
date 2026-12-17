@@ -1,0 +1,378 @@
+package httpapi
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/OpenTodoApp/opentodo/internal/assistant"
+)
+
+const meteorConnectionPath = "/api/meteor/connection"
+const meteorTestOrigin = "http://127.0.0.1:47211"
+
+type meteorFakeIssuer struct {
+	mu                          sync.Mutex
+	challenge, code             string
+	tokens                      []string
+	chat, stream                int
+	reject, down, revokeFailure bool
+}
+
+func (f *meteorFakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch r.URL.Path {
+	case "/api/v1/todo/oauth/token":
+		sum := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
+		if f.down || r.PostFormValue("client_id") != meteorClientID || r.PostFormValue("grant_type") != "authorization_code" || r.PostFormValue("redirect_uri") != meteorTestOrigin+meteorCallback || r.PostFormValue("code") != f.code || f.challenge != base64.RawURLEncoding.EncodeToString(sum[:]) {
+			w.WriteHeader(400)
+			return
+		}
+		token := "mtodo_" + meteorRandom()
+		f.tokens = append(f.tokens, token)
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": token, "token_type": "Bearer", "scope": meteorScope, "model": fmt.Sprintf("chosen-%d", len(f.tokens)), "group_id": 7, "group": "私人分组", "expires_in": 7776000})
+	case "/api/v1/todo/oauth/revoke":
+		if f.revokeFailure {
+			w.WriteHeader(503)
+			return
+		}
+		for i, v := range f.tokens {
+			if r.PostFormValue("token") == v {
+				f.tokens[i] = ""
+			}
+		}
+	case "/api/v1/todo/oauth/status", "/v1/chat/completions":
+		var model string
+		for i, v := range f.tokens {
+			if v != "" && r.Header.Get("Authorization") == "Bearer "+v {
+				model = fmt.Sprintf("chosen-%d", i+1)
+			}
+		}
+		if f.down {
+			w.WriteHeader(503)
+			return
+		}
+		if model == "" || f.reject {
+			w.WriteHeader(401)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/status") {
+			_ = json.NewEncoder(w).Encode(map[string]any{"group_id": 7, "model": model})
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		var in struct {
+			Model  string
+			Stream bool
+		}
+		if json.Unmarshal(data, &in) != nil || in.Model != model || strings.Contains(string(data), "mtodo_") || strings.Contains(string(data), `"connection"`) {
+			w.WriteHeader(400)
+			return
+		}
+		if in.Stream {
+			f.stream++
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "data: "+`{"choices":[{"delta":{"content":"Brief ready"},"finish_reason":"stop"}]}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
+		f.chat++
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]any{"content": `{"tasks":[{"title":"示例事项","due":"2026-12-20T14:00"}]}`}}}})
+	default:
+		w.WriteHeader(404)
+	}
+}
+
+func meteorConnectedEnv(t *testing.T) (*env, *meteorFakeIssuer) {
+	t.Helper()
+	f := &meteorFakeIssuer{}
+	issuer := httptest.NewServer(f)
+	t.Cleanup(issuer.Close)
+	t.Setenv("OPENTODO_METEOR_OAUTH_ISSUER", issuer.URL)
+	t.Setenv("OPENTODO_METEOR_BASE_URL", "")
+	base, _ := url.Parse(meteorTestOrigin)
+	e := newEnvWith(t, true, func(s *Server) { s.cfg.BaseURL = base })
+	e.register("alice@example.org")
+	e.now.Freeze(time.Now())
+	return e, f
+}
+
+func meteorDo(e *env, method, path string, body any, status int) map[string]any {
+	e.t.Helper()
+	resp, out := e.do(method, path, body)
+	e.mustStatus(resp, status, out)
+	raw, _ := json.Marshal(out)
+	if strings.Contains(string(raw), "mtodo_") || strings.Contains(string(raw), "code_verifier") {
+		e.t.Fatal("credential in browser response")
+	}
+	return out
+}
+
+func (f *meteorFakeIssuer) start(e *env) string {
+	e.t.Helper()
+	out := meteorDo(e, "POST", meteorConnectionPath+"/start", map[string]any{}, 200)
+	a, err := url.Parse(out["url"].(string))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	q := a.Query()
+	if a.Path != "/oauth/todo/authorize" || q.Get("redirect_uri") != meteorTestOrigin+meteorCallback || q.Get("client_id") != meteorClientID || q.Get("scope") != meteorScope || q.Get("code_challenge_method") != "S256" || !meteorProof(q.Get("state")) || !meteorProof(q.Get("code_challenge")) {
+		e.t.Fatal("bad authorization request")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.challenge = q.Get("code_challenge")
+	f.code = meteorRandom()
+	return meteorCallback + "?state=" + q.Get("state") + "&code=" + f.code
+}
+
+func meteorFinish(e *env, path, want string) {
+	e.t.Helper()
+	client := *e.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := client.Get(e.srv.URL + path)
+	if err != nil {
+		e.t.Fatal("callback failed")
+	}
+	defer res.Body.Close()
+	if res.StatusCode != 303 || res.Header.Get("Location") != "/settings/ai?meteor="+want || res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("Referrer-Policy") != "no-referrer" {
+		e.t.Fatalf("callback status %d result %q, want %q", res.StatusCode, res.Header.Get("Location"), want)
+	}
+}
+
+func TestMeteorConnectionUserAndSession(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	peer := newClientFor(e)
+	peer.register("peer@example.org")
+	same := newClientFor(e)
+	meteorDo(same, "POST", "/api/v1/auth/login", map[string]any{"email": "alice@example.org", "password": "correct horse battery"}, 200)
+	path := f.start(e)
+	meteorFinish(peer, path, "invalid")
+	meteorFinish(same, path, "invalid")
+	meteorFinish(e, path, "connected")
+	meteorFinish(e, path, "invalid")
+	if len(f.tokens) != 1 {
+		t.Fatal("code redeemed more than once")
+	}
+	if meteorDo(peer, "GET", meteorConnectionPath, nil, 200)["linked"] != false {
+		t.Fatal("leaked selection")
+	}
+	if s := meteorDo(same, "GET", meteorConnectionPath, nil, 200); s["model"] != "chosen-1" || s["group"] != "私人分组" || s["preview"] != true {
+		t.Fatal("selection not visible")
+	}
+	uid := e.userID()
+	vault := e.server.meteorLinks.vault
+	for _, name := range []string{vault.grants.Path(), vault.wrapping.Path()} {
+		stat, err := os.Stat(name)
+		if err != nil || stat.Mode().Perm() != 0600 {
+			t.Fatal("secret permissions")
+		}
+		b, _ := os.ReadFile(name)
+		if strings.Contains(string(b), "mtodo_") || strings.Contains(string(b), "私人分组") || strings.Contains(string(b), "chosen-1") {
+			t.Fatal("grant stored as plaintext")
+		}
+	}
+	saved, err := vault.grants.Get(uid)
+	if err != nil || saved == "" {
+		t.Fatal("missing sealed record")
+	}
+	if err = vault.grants.Set(peer.userID(), saved); err != nil {
+		t.Fatal(err)
+	}
+	meteorDo(peer, "GET", meteorConnectionPath, nil, 500)
+	if g, selected := e.server.personalMeteor(peer.userID()); !selected || g != nil {
+		t.Fatal("accepted copied grant")
+	}
+	copy := vault
+	copy.binding += "other-origin"
+	if _, err := copy.read(uid); err == nil {
+		t.Fatal("accepted grant for another issuer")
+	}
+}
+
+func TestMeteorConnectionCaptureAndAssistant(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	member := newClientFor(e)
+	member.register("member@example.org")
+	meteorFinish(member, f.start(member), "connected")
+	status := meteorDo(member, "GET", "/api/meteor/status", nil, 200)
+	if status["available"] != true || status["connection"] == nil {
+		t.Fatal("personal capture not available")
+	}
+	if meteorDo(e, "GET", "/api/meteor/status", nil, 200)["available"] != false {
+		t.Fatal("another user's provider became available")
+	}
+	in := map[string]any{"consent": true, "text": "明天下午开会"}
+	meteorDo(member, "POST", meteorPath, in, 409)
+	in["connection"] = status["connection"]
+	before := countOps(t, e)
+	meteorDo(member, "POST", meteorPath, in, 200)
+	if f.chat != 1 || before != countOps(t, e) {
+		t.Fatal("capture did not stay a draft")
+	}
+	me := meteorDo(member, "GET", "/api/v1/me/assistant", nil, 200)
+	if me["provider"] != "meteor" || me["consented"] != false || me["own_key_in_use"] != true || me["model"] != "chosen-1" || me["available"] != true {
+		t.Fatalf("wrong assistant route %v", me)
+	}
+	if code, _, _ := member.turn(ask("Brief")); code != 403 {
+		t.Fatal("assistant consent bypass")
+	}
+	member.consentAssistant("meteor")
+	code, _, events := member.turn(ask("Brief"))
+	if code != 200 || len(named(events, "text")) == 0 || f.stream != 1 {
+		t.Fatalf("assistant failed %d %v", code, events)
+	}
+	set := e.server.assistantSettingsFor(t.Context(), member.userID())
+	if _, err := e.server.assistant.Store.Resolve(t.Context(), e.userID(), set); err == nil {
+		t.Fatal("cross-user route")
+	}
+	if ok, consent, err := e.server.assistant.RoutineReady(t.Context(), member.userID(), set); err != nil || !ok || consent {
+		t.Fatal("routine consent leaked")
+	}
+	meteorDo(member, "PUT", "/api/v1/me/assistant", map[string]any{"provider": assistant.Meteor, "consent": true, "routines": true}, 200)
+	if _, err := e.server.assistant.Routine(t.Context(), set, assistant.RoutineCall{UserID: member.userID(), Instruction: "Brief", Answer: "text", MaxTokens: 100}); err != nil || f.stream != 2 {
+		t.Fatalf("routine route: %v", err)
+	}
+	if e.server.assistantSettings(t.Context()).Active() {
+		t.Fatal("operator settings mutated")
+	}
+	meteorFinish(member, f.start(member), "connected")
+	meteorDo(member, "POST", meteorPath, in, 409)
+	if f.tokens[0] != "" || f.chat != 1 {
+		t.Fatal("old selection still in use")
+	}
+	if meteorDo(member, "GET", "/api/v1/me/assistant", nil, 200)["routines_consented"] != false {
+		t.Fatal("routine consent survived account change")
+	}
+}
+
+func TestMeteorConnectionCancelExpireRetry(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	meteorFinish(e, f.start(e), "connected")
+	cancelled := strings.Split(f.start(e), "&code=")[0] + "&error=access_denied"
+	meteorFinish(e, cancelled, "cancelled")
+	stale := f.start(e)
+	e.now.Advance(11 * time.Minute)
+	meteorFinish(e, stale, "invalid")
+	f.down = true
+	meteorFinish(e, f.start(e), "unavailable")
+	if len(f.tokens) != 1 || meteorDo(e, "GET", meteorConnectionPath, nil, 200)["model"] != "chosen-1" {
+		t.Fatal("lost prior connection")
+	}
+	f.down = false
+	f.revokeFailure = true
+	meteorFinish(e, f.start(e), "pending")
+	if meteorDo(e, "GET", meteorConnectionPath, nil, 200)["revocationPending"] != true {
+		t.Fatal("missing retry state")
+	}
+	f.revokeFailure = false
+	meteorDo(e, "POST", meteorConnectionPath+"/check", map[string]any{}, 200)
+	f.reject = true
+	meteorDo(e, "POST", meteorConnectionPath+"/check", map[string]any{}, 200)
+	if meteorDo(e, "GET", meteorConnectionPath, nil, 200)["expired"] != true {
+		t.Fatal("failed to mark invalid grant")
+	}
+	if meteorDo(e, "GET", "/api/meteor/status", nil, 200)["available"] != false {
+		t.Fatal("invalid grant still available")
+	}
+	path := f.start(e)
+	f.revokeFailure = true
+	link := meteorDo(e, "GET", meteorConnectionPath, nil, 200)
+	result := meteorDo(e, "POST", meteorConnectionPath+"/disconnect", map[string]any{"connection": link["connection"]}, 200)
+	if result["linked"] != false || result["revocationPending"] != true {
+		t.Fatal("offline revocation did not disable access")
+	}
+	meteorFinish(e, path, "invalid")
+	f.revokeFailure = false
+	meteorDo(e, "POST", meteorConnectionPath+"/check", map[string]any{}, 200)
+	if f.tokens[0] != "" || f.tokens[1] != "" {
+		t.Fatal("grants left active")
+	}
+}
+
+func TestMeteorConnectionGates(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	resp, out := e.do("POST", meteorConnectionPath+"/start", map[string]any{}, "Origin", "https://outside.example")
+	e.mustStatus(resp, 403, out)
+	resp, out = e.do("POST", meteorConnectionPath+"/start", map[string]any{}, "Authorization", "Bearer "+e.token("full"))
+	e.mustStatus(resp, 403, out)
+	meteorDo(e, "POST", meteorConnectionPath+"/start", map[string]any{"redirect_uri": "https://outside.example"}, 400)
+	path := f.start(e)
+	meteorDo(e, "PUT", "/api/v1/encryption/keys", keyRecord(1, 1), 201)
+	meteorFinish(e, path, "unavailable")
+	meteorDo(e, "POST", meteorConnectionPath+"/start", map[string]any{}, 409)
+	if len(f.tokens) != 0 {
+		t.Fatal("encrypted request reached issuer")
+	}
+	for _, pair := range [][2]string{{meteorIssuer, "http://site"}, {meteorIssuer, meteorTestOrigin}, {"https://other.example", "https://site"}, {"http://127.0.0.1:8282", "https://site"}, {"http://localhost:1234", meteorTestOrigin}, {"http://127.0.0.1:0", meteorTestOrigin}, {meteorTestOrigin, meteorTestOrigin}} {
+		if meteorRegistration(pair[0], pair[1]) != nil {
+			t.Fatal("unsafe registration")
+		}
+	}
+	if p := meteorRegistration(meteorIssuer, "https://todo.example.org"); p == nil || p.preview {
+		t.Fatal("production registration")
+	}
+}
+
+func TestMeteorConnectionSurvivesRestartAndStaleDisconnect(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	meteorFinish(e, f.start(e), "connected")
+	uid := e.userID()
+	m := e.server.meteorLinks
+	reopened := newMeteorVault(e.server.cfg.DataDir, m.provider.issuer, m.provider.redirect)
+	rec, err := reopened.read(uid)
+	if err != nil || rec.Current == nil || rec.Current.Model != "chosen-1" {
+		t.Fatal("could not reopen personal connection")
+	}
+	old := meteorDo(e, "GET", meteorConnectionPath, nil, 200)["connection"]
+	meteorFinish(e, f.start(e), "connected")
+	for _, stale := range []any{old, ""} {
+		meteorDo(e, "POST", meteorConnectionPath+"/disconnect", map[string]any{"connection": stale}, 409)
+	}
+	f.down = true
+	meteorDo(e, "POST", meteorConnectionPath+"/check", map[string]any{}, 502)
+	f.down = false
+	link := meteorDo(e, "POST", meteorConnectionPath+"/check", map[string]any{}, 200)
+	if link["model"] != "chosen-2" || link["expired"] != false || link["connection"] == old {
+		t.Fatal("stale action or transient failure replaced the active selection")
+	}
+	f.reject = true
+	meteorDo(e, "POST", meteorPath, map[string]any{"consent": true, "text": "下午开会", "connection": link["connection"]}, 502)
+	if meteorDo(e, "GET", meteorConnectionPath, nil, 200)["expired"] != true {
+		t.Fatal("rejected personal token still usable")
+	}
+}
+
+func TestMeteorConnectionRemovedWithAccount(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	member := newClientFor(e)
+	member.register("member@example.org")
+	uid := member.userID()
+	meteorFinish(member, f.start(member), "connected")
+	e.expect("DELETE", "/api/v1/users/"+uid, map[string]any{"confirmEmail": "member@example.org"}, 204, "")
+	m := e.server.meteorLinks
+	if data, err := m.vault.grants.Get(uid); err != nil || data != "" {
+		t.Fatal("retained grant for deleted account")
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		f.mu.Lock()
+		done := f.tokens[0] == ""
+		f.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("remote grant still active")
+}
