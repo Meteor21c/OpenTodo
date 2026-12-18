@@ -10,6 +10,9 @@ import { relativeFireAt } from '../../lib/reminderTime'
 import { useMinuteNow } from '../../lib/timeEntries'
 import type { CaptureTask } from '../../meteor/parse'
 import { Icon, Tooltip, TruncatedText } from '../../ui'
+import { navigate } from '../router'
+import { connectionRoute } from './connection'
+import { refreshCaptureAccess, type useCaptureAccess } from './useCaptureAccess'
 import { Orb, PhoneSheet } from './Elements'
 import { TargetList, useTargetMenu } from './TargetMenu'
 import type { Target } from './targets'
@@ -23,10 +26,10 @@ type Props = {
   canClear: boolean; targets: { projects: Target[]; labels: Target[] }; pick: (rest: string, patch: Destination) => void
   contextText: string; clearContext: () => void; discard: () => void
   manual?: () => void
-  choice: 'ask' | 'local' | 'ai'; choose: (value: 'local' | 'ai') => void
+  access: ReturnType<typeof useCaptureAccess>
   editing: Editing; setEditing: (value: Editing) => void
-  text: string; changeText: (v: string) => void; preferences: ReactNode; privacy: string
-  canAI: boolean; ready: boolean; busy: 'parse' | 'save' | null; error: string
+  text: string; changeText: (v: string) => void; preferences: ReactNode
+  ready: boolean; busy: 'parse' | 'save' | null; error: string
   parse: (ai: boolean) => void; save: () => void; close: () => void
   preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
   revise: (tasks: CaptureTask[]) => void
@@ -66,17 +69,36 @@ function Draft({ task, edit, now, busy }: { task: CaptureTask; edit: () => void;
   </button>
 }
 
-export default function CaptureCards({ active, text, changeText, preferences, privacy, canAI, ready, busy, error, parse, save, minimised, setMinimised,
-  close, preview, revise, editor, editing, setEditing, manual, choice, choose, discard, contextText, clearContext, canClear, targets, pick }: Props) {
-  const now = useMinuteNow(!!preview)
+// WebKit needs explicit sizing. Recalculate wrapping on width changes too,
+// without moving the reader back to the top of a long draft.
+function fitInput(field: HTMLTextAreaElement) {
+  const top = field.scrollTop
+  field.style.height = 'auto'
+  field.style.height = Math.min(field.scrollHeight, 120) + 'px'
+  field.scrollTop = field.selectionEnd === field.value.length ? field.scrollHeight : top
+}
+
+export default function CaptureCards({ active, text, changeText, preferences, access, ready, busy, error, parse, save, minimised, setMinimised,
+  close, preview, revise, editor, editing, setEditing, manual, discard, contextText, clearContext, canClear, targets, pick }: Props) {
+  const { available: canAI, access: state, choice, choose, privacy, label } = access
+  const reviewing = !!preview
+  const now = useMinuteNow(reviewing)
   const input = useRef<HTMLTextAreaElement>(null)
-  const [options, setOptions] = useState<'options' | 'consent' | 'discard' | 'targets' | null>(null)
+  const [options, setOptions] = useState<'options' | 'consent' | 'enable' | 'discard' | 'targets' | null>(null)
   const menu = useTargetMenu(text, targets, pick)
   const tasks = preview?.tasks ?? []
   const useAI = canAI && choice === 'ai'
+  const consenting = options === 'consent' || options === 'enable'
+  const needsConnection = state === 'connect' || state === 'check'
+  const checking = state === 'loading'
   const hasAlarm = tasks.some(t => t.urgent && t.reminderMinutes !== null)
+  function toggleAI() {
+    if (!canAI || busy) return
+    if (choice === 'ask') setOptions('enable')
+    else choose(useAI ? 'local' : 'ai')
+  }
   function submit() {
-    if (!ready) return
+    if (!ready || checking) return
     setMinimised(false)
     if (canAI && choice === 'ask') setOptions('consent')
     else parse(useAI)
@@ -95,11 +117,24 @@ export default function CaptureCards({ active, text, changeText, preferences, pr
     setEditing(null)
   }
   useLayoutEffect(() => {
-    if (!input.current) return
-    const field = input.current
-    field.style.height = 'auto'
-    field.style.height = Math.min(field.scrollHeight, 124) + 'px'
+    if (input.current) fitInput(input.current)
   }, [text, preview, active])
+  useLayoutEffect(() => {
+    const field = input.current
+    if (!field || typeof ResizeObserver === 'undefined') return
+    let width = field.clientWidth
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      if (field.clientWidth === width) return
+      width = field.clientWidth
+      // Changing the observed height during delivery triggers a WebKit
+      // resize loop. Fit once after the last width change in this frame.
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => fitInput(field))
+    })
+    observer.observe(field)
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [reviewing, active])
   // A hidden footer cannot hide a portalled dialog. Keep the draft mounted,
   // but never cover a settings, read-only or task page with its review.
   if (!active) return null
@@ -134,24 +169,39 @@ export default function CaptureCards({ active, text, changeText, preferences, pr
           }} onChange={e => changeText(e.target.value)} />
         {busy === 'parse' ? <button className="mt-cta" aria-label={words.stopParse} onClick={close}><Icon name="x" size={19} /></button> :
           <Tooltip label={words.preview} side="top">
-            <button className="mt-cta" disabled={!ready} aria-label={words.preview} onClick={submit}>
+            <button className="mt-cta" disabled={!ready || checking} aria-label={words.preview} onClick={submit}>
               <Icon name={text ? 'arrow-up' : 'sparkles'} size={20} /></button>
           </Tooltip>}
       </div>
       <div className="mt-entry-info">
-        <button onClick={() => setOptions('options')} disabled={!!busy}>
-          <Icon name={useAI ? 'sparkles' : 'sliders-horizontal'} size={13} />
-          {busy ? words.parsing : useAI ? 'AI 整理' : canAI && choice === 'ask' ? words.chooseMethod : words.local}
-        </button>
+        <div className="mt-entry-mode">
+          <button className="mt-ai-toggle" role="switch" aria-checked={useAI} aria-label={words.ai}
+            disabled={!canAI || !!busy} onClick={toggleAI}>
+            <Icon name="sparkles" size={15} />{words.ai}<span className="mt-switch" />
+          </button>
+          {busy ? <span role="status">{words.parsing}</span> :
+            needsConnection ? <button className="mt-connect" onClick={() => navigate(connectionRoute)}>
+              {label}<Icon name="chevron-right" size={13} /></button> :
+            state === 'error' ? <button className="mt-connect" onClick={refreshCaptureAccess}>{words.retryAccess}</button> :
+            !canAI ? <span role="status">{label}</span> :
+            !useAI && <span>{choice === 'ask' ? words.chooseMethod : words.local}</span>}
+        </div>
         {error ? <span className="mt-late" role="alert">{error}</span> : text.length > 1800 ?
           <span className={text.length > 2000 ? 'mt-late' : ''}>{text.length} / 2000</span> :
-          <span>{words.saveAfter}<span className="mt-hint-key">　↵ 整理　⇧ ↵ 换行</span></span>}
+          <span className="mt-entry-hint">{words.saveAfter}<span className="mt-hint-key">　↵ 整理　⇧ ↵ 换行</span></span>}
       </div>
     </>}
-    {options && <PhoneSheet title={options === 'consent' ? words.askAI : options === 'discard' ? words.askDiscard : options === 'targets' ? words.placeEntry : words.captureOptions}
-      onClose={() => setOptions(null)} footer={options === 'consent' ? <>
-        <button className="mt-secondary" onClick={() => { choose('local'); setOptions(null); parse(false) }}>{words.useLocal}</button>
-        <button className="mt-primary" disabled={!canAI} onClick={() => { choose('ai'); setOptions(null); parse(true) }}>{words.connectAI}</button>
+    {options && <PhoneSheet title={consenting ? words.askAI : options === 'discard' ? words.askDiscard : options === 'targets' ? words.placeEntry : words.captureOptions}
+      onClose={() => setOptions(null)} footer={consenting ? <>
+        <button className="mt-secondary" onClick={() => {
+          if (options === 'consent') { choose('local'); parse(false) }
+          setOptions(null)
+        }}>{options === 'consent' ? words.useLocal : words.cancel}</button>
+        <button className="mt-primary" disabled={!canAI} onClick={() => {
+          choose('ai')
+          if (options === 'consent') parse(true)
+          setOptions(null)
+        }}>{options === 'consent' ? words.connectAI : words.enableAI}</button>
       </> : options === 'discard' ? <>
         <button className="mt-secondary" onClick={() => setOptions(null)}>保留</button>
         <button className="mt-primary" onClick={() => { discard(); setOptions(null); enter() }}>{words.discard}</button>
@@ -160,13 +210,11 @@ export default function CaptureCards({ active, text, changeText, preferences, pr
         pick(text, item.patch); setOptions(null); enter()
       }} /> : options === 'discard' ? <p className="mt-note">{words.discardHint}</p> : <>
         <p className="mt-note">{privacy}</p>
-        {options === 'consent' ? <p className="mt-note">{words.consentHint}</p> : <>
+        {consenting ? <p className="mt-note">{words.consentHint}</p> : <>
           <div className="mt-options">
             <button className="mt-option" onClick={() => setOptions('targets')}>
               <Icon name="users" size={17} />{words.placeEntry}<Icon name="chevron-right" size={16} /></button>
-            {canAI && <button className="mt-option" role="switch" aria-checked={useAI} onClick={() => choose(useAI ? 'local' : 'ai')}>
-              {words.useAI}<span className="mt-switch" /></button>}
-            {canAI && ready && <button className="mt-option" onClick={() => { setOptions(null); setMinimised(false); parse(false) }}>
+            {(useAI || checking) && ready && <button className="mt-option" onClick={() => { setOptions(null); setMinimised(false); parse(false) }}>
               <Icon name="lock" size={17} />{words.onceLocal}</button>}
             {manual && <button className="mt-option" onClick={() => { setOptions(null); manual() }}>
               <Icon name="pencil" size={17} />{words.manualAdd}</button>}
@@ -195,6 +243,10 @@ export default function CaptureCards({ active, text, changeText, preferences, pr
           </div>
           <div className="mt-draftlabel"><strong>{words.reviewCount(tasks.length)}</strong><small>{words.tapToEdit}{' · ' + words.assign}</small></div>
           {preview.warning && <p role="status" className="mt-note">{preview.warning}</p>}
+          {preview.warning && needsConnection && <button className="mt-connect" onClick={() => {
+            setMinimised(true)
+            navigate(connectionRoute)
+          }}>{label}<Icon name="chevron-right" size={14} /></button>}
           <div className="mt-sets">{tasks.map((task, index) =>
             <Draft key={index} task={task} now={now} busy={!!busy} edit={() => setEditing({ index, task })} />)}</div>
           {tasks.some(t => t.shared) && <p className="mt-note">{words.visibleHint}</p>}

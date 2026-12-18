@@ -1808,6 +1808,14 @@
       "409",
       "listed"
     ],
+    "connection_rejected": [
+      "502",
+      "listed"
+    ],
+    "connection_required": [
+      "409",
+      "listed"
+    ],
     "connection_stopped": [
       "409",
       "listed"
@@ -2245,6 +2253,14 @@
     ],
     "provider_changed": [
       "409",
+      "listed"
+    ],
+    "provider_forbidden": [
+      "502",
+      "listed"
+    ],
+    "provider_limited": [
+      "502",
       "listed"
     ],
     "provider_rate_limited": [

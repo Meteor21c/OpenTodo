@@ -48,7 +48,7 @@ export function StatusCards({ user, visit }: { user: User; visit: (route: Route)
     </div>
     {expanded && <div className="mt-options mt-access">
       <p className="mt-note">{privacy}</p>
-      {(available || choice === 'ai') && <button className="mt-option" role="switch" aria-checked={choice === 'ai'}
+      {available && <button className="mt-option" role="switch" aria-checked={choice === 'ai'}
         onClick={() => choose(choice === 'ai' ? 'local' : 'ai')}>{words.useAI}<span className="mt-switch" /></button>}
       <p className="mt-note">{words.entryHint}</p>
     </div>}

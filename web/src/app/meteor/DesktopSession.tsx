@@ -23,7 +23,7 @@ import { completeWithUndo } from '../undoable'
 import { useLook } from './Elements'
 import { targetChoices } from './targets'
 import { useAgenda } from './useAgenda'
-import { useCaptureAccess } from './useCaptureAccess'
+import { refreshCaptureAccess, useCaptureAccess } from './useCaptureAccess'
 
 export type DesktopBridge = {
   browser?: import('./desktopAuthorization').BrowserLogin
@@ -109,6 +109,7 @@ function Session({ user, scope, name, combined }: { user: User; scope: string; n
             projects: !prefs.autoClassify || req.label ? [] : combined && useAI ? categories : options,
           })
           if (signal.aborted || !await currentScope(scope)) return fail(changed)
+          if (useAI && suggestions.source === 'local') refreshCaptureAccess()
           if (!suggestions.tasks.length) return fail('还没找到事项，请补充要做的事。')
           const ticket = uuid()
           review.current = { ticket, destination: target?.patch ?? {}, zone, count: suggestions.tasks.length }

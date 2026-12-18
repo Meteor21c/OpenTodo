@@ -55,7 +55,7 @@ func meteorSpendingAt(raw json.RawMessage, now time.Time) *meteorSpending {
 
 // Network requests run without the lock. A late check must not update a
 // replacement, restore a disconnected grant or overwrite a newer observation.
-func (m *meteorConnections) saveSpending(uid, id string, spending *meteorSpending) error {
+func (m *meteorConnections) applyCheck(uid string, checked *meteorGrant, spending *meteorSpending, now time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rec, err := m.vault.read(uid)
@@ -63,10 +63,15 @@ func (m *meteorConnections) saveSpending(uid, id string, spending *meteorSpendin
 		return err
 	}
 	g := rec.Current
-	if g == nil || g.ID != id || g.Invalid {
+	if g == nil || g.ID != checked.ID || g.Invalid != checked.Invalid || !now.Before(g.Expires) {
 		return errMeteorGrant
 	}
-	if spending == nil || (g.Spending != nil && !spending.CheckedAt.After(g.Spending.CheckedAt)) {
+	// Rotate the local revision on recovery so a late 401 from the
+	// previous attempt cannot suspend the newly checked connection.
+	if g.Invalid {
+		g.Invalid = false
+		g.ID = meteorRandom()
+	} else if spending == nil || (g.Spending != nil && !spending.CheckedAt.After(g.Spending.CheckedAt)) {
 		return nil
 	}
 	g.Spending = spending

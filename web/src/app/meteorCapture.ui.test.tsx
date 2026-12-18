@@ -13,6 +13,7 @@ import type { User } from '../lib/types'
 import { click, minWidthPx, render, type, waitFor } from '../ui/test-utils'
 import { Shell } from './Shell'
 import { navigate } from './router'
+import { refreshCaptureAccess } from './meteor/useCaptureAccess'
 import { writeQuickAddDraft, QUICK_ADD_DRAFT_KEYS } from './quickadd/draft'
 import MeteorCapture from './MeteorCapture'
 
@@ -23,6 +24,7 @@ const action = (label: string) => [...dialog()!.querySelectorAll('button')].find
 const original = window.matchMedia
 let width = 1280
 let connected = false
+let standalone = false
 let personalRevision: string | undefined
 let n = 0
 let providerCalls: string[] = []
@@ -34,6 +36,7 @@ beforeEach(() => {
   sessionStorage.clear()
   width = 1280
   connected = false
+  standalone = false
   personalRevision = undefined
   providerCalls = []
   window.matchMedia = ((q: string) => ({
@@ -41,7 +44,7 @@ beforeEach(() => {
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-    if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected, connection: personalRevision }))
+    if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected, connection: personalRevision, standalone }))
     if (String(url).includes('/api/meteor/parse')) {
       providerCalls.push(String(init?.body))
       return new Response('{"error":{"code":"assistant_disabled","message":"offline"}}', { status: 409, headers: { 'Content-Type': 'application/json' } })
@@ -58,6 +61,8 @@ afterEach(() => {
 })
 
 const entry = () => document.querySelector<HTMLTextAreaElement>('textarea[data-meteor-input]')!
+const aiSwitch = () => document.querySelector<HTMLButtonElement>('.mt-entry-info [role="switch"]')!
+const connect = () => document.querySelector<HTMLButtonElement>('.mt-entry-info .mt-connect')!
 const submit = () => click(document.querySelector('[aria-label="整理并预览"]')!)
 const option = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] button')].find(b => b.textContent === text)!
 async function shell(role: User['role'] = 'owner') {
@@ -70,6 +75,108 @@ async function shell(role: User['role'] = 'owner') {
 }
 
 describe('Meteor workspace', () => {
+  it.each(['owner', 'member'] as const)('keeps AI off for an unlinked %s and returns from settings with the draft intact', async role => {
+    connected = true // An old owner-only availability flag, without a personal revision.
+    localStorage.setItem('ot.meteor.consent.u1', 'ai')
+    const view = await shell(role)
+    try {
+      await waitFor(() => connect()?.textContent === '请先连接流星 API')
+      expect(aiSwitch().disabled).toBe(true)
+      expect(aiSwitch().getAttribute('aria-checked')).toBe('false')
+      await type(entry(), '周四整理资料')
+      await click(connect())
+      await waitFor(() => !!document.querySelector('.mt-entry-wrap[hidden]'))
+      expect(location.pathname).toBe('/settings/ai')
+      personalRevision = 'connected-after-login'
+      await act(async () => { refreshCaptureAccess(); navigate({ view: 'today' }) })
+      await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
+      expect(entry().value).toBe('周四整理资料')
+      expect(providerCalls).toHaveLength(0)
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await view.unmount() }
+  })
+
+  it('persists a local choice, then submits the latest personal selection once only on request', async () => {
+    connected = true
+    personalRevision = 'before'
+    const view = await shell('member')
+    try {
+      await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
+      await type(entry(), '周四整理资料')
+      await click(aiSwitch())
+      expect(aiSwitch().getAttribute('aria-checked')).toBe('false')
+      expect(localStorage.getItem('ot.meteor.consent.u1.personal')).toBe('local')
+      personalRevision = 'after'
+      await act(async () => refreshCaptureAccess())
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(0)
+      await click(action('编辑原文'))
+      expect(entry().value).toBe('周四整理资料')
+      await click(aiSwitch())
+      expect(localStorage.getItem('ot.meteor.consent.u1.personal')).toBe('ai')
+      expect(providerCalls).toHaveLength(0)
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(1)
+      expect(JSON.parse(providerCalls[0])).toMatchObject({ connection: 'after', consent: true })
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await view.unmount() }
+  })
+
+  it('retries a failed status read without posting text and shows a rejected connection in review', async () => {
+    let mode: 'down' | 'ready' | 'check' = 'down'
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url) === '/api/meteor/status') return mode === 'down' ? Response.json({}, { status: 503 }) :
+        Response.json(mode === 'ready' ? { available: true, connection: 'v1' } : { available: false, reason: 'check' })
+      if (String(url) === '/api/meteor/parse') {
+        providerCalls.push(String(init?.body))
+        mode = 'check'
+        return Response.json({ error: { code: 'connection_rejected', message: 'private error' } }, { status: 502 })
+      }
+      return Response.json({}, { status: 404 })
+    }))
+    const view = await shell()
+    try {
+      await waitFor(() => connect()?.textContent === '连接检查失败，重试')
+      expect(aiSwitch().disabled).toBe(true)
+      await type(entry(), '周五读书')
+      mode = 'ready'
+      await click(connect())
+      await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
+      expect(providerCalls).toHaveLength(0)
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('.mt-connect'))
+      expect(dialog()?.textContent).toContain('流星 API 未通过授权验证')
+      expect(dialog()?.textContent).not.toContain('private error')
+      await click(action('编辑原文'))
+      expect(entry().value).toBe('周五读书')
+      expect(connect().textContent).toContain('请检查流星 API 连接')
+      expect(aiSwitch().disabled).toBe(true)
+      expect(providerCalls).toHaveLength(1)
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await view.unmount() }
+  })
+
+  it('never treats a pending status as a choice to send or use local rules', async () => {
+    let complete!: (r: Response) => void
+    vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/meteor/status' ?
+      new Promise<Response>(resolve => { complete = resolve }) : Promise.resolve(Response.json({}, { status: 404 }))))
+    const view = await shell()
+    try {
+      await waitFor(() => !!complete && !!aiSwitch())
+      await type(entry(), '周三去公园')
+      expect(aiSwitch().disabled).toBe(true)
+      expect(document.querySelector<HTMLButtonElement>('[aria-label="整理并预览"]')?.disabled).toBe(true)
+      await act(async () => { entry().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+      expect(dialog()).toBeNull()
+      await act(async () => complete(Response.json({ available: true, connection: 'v1' })))
+      await waitFor(() => !aiSwitch().disabled)
+      expect(entry().value).toBe('周三去公园')
+      expect(dialog()).toBeNull()
+    } finally { await view.unmount() }
+  })
+
   it('keeps early input while the default workspace resolves and isolates other workspaces', async () => {
     const view = await shell()
     const original = entry()
@@ -99,9 +206,10 @@ describe('Meteor workspace', () => {
       { userId: 'u2', name: '林夏', email: 'lin@example.com', role: 'editor' },
     ] })
     connected = true
+    standalone = true
     localStorage.setItem('ot.meteor.consent.u1', 'ai')
     const r = await shell()
-    await waitFor(() => !!document.querySelector('.mt-entry-info')?.textContent?.includes('AI 整理'))
+    await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
     await act(async () => { entry().focus() })
     await type(entry(), '明天核对图表 @林')
     await waitFor(() => !!document.querySelector('.mt-suggest button'))
@@ -178,7 +286,7 @@ describe('Meteor workspace', () => {
     connected = true
     personalRevision = 'personal-revision'
     const r = await shell('member')
-    await waitFor(() => !!document.querySelector('.mt-entry-info')?.textContent?.includes('AI 整理'))
+    await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
     await type(entry(), '明天核对图表')
     expect(providerCalls).toHaveLength(0)
     await submit()
@@ -225,6 +333,7 @@ describe('Meteor workspace', () => {
 
   it('requires one opt-in, ignores IME/shift Enter and only sends on a deliberate submission', async () => {
     connected = true
+    standalone = true
     const r = await shell()
     await waitFor(() => document.body.textContent!.includes('选择整理方式'))
     await type(entry(), '明天组会')
@@ -306,6 +415,7 @@ describe('Chinese capture', () => {
 
   it('uses local review offline even after opting in to AI', async () => {
     connected = true
+    standalone = true
     localStorage.setItem('ot.meteor.consent.u1', 'ai')
     width = 390
     const network = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
@@ -365,9 +475,12 @@ describe('Chinese capture', () => {
   })
 
   it('the AI button is explicit and an unavailable model still gives a review, with no write', async () => {
+    connected = true
+    personalRevision = 'selected'
     const r = await render(<MeteorCapture user={user} fromSheet={false} />)
     await type(input(), '明天下午四点开会')
     expect(providerCalls).toHaveLength(0)
+    await waitFor(() => !!action('AI 整理'))
     await click(action('AI 整理'))
     await waitFor(() => !!dialog()!.querySelector('fieldset'))
     expect(providerCalls).toHaveLength(1)
@@ -380,9 +493,11 @@ describe('Chinese capture', () => {
 
   it('an AI suggestion cannot write or choose a shared project before review', async () => {
     const task = { title: '复核结果', due: '2032-07-20T14:00', notes: '看表格', project: '科研', projectId: 'from-model', assigneeId: 'from-model', shared: true, reminderMinutes: 10, urgent: true }
-    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ tasks: [task] }), { headers: { 'Content-Type': 'application/json' } })))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url.endsWith('/status') ?
+      { available: true, connection: 'selected' } : { tasks: [task] })))
     const r = await render(<MeteorCapture user={user} fromSheet={false} />)
     await type(input(), '看一下结果')
+    await waitFor(() => !!action('AI 整理'))
     await click(action('AI 整理'))
     await waitFor(() => !!dialog()!.querySelector('fieldset'))
     expect(dialog()!.textContent).toContain('AI 已整理')

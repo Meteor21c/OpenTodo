@@ -149,6 +149,35 @@ describe('personal Meteor login', () => {
       expect(r.container.textContent).not.toContain('text-1')
     } finally { await r.unmount() }
   })
+  it('checks a suspended selection explicitly and keeps a failed check distinct from reauthorization', async () => {
+    const checks: string[] = []
+    let accepted = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url === connectionPath + '/check') {
+        checks.push(JSON.parse(String(init.body)).connection)
+        if (accepted) return reply({ ...linked, connection: 'renewed' })
+      }
+      return reply({ ...linked, expired: true, canRecheck: true })
+    }))
+    const view = await render(<ConnectionCard />)
+    try {
+      await waitFor(() => !!action(copy.check))
+      expect(view.container.textContent).toContain(copy.suspended)
+      expect(view.container.querySelector('.mt-link-actions button')).toBe(action(copy.check))
+      expect(action(copy.check).classList.contains('mt-link-login')).toBe(true)
+      expect(checks).toHaveLength(0)
+      await click(action(copy.check))
+      await waitFor(() => view.container.textContent?.includes(copy.rejected) === true)
+      expect(view.container.textContent).not.toContain(copy.suspended)
+      expect(action(copy.again).classList.contains('mt-link-login')).toBe(true)
+      accepted = true
+      await click(action(copy.check))
+      await waitFor(() => !!action(copy.today))
+      expect(view.container.textContent).toContain(copy.checked)
+      expect(view.container.textContent).not.toContain(copy.rejected)
+      expect(checks).toEqual([linked.connection, linked.connection])
+    } finally { await view.unmount() }
+  })
   it('presents retry, disabled and encrypted states without fake login buttons', async () => {
     for (const [data, text] of [[{ enabled: false }, copy.disabled], [{ enabled: true, encrypted: true }, copy.encrypted],
       [{ enabled: true, linked: false, revocationPending: true }, copy.retryRevoke]] as const) {

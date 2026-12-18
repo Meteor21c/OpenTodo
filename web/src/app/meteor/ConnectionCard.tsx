@@ -73,7 +73,7 @@ export default function ConnectionCard({ compact, manage }: Props) {
       .then(result => {
         if (!signal.aborted) {
           setState(result)
-          setError(previous => previous === copy.loadError ? '' : previous)
+          setError(previous => previous === copy.loadError || (previous === copy.rejected && !result.expired) ? '' : previous)
         }
       })
       .catch(() => { if (!signal.aborted) setError(copy.loadError) })
@@ -111,12 +111,13 @@ export default function ConnectionCard({ compact, manage }: Props) {
         }
         return
       }
-      const body = action === 'disconnect' ? { connection: state.connection } : {}
+      const body = { connection: state.connection }
       const result = await request<ConnectionState>('POST', connectionPath + '/' + action, body)
       setState(result)
       refreshCaptureAccess()
       void refreshAssistantStatus()
-      if (!result.revocationPending && !result.expired) {
+      if (result.expired) setError(copy.rejected)
+      else if (!result.revocationPending) {
         setMessage(result.linked ? 'checked' : 'removed')
       }
     } catch (err) {
@@ -140,7 +141,7 @@ export default function ConnectionCard({ compact, manage }: Props) {
     : active?.kind === 'finishing' ? copy.finishing
     : !online ? copy.offline : !state ? error ? copy.unknown : copy.reading
     : !state.enabled ? copy.disabled : encrypted ? copy.encrypted
-    : state.expired ? copy.expired : connected ? compact ? state.group + ' · ' + state.model : copy.connected
+    : state.canRecheck && error !== copy.rejected ? copy.suspended : state.expired ? copy.expired : connected ? compact ? state.group + ' · ' + state.model : copy.connected
     : revoking ? copy.pending : hasBrowser ? copy.useBrowser : copy.start
   const showLogin = ready && !encrypted && !revoking
   const info = message === 'changed' ? copy.changed : message === 'checked' ? copy.checked : message === 'removed' ? copy.removed :
@@ -148,6 +149,11 @@ export default function ConnectionCard({ compact, manage }: Props) {
   const waiting = desktop && active?.kind === 'app'
   const fallback = desktop && !hasBrowser && (waiting || error === copy.loginError || ['invalid', 'unavailable', 'closed', 'upgrade'].includes(message))
   const alternative = hasBrowser && showLogin && !confirming && (!compact || !state?.linked)
+  const recheck = !compact && state?.canRecheck && !revoking && !encrypted
+  const checkFirst = recheck && error !== copy.rejected
+  const checkButton = !active && state && (state.linked || revoking) && <button
+    className={checkFirst ? 'mt-link-login' : undefined} disabled={!ready} onClick={() => void act('check')}>
+    {busy === 'check' ? copy.checking : revoking ? copy.retryRevoke : state.spending ? copy.refreshSpending : copy.check}</button>
   const button = active?.kind === 'browser' ? (
     <button className="mt-link-manage" onClick={() => active.choose?.('cancel')}>{copy.cancel}</button>
   ) : active?.kind === 'opening' || active?.kind === 'finishing' ? (
@@ -157,7 +163,7 @@ export default function ConnectionCard({ compact, manage }: Props) {
   ) : compact && (state?.linked || revoking) ? (
     <button className="mt-link-manage" onClick={manage ?? (() => navigate(connectionRoute))}>{copy.manage}<Icon name="chevron-right" size={15} /></button>
   ) : showLogin || busy === 'start' ? (
-    <button className="mt-link-login" disabled={!!busy} onClick={() => void act('start')}>
+    <button className={checkFirst ? undefined : 'mt-link-login'} disabled={!!busy} onClick={() => void act('start')}>
       {busy === 'start' ? copy.opening : connected ? copy.switch : state?.expired ? copy.again : copy.login}
     </button>
   ) : null
@@ -190,9 +196,9 @@ export default function ConnectionCard({ compact, manage }: Props) {
           <button className="mt-link-danger" onClick={() => void act('disconnect')}>{copy.confirm}</button>
         </div>
       </div> : <div className="mt-link-actions">
+        {recheck && checkButton}
         {button}
-        {!active && (state.linked || revoking) && <button disabled={!ready} onClick={() => void act('check')}>
-          {busy === 'check' ? copy.checking : revoking ? copy.retryRevoke : state.spending ? copy.refreshSpending : copy.check}</button>}
+        {!recheck && checkButton}
         {!active && state.linked && !revoking && <button className="mt-link-danger" disabled={!ready} onClick={() => setConfirming(true)}>
           {busy === 'disconnect' ? copy.disconnecting : copy.disconnect}</button>}
       </div>}
@@ -212,6 +218,6 @@ export default function ConnectionCard({ compact, manage }: Props) {
       <a href="/settings/ai" target="_blank" rel="noopener noreferrer">{copy.browser}</a>
     </p>}
     {(!compact || desktop) && info && state && <p className="mt-link-notice" role="status">{info}
-      {connected && message === 'connected' && <button onClick={() => navigate({ view: 'today' })}>{copy.today}</button>}</p>}
+      {connected && (message === 'connected' || message === 'checked') && <button onClick={() => navigate({ view: 'today' })}>{copy.today}</button>}</p>}
   </section>
 }

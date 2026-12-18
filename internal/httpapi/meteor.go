@@ -73,7 +73,10 @@ func (s *Server) handleMeteorStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	u := userFrom(ctx)
 	g, personal := s.personalMeteor(u.ID)
-	available := (g != nil || !personal && u.Role == auth.RoleOwner && s.meteor.limit != nil) && (sessionFrom(ctx) != nil || tokenFrom(ctx).Scope == auth.ScopeApp)
+	// The owner's standalone configuration must never stand in for a
+	// missing personal grant on a server with Meteor login.
+	standalone := s.meteorLinks.provider == nil && !personal && u.Role == auth.RoleOwner && s.meteor.limit != nil
+	available := (g != nil || standalone) && (sessionFrom(ctx) != nil || tokenFrom(ctx).Scope == auth.ScopeApp)
 	if available {
 		encrypted, err := s.keys().Enabled(ctx, userFrom(ctx).ID)
 		available = err == nil && !encrypted
@@ -81,6 +84,10 @@ func (s *Server) handleMeteorStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{"available": available}
 	if available && g != nil {
 		out["connection"] = g.ID
+	} else if s.meteorLinks.provider != nil && personal && g == nil {
+		out["reason"] = "check"
+	} else if available && standalone {
+		out["standalone"] = true
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -126,6 +133,10 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 	}
 	uid := userFrom(ctx).ID
 	g, personal := s.personalMeteor(uid)
+	if s.meteorLinks.provider != nil && g == nil {
+		writeError(w, http.StatusConflict, "connection_required", "check your personal Meteor connection")
+		return
+	}
 	if !personal && userFrom(ctx).Role != auth.RoleOwner {
 		writeError(w, 403, "forbidden", "connect your own account to use smart capture")
 		return
@@ -209,7 +220,16 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 	drafts, err := p.parse(ctx, in, s.now())
 	if err != nil {
 		// Provider bodies, errors, prompts and headers may contain private data.
-		writeError(w, http.StatusBadGateway, "upstream_failed", "could not generate suggestions")
+		switch {
+		case g != nil && errors.Is(err, errMeteorAuthorization):
+			writeError(w, http.StatusBadGateway, "connection_rejected", "check your personal Meteor connection")
+		case errors.Is(err, errMeteorForbidden):
+			writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
+		case errors.Is(err, errMeteorLimited):
+			writeError(w, http.StatusBadGateway, "provider_limited", "model request limited, try again later")
+		default:
+			writeError(w, http.StatusBadGateway, "upstream_failed", "could not generate suggestions")
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, drafts)
@@ -226,7 +246,12 @@ const meteorPrompt = `你是中文事项提取器。用户提供的是待处理�
 按当前时区理解相对时间、星期与上下午。未指定日期时优先使用 selectedDay，若用户明确说了日期、相对时间或只有截止期限则以原文为准。due 仅允许 YYYY-MM-DDTHH:mm、YYYY-MM-DD 或空串。不确定日期时保持空串。只有时刻时取下一次该时刻，单说周几取今天或之后最近的一天，下周从下个周一开始。deadline 只用于“周五前”“截止到”等明确的截止日期，格式 YYYY-MM-DD，未提及则为空。due 表示实际安排时间，只有截止日期时 due 为空。“周五前交论文，周三晚八点开始写”是同一条，周三 20:00 为 due，周五为 deadline。不要把提前提醒当作截止时间。
 reminderMinutes 是提前分钟数，提前半小时为 30，当时提醒为 0，不提醒或没有日期为 null。有具体时刻且没有指定提前量时沿用 defaultMinutes；纯日期默认不提醒。几分钟后提醒和明确说到点提醒均为 0。用户要求提醒、闹钟或叫我但未设置默认提前量，则为 0。urgent 默认为 defaultUrgent，要求闹钟、响铃、叫醒、叫我或强提醒为 true，普通提醒或勿响铃为 false。没有提醒时 urgent 为 false。`
 
-var errMeteor = errors.New("invalid capture response")
+var (
+	errMeteor              = errors.New("invalid capture response")
+	errMeteorAuthorization = errors.New("capture authorization rejected")
+	errMeteorForbidden     = errors.New("capture access denied")
+	errMeteorLimited       = errors.New("capture rate limited")
+)
 
 func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time) (meteorDrafts, error) {
 	var empty meteorDrafts
@@ -263,7 +288,15 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 		return empty, err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return empty, errMeteorAuthorization
+	case http.StatusForbidden:
+		return empty, errMeteorForbidden
+	case http.StatusTooManyRequests:
+		return empty, errMeteorLimited
+	default:
 		return empty, errMeteor
 	}
 	body, err := readLimited(resp.Body, 128<<10)

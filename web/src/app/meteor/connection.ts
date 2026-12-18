@@ -7,6 +7,7 @@ export type ConnectionState = {
   spending?: import('./ConnectionSpending').Spending
   encrypted?: boolean
   expired?: boolean
+  canRecheck?: boolean
   revocationPending?: boolean
   group?: string
   model?: string
@@ -97,6 +98,8 @@ export const copy = {
   changed: '连接已在其他页面更改，请核对后再操作。',
   disconnectError: '未能解除，请检查连接后重试。',
   checkError: '暂时无法核实授权，请稍后重试。',
+  suspended: '上次授权未通过。先检查连接，仍不可用时再重新登录。',
+  rejected: '未能验证原授权，请重新登录流星 API。',
   offline: '已离线，录入使用本地整理',
   unknown: '连接状态未知',
   reading: '正在读取…',

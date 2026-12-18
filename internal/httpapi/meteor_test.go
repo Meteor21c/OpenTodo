@@ -40,7 +40,7 @@ func TestMeteorStatusIsReadOnly(t *testing.T) {
 		t.Helper()
 		resp, out := e.do("GET", path, nil)
 		e.mustStatus(resp, 200, out)
-		if len(out) != 1 || out["available"] != want || client.n.Load() != 0 {
+		if out["available"] != want || (out["standalone"] == true) != want || out["connection"] != nil || client.n.Load() != 0 {
 			t.Fatal("status must expose only local availability and never contact the provider")
 		}
 	}

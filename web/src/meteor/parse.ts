@@ -233,7 +233,12 @@ function localCapture(options: CaptureOptions, warning?: string): CaptureResult 
 
 const errorHints: Record<string, string> = {
   assistant_disabled: '服务器尚未配置 AI，已使用本地解析。',
-  provider_changed: 'AI 连接已更改。本次已在本地整理，请刷新后重试。',
+  provider_changed: '流星 API 连接已更改，本次已在本机整理。请核对连接后重新提交。',
+  connection_rejected: '流星 API 未通过授权验证，本次已在本机整理。请检查连接后重新提交。',
+  connection_required: '请先连接流星 API。本次已在本机整理。',
+  provider_forbidden: '流星 API 拒绝了这次请求。请检查分组和模型权限，本次已在本机整理。',
+  provider_limited: '流星 API 请求受限，本次已在本机整理。请稍后再试。',
+  upstream_failed: 'AI 未能返回有效结果，本次已在本机整理。请核对日期和提醒。',
   encryption_enabled: '加密账户仅使用本地解析。',
   rate_limited: 'AI 请求次数已达上限，已使用本地解析。',
   assistant_busy: 'AI 正在处理另一条输入，已使用本地解析。',

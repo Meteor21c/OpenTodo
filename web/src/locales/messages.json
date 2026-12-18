@@ -3411,6 +3411,12 @@
   "Check in {title} early ({date})": [
     "web/src/app/habits/HabitRow.tsx"
   ],
+  "Check your Meteor API connection and try again.": [
+    "web/src/lib/i18n/errors.ts"
+  ],
+  "Check your access to the selected model.": [
+    "web/src/lib/i18n/errors.ts"
+  ],
   "Check your email": [
     "web/src/app/AuthScreen.tsx",
     "web/src/app/EmailScreens.tsx"
@@ -4262,6 +4268,9 @@
   ],
   "Connect to the internet to open this file.": [
     "web/src/app/task-detail/AttachmentsRow.tsx"
+  ],
+  "Connect your Meteor API account first.": [
+    "web/src/lib/i18n/errors.ts"
   ],
   "Connect {client} to your account?": [
     "web/src/app/OAuthConsent.tsx"

@@ -52,7 +52,7 @@ func TestMeteorLimitsExplicitRefreshAndReplacement(t *testing.T) {
 		t.Fatal("explicit check failed or generated model traffic")
 	}
 	m := e.server.meteorLinks
-	if m.saveSpending(uid, old.ID, old.Spending) != nil || !read().CheckedAt.Equal(current.CheckedAt) {
+	if m.applyCheck(uid, old, old.Spending, e.server.now()) != nil || !read().CheckedAt.Equal(current.CheckedAt) {
 		t.Fatal("out-of-order response replaced a newer snapshot")
 	}
 	f.down = true
@@ -63,7 +63,7 @@ func TestMeteorLimitsExplicitRefreshAndReplacement(t *testing.T) {
 	f.down = false
 	f.limits = nil
 	meteorFinish(e, f.start(e), "connected")
-	if got := read(); got != nil || m.saveSpending(uid, old.ID, current) == nil || read() != nil {
+	if got := read(); got != nil || m.applyCheck(uid, old, current, e.server.now()) == nil || read() != nil {
 		t.Fatal("an older provider or a replacement inherited a previous key's usage")
 	}
 }

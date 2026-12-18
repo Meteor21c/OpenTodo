@@ -3120,6 +3120,10 @@ Every error answers `{"error":{"code","message"}}`; some validation errors add `
 | `images_unsupported` | 422 | an assistant turn with photos while the model in use does not read them (also a stream error when the provider refuses them) |
 | `no_key` | 409 | an assistant turn when the provider needs a key and none is stored |
 | `provider_changed` | 409 | accepting a disclosure that named a provider no longer in effect |
+| `connection_required` | 409 | Meteor capture needs a current personal authorization |
+| `connection_rejected` | 502 | the model service rejected the personal authorization. Check the connection before resubmitting |
+| `provider_forbidden` | 502 | the model service denied access to the selected model |
+| `provider_limited` | 502 | the model service limited this request. No automatic retry |
 | `assistant_disabled` | 409 | accepting the disclosure while the assistant is off |
 | `assistant_quota` | 429 | an assistant turn at your monthly token allowance; `resets_at` names the reset date |
 | `assistant_busy` | 503 | 8 assistant turns already running on the server (on a host: across all its tenants); retry after `Retry-After` |

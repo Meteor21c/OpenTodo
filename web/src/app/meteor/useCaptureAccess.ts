@@ -18,45 +18,64 @@ function subscribe(refresh: () => void) {
   return () => { off(); other() }
 }
 
+type Status = { available: boolean; connection?: string; standalone?: boolean; reason?: 'check' }
+type Access = 'loading' | 'connect' | 'check' | 'error' | 'ready' | 'offline' | 'encrypted'
+const labels = {
+  loading: '正在检查连接…', connect: '请先连接流星 API', check: '请检查流星 API 连接',
+  error: '暂时无法读取连接状态', offline: '离线 · 本地整理', encrypted: '加密 · 仅本地',
+}
+
 // Both the bottom field and My Settings read the same account-specific choice.
 // Checking availability must never submit user text or initiate a model call.
-export function useCaptureAccess(user: Pick<User, 'id' | 'role'>, check = true) {
+export function useCaptureAccess(user: Pick<User, 'id' | 'role'>) {
   const online = useOnline(), enc = useEncryption()
   const encrypted = enc.enabled || enc.recordMissing || !!enc.migration
   const eligible = !encrypted && online
   const account = 'ot.meteor.consent.' + user.id
-  const [status, setStatus] = useState<{ account: string; available: boolean; connection?: string } | null>(null)
-  const connection = status?.account === account && status.available ? status.connection : undefined
+  const [status, setStatus] = useState<{ account: string; result?: Status }>()
+  const current = status?.account === account ? status : undefined
+  const result = current?.result
+  const connection = result?.available && typeof result.connection === 'string' ? result.connection : undefined
+  // An old availability bit by itself is never authority to bill anyone.
+  const standalone = user.role === 'owner' && result?.available && result.standalone === true
+  const access: Access = encrypted ? 'encrypted' : !online ? 'offline' : !current ? 'loading' :
+    !result ? 'error' : connection || standalone ? 'ready' : result.reason === 'check' ? 'check' : 'connect'
+  const available = access === 'ready'
   const key = account + (connection ? '.personal' : '')
   const choice = useSyncExternalStore(subscribe, () => readEnum(key, ['ask', 'local', 'ai'] as const, connection ? 'ai' : 'ask'))
   function choose(next: 'local' | 'ai') {
+    if (!available) return
     writeString(key, next)
     changes.notify()
   }
   useEffect(() => {
-    if (!eligible) return
+    if (!eligible) { setStatus(undefined); return }
     let controller: AbortController | undefined
     function update() {
       controller?.abort()
       controller = new AbortController()
       const signal = controller.signal
-      void request<{ available: boolean; connection?: string }>('GET', '/api/meteor/status', undefined, false, { signal })
-        .then(r => { if (!signal.aborted) setStatus({ account, available: r?.available === true, connection: r?.connection }) })
-        .catch(() => { if (!signal.aborted) setStatus({ account, available: false }) })
+      void request<Status>('GET', '/api/meteor/status', undefined, false, { signal, timeoutMs: 6000 })
+        .then(r => {
+          if (!signal.aborted) setStatus({ account, result: typeof r?.available === 'boolean' ? r : undefined })
+        })
+        .catch(() => { if (!signal.aborted) setStatus({ account }) })
     }
     function visible() { if (document.visibilityState === 'visible') update() }
     update()
     const off = accessChanges.subscribe(update)
     document.addEventListener('visibilitychange', visible)
-    return () => { controller?.abort(); off(); document.removeEventListener('visibilitychange', visible) }
+    window.addEventListener('focus', visible)
+    return () => {
+      controller?.abort()
+      off()
+      document.removeEventListener('visibilitychange', visible)
+      window.removeEventListener('focus', visible)
+    }
   }, [eligible, account])
-  // A member must have a personal revision. Never interpret the owner's
-  // legacy availability flag as permission to spend the owner's quota.
-  const available = eligible && (!!connection || (user.role === 'owner' && (!check || (status?.account === account && status.available))))
-  const label = encrypted ? '加密 · 仅本地' : !online ? '离线 · 本地整理' : !eligible ? '仅本地整理' :
-    status?.account !== account ? '正在检查…' : !available ? '本地整理' : choice === 'ai' ? '已启用 AI' : 'AI 可用 · 未启用'
+  const label = access === 'ready' ? choice === 'ai' ? '已启用 AI' : 'AI 可用 · 未启用' : labels[access]
   const privacy = available ? '启用后，提交时会将本段文字、启用的分类名称、所选日期、时区和提醒偏好发送给已配置的模型。本地整理无需联网。' :
     encrypted ? '加密账号仅在本机整理。' : !online ? '设备已离线，仍可在本机整理。' :
-    eligible ? '当前未检测到可用的智能录入服务，提交后会在本机整理。' : '当前账号使用本机整理，无需连接模型。'
-  return { available, choice, choose, label, privacy, connection }
+    access === 'loading' ? label : label + '。仍可在本机整理。'
+  return { access, available, choice, choose, label, privacy, connection }
 }

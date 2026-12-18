@@ -16,7 +16,7 @@ import type { User } from '../lib/types'
 import { parseCapture, type CaptureTask } from '../meteor/parse'
 import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
 import CaptureCards from './meteor/CaptureCards'
-import { useCaptureAccess } from './meteor/useCaptureAccess'
+import { refreshCaptureAccess, useCaptureAccess } from './meteor/useCaptureAccess'
 import { targetChoices } from './meteor/targets'
 import { showBulkToast } from './bulk/toastStore'
 import { QUICK_ADD_DRAFT_KEYS, readQuickAddDraft, writeQuickAddDraft } from './quickadd/draft'
@@ -155,7 +155,8 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const request = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels()
-  const { available: canAI, choice, choose, privacy, connection } = useCaptureAccess(user, inline)
+  const access = useCaptureAccess(user)
+  const { available: canAI, privacy, connection } = access
   const selected = meteorSelection.use(), state = useWorkspaceState()
   const defaultScope = inline && !state.all && state.current === state.defaultId ? state.defaultId : ''
   useLayoutEffect(() => {
@@ -205,6 +206,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
       const projects = prefs.autoClassify && !target.label ? state.all && useAI ? categories : options : []
       const result = await parseCapture({ text: text.trim(), projects, ...prefs, zone: viewerZone(), selectedDay: target.day, useAI, connection, signal: controller.signal })
       if (controller.signal.aborted) return
+      if (useAI && result.source === 'local') refreshCaptureAccess()
       if (result.tasks.length) capture.change({ minimised: false, preview: { ...result, tasks: result.tasks.map(task => ({
         ...task,
         project: target.label || task.project, projectId: target.projectId, shared: target.shared, assigneeId: target.assigneeId,
@@ -240,13 +242,12 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const preferences = <Preferences value={prefs} change={(value) => { setPrefs(value); saveCapturePrefs(user.id, value) }} />
   const suggestions = <datalist id={choices}>{options.map((item) => <option key={item} value={item} />)}</datalist>
   if (inline) return <CaptureCards active={active} text={text} changeText={setText} contextText={contextText}
-    clearContext={() => setText(text, {})} manual={manual} choice={choice} targets={targets}
+    clearContext={() => setText(text, {})} manual={manual} access={access} targets={targets}
     canClear={!!(target.day || target.projectId || target.label)} pick={(rest, patch) => setText(rest, { ...target, ...patch })}
-    choose={choose}
     minimised={minimised} setMinimised={minimised => capture.change({ minimised })}
     discard={() => capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' })}
     editing={editing} setEditing={value => capture.change({ editing: value })}
-    canAI={canAI} ready={ready} busy={busy} error={error} preview={preview} privacy={privacy} preferences={preferences}
+    ready={ready} busy={busy} error={error} preview={preview} preferences={preferences}
     parse={parse} save={save} close={close} revise={revise} editor={(task, index, change, remove) =>
       <>{suggestions}<TaskEditor task={task} index={index} choices={choices} change={change} remove={remove} /></>} />
   return <Dialog title={preview ? '确认 ' + preview.tasks.length + ' 条事项' : words.capture} testId="meteor-capture"

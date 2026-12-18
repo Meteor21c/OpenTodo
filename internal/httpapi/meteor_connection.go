@@ -148,7 +148,11 @@ func (s *Server) handleMeteorConnection(w http.ResponseWriter, r *http.Request) 
 			out["linked"], out["group"], out["model"] = true, g.Group, g.Model
 			out["connection"] = g.ID
 			out["expiresAt"] = g.Expires.UTC().Format(time.RFC3339)
-			out["expired"] = g.Invalid || !s.now().Before(g.Expires)
+			expired := !s.now().Before(g.Expires)
+			out["expired"] = g.Invalid || expired
+			if g.Invalid && !expired {
+				out["canRecheck"] = true
+			}
 			if g.Spending != nil && !g.Invalid && s.now().Before(g.Expires) {
 				out["spending"] = g.Spending
 			}
@@ -399,7 +403,10 @@ func (s *Server) disconnectMeteor(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) checkMeteor(w http.ResponseWriter, r *http.Request) {
-	if !s.meteorAction(w, r, &struct{}{}) {
+	var in struct {
+		Connection string `json:"connection"`
+	}
+	if !s.meteorAction(w, r, &in) {
 		return
 	}
 	ctx, m := r.Context(), s.meteorLinks
@@ -408,13 +415,27 @@ func (s *Server) checkMeteor(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 502, "upstream_failed", "retry revocation")
 		return
 	}
-	if g, _ := s.personalMeteor(uid); g != nil {
+	// The user can explicitly verify a suspended, unexpired selection.
+	// Normal model calls still require personalMeteor and cannot do this.
+	m.mu.Lock()
+	rec, err := m.vault.read(uid)
+	m.mu.Unlock()
+	if err != nil {
+		writeError(w, 500, "internal", "cannot read connection")
+		return
+	}
+	g := rec.Current
+	if in.Connection != "" && (g == nil || in.Connection != g.ID) {
+		writeError(w, 409, "provider_changed", "check your AI connection")
+		return
+	}
+	if g != nil && s.now().Before(g.Expires) {
 		status, spending := m.provider.check(ctx, g, s.now())
 		switch status {
 		case http.StatusUnauthorized:
 			m.reject(uid, g.ID)
 		case http.StatusOK:
-			if err := m.saveSpending(uid, g.ID, spending); err != nil {
+			if err := m.applyCheck(uid, g, spending, s.now()); err != nil {
 				writeError(w, 409, "provider_changed", "check your AI connection")
 				return
 			}

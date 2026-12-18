@@ -1,0 +1,1 @@
+- **Meteor capture shows the AI switch beside the draft.** Multiline input keeps both buttons centered. Check a rejected connection in AI settings to resume a valid grant. A failed attempt explains the local preview and never resends your text automatically.

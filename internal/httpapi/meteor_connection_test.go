@@ -420,3 +420,110 @@ func TestMeteorConnectionRemovedWithAccount(t *testing.T) {
 	}
 	t.Fatal("remote grant still active")
 }
+
+func TestMeteorCaptureRequiresPersonalGrantWhenLoginEnabled(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	// Even an owner with the old operator provider still configured needs
+	// their own selection on a personal-login deployment.
+	p := e.server.meteor
+	p.limit = newRateLimiter(60, time.Hour)
+	client := &outbound{}
+	p.client = &http.Client{Transport: client}
+	if status := meteorDo(e, "GET", "/api/meteor/status", nil, 200); status["available"] != false || status["standalone"] != nil {
+		t.Fatal("unlinked owner was offered the standalone provider")
+	}
+	meteorDo(e, "POST", meteorPath, map[string]any{"text": "周会", "consent": true}, 409)
+	if client.n.Load() != 0 || f.chat != 0 || f.checks != 0 {
+		t.Fatal("unlinked owner made an outbound request")
+	}
+}
+
+func TestMeteorCaptureRecoversOnlyOnExplicitCheck(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	meteorFinish(e, f.start(e), "connected")
+	uid, m := e.userID(), e.server.meteorLinks
+	original, _ := e.server.personalMeteor(uid)
+	in := map[string]any{"text": "周三图书馆还书", "consent": true, "connection": original.ID}
+	f.reject = true
+	out := meteorDo(e, "POST", meteorPath, in, 502)
+	if !strings.Contains(fmt.Sprint(out), "connection_rejected") {
+		t.Fatal("missing safe authorization warning")
+	}
+	status := meteorDo(e, "GET", "/api/meteor/status", nil, 200)
+	if status["available"] != false || status["reason"] != "check" || status["connection"] != nil {
+		t.Fatal("missing suspension status")
+	}
+	suspended := meteorDo(e, "GET", meteorConnectionPath, nil, 200)
+	if suspended["canRecheck"] != true || suspended["expired"] != true {
+		t.Fatal("missing recovery option")
+	}
+	meteorDo(e, "POST", meteorPath, in, 409)
+	if f.chat != 0 || f.checks != 0 {
+		t.Fatal("an automatic retry processed the draft")
+	}
+	if m.applyCheck(uid, original, nil, e.server.now()) == nil {
+		t.Fatal("an older successful check cancelled a later rejection")
+	}
+	check := func(id string, code int) map[string]any {
+		return meteorDo(e, "POST", meteorConnectionPath+"/check", map[string]any{"connection": id}, code)
+	}
+	check("different", 409)
+	if check(original.ID, 200)["expired"] != true {
+		t.Fatal("a rejected grant became usable")
+	}
+	f.reject = false
+	f.down = true
+	check(original.ID, 502)
+	if g, _ := e.server.personalMeteor(uid); g != nil {
+		t.Fatal("network failure enabled the grant")
+	}
+	f.down = false
+	recovered := check(original.ID, 200)
+	g, _ := e.server.personalMeteor(uid)
+	if g == nil || g.ID == original.ID || g.Token != original.Token || !g.Expires.Equal(original.Expires) || g.Model != original.Model || g.GroupID != original.GroupID || recovered["expired"] != false || recovered["canRecheck"] != nil || f.checks != 1 || f.chat != 0 || f.stream != 0 {
+		t.Fatal("the check did not recover only the original selection")
+	}
+	m.reject(uid, original.ID)
+	meteorDo(e, "POST", meteorPath, in, 409)
+	in["connection"] = g.ID
+	meteorDo(e, "POST", meteorPath, in, 200)
+	if f.chat != 1 || f.checks != 1 {
+		t.Fatal("expected a single explicit model call")
+	}
+	m.reject(uid, g.ID)
+	rec, err := m.vault.read(uid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Current.Expires = e.server.now()
+	if err := m.vault.write(uid, rec); err != nil {
+		t.Fatal(err)
+	}
+	if expired := check(g.ID, 200); expired["expired"] != true || expired["canRecheck"] != nil || f.checks != 1 {
+		t.Fatal("recovered an expired grant")
+	}
+}
+
+func TestMeteorCheckCannotReviveReplacedOrDisconnectedGrant(t *testing.T) {
+	e, f := meteorConnectedEnv(t)
+	uid, m := e.userID(), e.server.meteorLinks
+	meteorFinish(e, f.start(e), "connected")
+	old, _ := e.server.personalMeteor(uid)
+	m.reject(uid, old.ID)
+	stale, err := m.vault.read(uid)
+	if err != nil || !stale.Current.Invalid {
+		t.Fatal("grant was not suspended")
+	}
+	meteorFinish(e, f.start(e), "connected")
+	current, _ := e.server.personalMeteor(uid)
+	if m.applyCheck(uid, stale.Current, nil, e.server.now()) == nil {
+		t.Fatal("restored replaced grant")
+	}
+	meteorDo(e, "POST", meteorConnectionPath+"/disconnect", map[string]any{"connection": current.ID}, 200)
+	if m.applyCheck(uid, current, nil, e.server.now()) == nil {
+		t.Fatal("restored disconnected grant")
+	}
+	if g, selected := e.server.personalMeteor(uid); g != nil || selected {
+		t.Fatal("disconnected grant restored")
+	}
+}
