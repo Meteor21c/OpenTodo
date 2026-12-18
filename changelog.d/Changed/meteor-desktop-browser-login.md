@@ -1,0 +1,1 @@
+- **Sign in from the default browser on the Meteor desktop.** Use the existing Meteor API session without leaving the calendar or losing a draft. The separate in-app window remains available.

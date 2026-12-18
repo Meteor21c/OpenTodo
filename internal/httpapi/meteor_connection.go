@@ -15,6 +15,7 @@ type meteorAttempt struct {
 	session, state, verifier string
 	until                    time.Time
 	exchanged                bool
+	desktop                  *meteorDesktopReturn
 }
 
 type meteorConnections struct {
@@ -41,7 +42,11 @@ func (s *Server) registerMeteorConnections(mux *routes) {
 	mux.handle("GET /api/meteor/connection", policy, s.handleMeteorConnection)
 	mux.handle("POST /api/meteor/connection/start", policy, s.startMeteorLogin)
 	mux.handle("GET /api/meteor/connection/continue", policy, s.continueMeteorLogin)
-	mux.handle("GET "+meteorCallback, policy, s.finishMeteorLogin)
+	// Browsers outside the app have no calendar session. Only a marked
+	// desktop response can be staged there. All exchanges require a session.
+	regular := s.authorizedHandler(policy, http.HandlerFunc(s.finishMeteorLogin))
+	mux.handle("GET "+meteorCallback, public("one-use desktop OAuth return to loopback").DemoDenied(), s.meteorReturn(regular))
+	mux.handle("POST /api/meteor/connection/desktop", policy, s.finishMeteorDesktop)
 	mux.handle("POST /api/meteor/connection/disconnect", policy, s.disconnectMeteor)
 	mux.handle("POST /api/meteor/connection/check", policy, s.checkMeteor)
 }
@@ -124,6 +129,7 @@ func (s *Server) handleMeteorConnection(w http.ResponseWriter, r *http.Request) 
 	out := map[string]any{"enabled": m.provider != nil, "linked": false}
 	if m.provider != nil {
 		out["preview"] = m.provider.preview
+		out["desktopBrowser"] = true
 		encrypted, err := s.keys().Enabled(r.Context(), uid)
 		if err != nil {
 			writeError(w, 500, "internal", "cannot read account state")
@@ -143,6 +149,9 @@ func (s *Server) handleMeteorConnection(w http.ResponseWriter, r *http.Request) 
 			out["connection"] = g.ID
 			out["expiresAt"] = g.Expires.UTC().Format(time.RFC3339)
 			out["expired"] = g.Invalid || !s.now().Before(g.Expires)
+			if g.Spending != nil && !g.Invalid && s.now().Before(g.Expires) {
+				out["spending"] = g.Spending
+			}
 		}
 	}
 	writeJSON(w, 200, out)
@@ -168,7 +177,10 @@ func (s *Server) meteorAction(w http.ResponseWriter, r *http.Request, in any) bo
 }
 
 func (s *Server) startMeteorLogin(w http.ResponseWriter, r *http.Request) {
-	if !s.meteorAction(w, r, &struct{}{}) {
+	var in struct {
+		DesktopPort *uint16 `json:"desktopPort"`
+	}
+	if !s.meteorAction(w, r, &in) {
 		return
 	}
 	ctx := r.Context()
@@ -179,6 +191,16 @@ func (s *Server) startMeteorLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	m, now := s.meteorLinks, s.now()
 	a := &meteorAttempt{session: sessionFrom(ctx).TokenHash, state: meteorRandom(), verifier: meteorRandom(), until: now.Add(10 * time.Minute)}
+	if in.DesktopPort != nil {
+		if *in.DesktopPort < 32768 {
+			writeError(w, 400, "invalid_input", "expected a desktop loopback port")
+			return
+		}
+		a.desktop = &meteorDesktopReturn{port: *in.DesktopPort}
+		a.state = meteorDesktopPrefix + a.state[len(meteorDesktopPrefix):]
+	} else if strings.HasPrefix(a.state, meteorDesktopPrefix) {
+		a.state = "w" + a.state[1:]
+	}
 	m.mu.Lock()
 	for key, v := range m.pending {
 		if !now.Before(v.until) {
@@ -208,7 +230,7 @@ func (s *Server) continueMeteorLogin(w http.ResponseWriter, r *http.Request) {
 	a := m.pending[userFrom(ctx).ID]
 	// The state is unpadded base64url. An exact query also rules out
 	// duplicate fields, malformed escapes and alternative destinations.
-	if r.Method == http.MethodGet && m.provider != nil && a != nil && !a.exchanged &&
+	if r.Method == http.MethodGet && m.provider != nil && a != nil && a.desktop == nil && !a.exchanged &&
 		a.session == sessionFrom(ctx).TokenHash && s.now().Before(a.until) &&
 		r.URL.RawQuery == "state="+a.state {
 		target = m.provider.authorize(a)
@@ -230,47 +252,55 @@ func (s *Server) finishMeteorLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	m.mu.Lock()
 	a := m.pending[uid]
-	if a == nil || a.exchanged || a.state != q.Get("state") || a.session != sessionFrom(ctx).TokenHash || !s.now().Before(a.until) {
+	if a == nil || a.desktop != nil || a.exchanged || a.state != q.Get("state") || a.session != sessionFrom(ctx).TokenHash || !s.now().Before(a.until) {
 		m.mu.Unlock()
 		finish("invalid")
 		return
 	}
 	a.exchanged = true
 	m.mu.Unlock()
-	defer func() {
-		m.mu.Lock()
-		if m.pending[uid] == a {
-			delete(m.pending, uid)
-		}
-		m.mu.Unlock()
-	}()
-	if q.Get("error") == "access_denied" && len(q) == 2 {
-		finish("cancelled")
-		return
-	}
-	if len(q) != 2 || len(q["code"]) != 1 || !meteorProof(q.Get("code")) {
+	code := q.Get("code")
+	denied := len(q["error"]) == 1 && q.Get("error") == "access_denied"
+	if len(q) != 2 || (!denied && (len(q["code"]) != 1 || !meteorProof(code))) {
+		s.clearMeteorAttempt(uid, a)
 		finish("invalid")
 		return
 	}
-	if enc, err := s.keys().Enabled(ctx, uid); err != nil || enc {
-		finish("unavailable")
-		return
+	finish(s.exchangeMeteorLogin(ctx, uid, a, code))
+}
+
+func (s *Server) clearMeteorAttempt(uid string, a *meteorAttempt) {
+	m := s.meteorLinks
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pending[uid] == a {
+		delete(m.pending, uid)
 	}
-	g, err := m.provider.exchange(ctx, a, q.Get("code"), s.now())
+}
+
+// Both return paths first claim the attempt with its original session under
+// the connection lock. Only an explicit provider denial yields an empty code.
+func (s *Server) exchangeMeteorLogin(ctx context.Context, uid string, a *meteorAttempt, code string) string {
+	defer s.clearMeteorAttempt(uid, a)
+	if code == "" {
+		return "cancelled"
+	}
+	if enc, err := s.keys().Enabled(ctx, uid); err != nil || enc {
+		return "unavailable"
+	}
+	p := s.meteorLinks.provider
+	g, err := p.exchange(ctx, a, code, s.now())
 	if err != nil {
-		finish("unavailable")
-		return
+		return "unavailable"
 	}
 	if !s.installMeteor(ctx, uid, a, g) {
-		m.provider.revoke(context.WithoutCancel(ctx), g.Token)
-		finish("unavailable")
-		return
+		p.revoke(context.WithoutCancel(ctx), g.Token)
+		return "unavailable"
 	}
 	if !s.revokeRetired(ctx, uid) {
-		finish("pending")
-		return
+		return "pending"
 	}
-	finish("connected")
+	return "connected"
 }
 
 // Never overwrite a newer login or undo a disconnect while a code was in
@@ -379,10 +409,15 @@ func (s *Server) checkMeteor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g, _ := s.personalMeteor(uid); g != nil {
-		switch m.provider.check(ctx, g) {
+		status, spending := m.provider.check(ctx, g, s.now())
+		switch status {
 		case http.StatusUnauthorized:
 			m.reject(uid, g.ID)
 		case http.StatusOK:
+			if err := m.saveSpending(uid, g.ID, spending); err != nil {
+				writeError(w, 409, "provider_changed", "check your AI connection")
+				return
+			}
 		default:
 			writeError(w, 502, "upstream_failed", "could not reach Meteor")
 			return

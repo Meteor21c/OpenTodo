@@ -27,6 +27,8 @@ type meteorFakeIssuer struct {
 	tokens                      []string
 	chat, stream                int
 	reject, down, revokeFailure bool
+	limits                      any
+	checks                      int
 }
 
 func (f *meteorFakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -42,7 +44,7 @@ func (f *meteorFakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		token := "mtodo_" + meteorRandom()
 		f.tokens = append(f.tokens, token)
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": token, "token_type": "Bearer", "scope": meteorScope, "model": fmt.Sprintf("chosen-%d", len(f.tokens)), "group_id": 7, "group": "私人分组", "expires_in": 7776000})
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": token, "token_type": "Bearer", "scope": meteorScope, "model": fmt.Sprintf("chosen-%d", len(f.tokens)), "group_id": 7, "group": "私人分组", "expires_in": 7776000, "limits": f.limits})
 	case "/api/v1/todo/oauth/revoke":
 		if f.revokeFailure {
 			w.WriteHeader(503)
@@ -69,7 +71,8 @@ func (f *meteorFakeIssuer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if strings.HasSuffix(r.URL.Path, "/status") {
-			_ = json.NewEncoder(w).Encode(map[string]any{"group_id": 7, "model": model})
+			f.checks++
+			_ = json.NewEncoder(w).Encode(map[string]any{"group_id": 7, "model": model, "limits": f.limits})
 			return
 		}
 		data, _ := io.ReadAll(r.Body)

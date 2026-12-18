@@ -21,6 +21,7 @@ type meteorGrant struct {
 	GroupID                 int64
 	Expires                 time.Time
 	Invalid                 bool
+	Spending                *meteorSpending `json:",omitempty"`
 }
 
 func (g meteorGrant) String() string   { return "meteorGrant(redacted)" }

@@ -128,6 +128,7 @@ var publicRouteClasses = map[string]publicClass{
 	"/.well-known/caldav/":       pubHandlerAuth,
 
 	"GET " + mcpAuthorizePath:     pubBrowserStep,
+	"GET " + meteorCallback:       pubBrowserStep,
 	"GET /api/v1/auth/oidc/start": pubBrowserStep,
 	"GET " + oidcCallbackPath:     pubBrowserStep,
 	"POST " + appSSOSessionPath:   pubSessionWrite,

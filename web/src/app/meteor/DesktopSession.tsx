@@ -26,6 +26,7 @@ import { useAgenda } from './useAgenda'
 import { useCaptureAccess } from './useCaptureAccess'
 
 export type DesktopBridge = {
+  browser?: import('./desktopAuthorization').BrowserLogin
   protocol: 1
   authorize?: (url: string) => Promise<string>
   publish: (data: Record<string, unknown>) => Promise<unknown>

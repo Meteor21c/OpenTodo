@@ -2471,16 +2471,19 @@ In `usage`, `input` is fresh input, `cached` input read from the provider's prom
 
 ### Meteor personal connection
 
-The calendar session stays signed in throughout authorization. Meteor API handles the account, group, model and choice of billing key. Connection management needs a browser session. Send an empty JSON object to start or check a connection. These endpoints are unavailable on demos. Self-hosted servers must opt in to the registered issuer.
+The calendar session stays signed in throughout authorization. Meteor API handles the account, group, model and choice of billing key. Connection management needs a browser session. Send an empty JSON object to start a regular login or check a connection. The desktop browser handoff keeps the code on the server and uses a short-lived loopback listener on the same computer. These endpoints are unavailable on demos. Self-hosted servers must opt in to the registered issuer.
 
 | Method | Path | Result |
 | --- | --- | --- |
-| `GET` | `/api/meteor/connection` | Local enabled and linked flags, group name, model, non-secret `connection` revision, expiry, encryption and pending revocation status. |
-| `POST` | `/api/meteor/connection/start` | A URL for a single-use, session-bound authorization with S256 PKCE. Starting again supersedes the previous attempt. |
+| `GET` | `/api/meteor/connection` | Local enabled, linked and `desktopBrowser` capability flags, group name, model, non-secret `connection` revision, expiry, encryption, pending revocation status and optional `spending` snapshot. No provider call. |
+| `POST` | `/api/meteor/connection/start` | A URL for a single-use, session-bound authorization with S256 PKCE. To use an external browser, reserve a local IPv4 loopback port and send `{"desktopPort":<32768–65535>}`. Starting again supersedes the previous attempt. |
 | `GET` | `/api/meteor/connection/continue` | A mobile app navigates here with only the pending `state`. Redirects the originating session to the registered issuer. Never accepts a destination or starts an attempt. |
-| `GET` | `/api/meteor/connection/callback` | Consume the code and state within ten minutes and return to AI settings. A rejected or invalid request preserves the previous selection. |
-| `POST` | `/api/meteor/connection/check` | Retry pending revocation and verify the active grant without running a model. |
+| `GET` | `/api/meteor/connection/callback` | Regular flow: consume the code and state within ten minutes in the original session and return to AI settings. Desktop browser flow only: stage one response without a session and redirect a one-use receipt to the reserved IPv4 loopback port. No exchange occurs on that redirect. |
+| `POST` | `/api/meteor/connection/desktop` | Original session only. Send `{state,receipt}` within two minutes of the return and ten minutes of starting, or `{state,cancel:true}` to abandon it. Returns `{result}` with connected, pending, cancelled or unavailable. Stale, replayed or mismatched attempts return 409. |
+| `POST` | `/api/meteor/connection/check` | Retry pending revocation, verify the active grant and refresh reported key spending without running a model. |
 | `POST` | `/api/meteor/connection/disconnect` | Send `{"connection":"<revision>"}` to disable personal use, cancel login attempts and revoke the grant. A stale revision returns 409. Failed revocations are retained encrypted for explicit retry. |
+
+A new consent can include read-only spending limits for one existing key. The provider lists only groups with a usable key owned by the signed-in account. It selects an existing key and loads the group’s text models. These routes do not create API keys. When supplied, `spending.checkedAt` records the UTC observation time. Each item in `spending.limits` contains `period` (`total`, `5h`, `1d` or `7d`), `limit`, `used` in USD and an optional `resetAt` for a live window. These are key-wide spending caps, independent of wallet balance and assistant tokens. An empty list indicates no separate key cap. Older grants and issuers may omit the snapshot.
 
 The calendar protects grants in its secrets directory. They allow up to 90 days of use. The provider enforces the selected model and group. Personal capture, the assistant and briefs share this route. The assistant keeps its disclosure and routines require separate consent. A rejected personal connection cannot silently fall back to the operator's account.
 

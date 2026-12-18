@@ -3,6 +3,8 @@ export type ConnectionState = {
   linked: boolean
   connection?: string
   preview?: boolean
+  desktopBrowser?: boolean
+  spending?: import('./ConnectionSpending').Spending
   encrypted?: boolean
   expired?: boolean
   revocationPending?: boolean
@@ -55,6 +57,18 @@ export const copy = {
   again: '重新登录',
   switch: '更换分组或模型',
   opening: '正在跳转…',
+  openBrowser: '正在打开…',
+  finishBrowser: '确认中…',
+  refreshSpending: '检查并刷新用量',
+  reopenBrowser: '重新打开浏览器',
+  switchToApp: '改用应用内登录',
+  inApp: '在应用内登录',
+  browserError: '浏览器授权未完成。请重试，或选择在应用内登录。',
+  preparing: '正在准备登录…',
+  waitApp: '请在应用内窗口确认授权',
+  waitBrowser: '请在默认浏览器中确认授权',
+  finishing: '正在确认连接…',
+  useBrowser: '使用默认浏览器中的流星 API 账号',
   showLogin: '查看登录窗口',
   updateDesktop: '请更新桌面客户端后再使用一键登录。也可以先在浏览器登录同一个日程账号。',
   preferences: '桌面偏好设置',
@@ -66,7 +80,7 @@ export const copy = {
   model: '默认模型',
   expires: '授权到期',
   preview: '当前使用本机示例账号和模拟回复，不会访问真实账户或产生费用。',
-  terms: '日程账号保持独立，所选分组按流星 API 的用量计费。智能录入只在提交时发送文字、日期、分类和提醒偏好，确认后才保存事项。',
+  terms: '模型费用由你的流星 API 账号承担。智能录入只在提交时发送文字、日期、分类和提醒偏好，确认后才保存事项。',
   revoking: '旧授权在本机已停用。请重试撤销，完成后即可再次更换。',
   consequence: '解除后将停止使用这个分组和模型，已保存的事项与流星 API 密钥都会保留。',
   cancel: '取消',

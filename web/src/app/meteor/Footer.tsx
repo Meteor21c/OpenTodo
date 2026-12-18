@@ -24,6 +24,9 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   const enc = useEncryption()
   const protectedAccount = enc.enabled || enc.recordMissing || !!enc.migration
   const key = state && reviewKey(user.id, state.current, state.all)
+  // First sync gives the default workspace its ID. Keep the same field
+  // mounted across that transition, while saving against the real scope.
+  const editor = state && !state.all && state.current === state.defaultId ? reviewKey(user.id, '') : key
   const theme = useWorkspaceLook()
   useEffect(() => { if (protectedAccount) clearReviewStorage(user.id) }, [protectedAccount, user.id])
   const memberships = useMembershipMapOrLoading(), projects = useProjectsLoaded()
@@ -39,7 +42,7 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
       const button = event.target instanceof Element && event.target.closest('button')
       if (button && event.currentTarget.contains(button) && event.currentTarget.querySelector('textarea:focus')) event.preventDefault()
     }}>
-      <MeteorCapture key={key + '/' + protectedAccount} user={user} fromSheet={false} inline
+      <MeteorCapture key={editor + '/' + protectedAccount} user={user} fromSheet={false} inline
         scopeKey={key} route={route} manual={manual} active={!!entry} />
     </div>}
     {!hideTabs && <nav className="mt-bottom" aria-label={words.navigation}>

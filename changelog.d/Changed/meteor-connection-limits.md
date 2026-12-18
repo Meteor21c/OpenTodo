@@ -1,0 +1,1 @@
+- **See spending limits for an existing Meteor API connection.** When the provider supports sharing limits, review the key’s usage, remaining amounts and reset times in AI settings. Refresh them without making a model request.

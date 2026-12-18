@@ -68,15 +68,21 @@ func (rt *routes) handler(pattern string, p routePolicy, h http.Handler) {
 		rt.mux.Handle(pattern, h)
 		return
 	}
-	authed := rt.s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		if rt.s.admits(w, r, p) {
+	rt.mux.Handle(pattern, rt.s.authorizedHandler(p, h))
+}
+
+// authorizedHandler also protects the signed-in branch of a callback shared
+// with an external browser. Keep all session, token and freshness checks here.
+func (s *Server) authorizedHandler(p routePolicy, h http.Handler) http.Handler {
+	authed := s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if s.admits(w, r, p) {
 			h.ServeHTTP(w, withTokenReach(r))
 		}
 	})
 	if p.SignIn {
-		authed = rt.s.signInFirst(authed)
+		authed = s.signInFirst(authed)
 	}
-	rt.mux.Handle(pattern, authed)
+	return authed
 }
 
 // signInFirst sends a browser without a session in this browser to the sign-in

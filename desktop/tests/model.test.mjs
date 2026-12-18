@@ -64,5 +64,17 @@ test('only the configured top-level calendar receives the limited bridge', async
     assert.equal(calls.at(-1)[0],'desktop_event')
     assert.equal(calls.at(-1)[1].event.kind,'schedule')
     assert.equal(window.meteorDesktop.install,undefined)
+    const browser=window.meteorDesktop.browser
+    assert.equal(Object.isFrozen(browser),true)
+    await browser.reserve()
+    await browser.open(54321,'fixture')
+    await browser.close(54321)
+    await window.meteorDesktop.authorize('fallback')
+    assert.deepEqual(calls.slice(-4).map(([name,{event}])=>[name,{...event}]),[
+      ['desktop_event',{kind:'browser-prepare'}],
+      ['desktop_event',{kind:'browser-open',port:54321,url:'fixture'}],
+      ['desktop_event',{kind:'browser-close',port:54321}],
+      ['desktop_event',{kind:'authorize',url:'fallback'}],
+    ])
   }
 })

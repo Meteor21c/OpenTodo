@@ -54,22 +54,32 @@ pub fn external(u: &Url) -> bool {
         && !provider(u)
 }
 pub fn browse(u: &Url) {
-    if !external(u) {
-        return;
+    if external(u) {
+        let url = u.clone();
+        std::thread::spawn(move || {
+            let _ = open_system(&url);
+        });
     }
+}
+
+// The general opener rejects all OAuth routes. The explicit login action
+// accepts just the fixed, fully validated desktop authorization request.
+pub fn open_login(u: &Url) -> bool {
+    crate::authorization::start_state(u).is_some_and(|s| s.starts_with("dt1_")) && open_system(u)
+}
+
+fn open_system(u: &Url) -> bool {
     #[cfg(target_os = "macos")]
     {
-        let url = u.to_string();
-        std::thread::spawn(move || {
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg(url)
-                .status();
-        });
+        std::process::Command::new("/usr/bin/open")
+            .arg(u.as_str())
+            .status()
+            .is_ok_and(|result| result.success())
     }
     #[cfg(target_os = "windows")]
     {
         let arg: Vec<u16> = u.as_str().encode_utf16().chain([0]).collect();
-        unsafe {
+        let result = unsafe {
             windows_sys::Win32::UI::Shell::ShellExecuteW(
                 std::ptr::null_mut(),
                 std::ptr::null(),
@@ -77,8 +87,14 @@ pub fn browse(u: &Url) {
                 std::ptr::null(),
                 std::ptr::null(),
                 1,
-            );
-        }
+            )
+        };
+        (result as isize) > 32
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        let _ = u;
+        false
     }
 }
 #[cfg(test)]

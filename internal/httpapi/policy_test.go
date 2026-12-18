@@ -174,6 +174,10 @@ func TestSecurityRoutePolicies(t *testing.T) {
 		"GET /api/v1/invitations/{token}":      "public",
 		"/dav/":                                "public demo",
 		"/mcp":                                 "public demo",
+		// The desktop browser can hand off a receipt but never claim it.
+		"GET /api/meteor/connection/callback": "public demo",
+		"POST /api/meteor/connection/start":   "auth session-only demo",
+		"POST /api/meteor/connection/desktop": "auth session-only demo",
 		// App sign-in (app-sign-in): the code exchange is anonymous;
 		// the browser steps need a session, and a token cannot mint a code.
 		"POST /api/v1/app/token":      "public demo",

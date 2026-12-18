@@ -32,7 +32,7 @@ impl Pending {
     }
 }
 
-fn proof(value: &str) -> bool {
+pub(super) fn proof(value: &str) -> bool {
     value.len() == 43
         && value
             .bytes()
@@ -41,7 +41,7 @@ fn proof(value: &str) -> bool {
 
 // Mirror the web allow-list at the native boundary. Reject repeated fields,
 // alternate scopes, unregistered callbacks and userinfo even on the right host.
-fn start_state(url: &Url) -> Option<String> {
+pub(super) fn start_state(url: &Url) -> Option<String> {
     if !navigation::provider(url)
         || url.path() != "/oauth/todo/authorize"
         || url.fragment().is_some()
@@ -128,11 +128,13 @@ fn embedded(url: &Url) -> bool {
 
 pub async fn open(app: &AppHandle, raw: &str) -> Result<&'static str, String> {
     let url = Url::parse(raw).map_err(|_| "无效的授权地址。")?;
-    let nonce = start_state(&url).ok_or("无效的授权地址。")?;
+    let nonce = start_state(&url)
+        .filter(|s| !s.starts_with("dt1_"))
+        .ok_or("无效的授权地址。")?;
     let (tx, mut rx) = channel(1);
     {
         let mut s = state(app);
-        if s.login.is_some() || s.updating {
+        if s.login.is_some() || s.browser.is_some() || s.updating {
             return Err("已有登录或更新正在进行。".into());
         }
         s.login = Some(Pending {

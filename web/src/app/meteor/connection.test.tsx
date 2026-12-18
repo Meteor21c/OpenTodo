@@ -161,3 +161,142 @@ describe('personal Meteor login', () => {
     }
   })
 })
+
+describe('default desktop browser', () => {
+  function fixture() {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { origin: site, search: '', pathname: '/today', hash: '', href: site + '/today', assign })
+    const authorize = vi.fn(async (_url: string) => 'cancelled')
+    const publish = vi.fn(async () => null)
+    const pending = new Map<number, (reply: string) => void>()
+    let next = 51600
+    const browser = {
+      reserve: vi.fn(async () => ++next),
+      open: vi.fn((port: number, _url: string) => new Promise<string>(resolve => pending.set(port, resolve))),
+      close: vi.fn(async (port: number) => { pending.get(port)?.('closed'); pending.delete(port) }),
+    }
+    window.meteorDesktop = { protocol: 1, publish, authorize, browser }
+    let connected = false
+    const starts: { desktopPort?: number }[] = []
+    const completions: object[] = []
+    const state = (port: number) => 'dt1_' + String(port).padStart(39, 'a')
+    vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit) => {
+      if (path === connectionPath + '/start') {
+        const data = JSON.parse(String(init.body))
+        starts.push(data)
+        return reply({ url: url(issuer, { ...initial, state: data.desktopPort ? state(data.desktopPort) : initial.state }) })
+      }
+      if (path === connectionPath + '/desktop') {
+        const data = JSON.parse(String(init.body))
+        completions.push(data)
+        if (!data.cancel) connected = true
+        return reply({ result: data.cancel ? 'cancelled' : 'connected' })
+      }
+      if (path === connectionPath) return reply({ ...(connected ? linked : { enabled: true, linked: false }), desktopBrowser: true })
+      return reply({ available: false })
+    }))
+    return { browser, pending, authorize, assign, starts, state, completions }
+  }
+
+  it('returns a receipt to the originating session, never navigating the calendar', async () => {
+    const f = fixture()
+    const r = await render(<ConnectionCard />)
+    try {
+      await waitFor(() => !!action(copy.login))
+      expect(action('在应用内登录')).toBeDefined()
+      await click(action(copy.login))
+      await waitFor(() => !!action('重新打开浏览器'))
+      expect(f.starts).toEqual([{ desktopPort: 51601 }])
+      expect(f.browser.open).toHaveBeenCalledWith(51601, url(issuer, { ...initial, state: f.state(51601) }))
+      expect(f.authorize).not.toHaveBeenCalled()
+      f.pending.get(51601)!('r'.repeat(43))
+      await waitFor(() => !!action(copy.switch))
+      expect(f.completions).toEqual([{ state: f.state(51601), receipt: 'r'.repeat(43) }])
+      expect(f.pending.size).toBe(0)
+      expect(f.assign).not.toHaveBeenCalled()
+      expect(location.href).toBe(site + '/today')
+      expect(r.container.textContent).toContain('text-1')
+      expect(r.container.textContent).not.toContain('r'.repeat(43))
+      expect(r.container.textContent).not.toContain(f.state(51601))
+    } finally { await r.unmount() }
+  })
+
+  it('can retry and cancel the same attempt after switching between profile and settings', async () => {
+    const f = fixture()
+    const profile = await render(<ConnectionCard compact />)
+    await waitFor(() => !!action(copy.login))
+    await click(action(copy.login))
+    await waitFor(() => !!action('重新打开浏览器'))
+    await profile.unmount()
+    const settings = await render(<ConnectionCard />)
+    try {
+      await waitFor(() => !!action(copy.cancel))
+      await click(action('重新打开浏览器'))
+      await waitFor(() => f.pending.has(51602))
+      expect(f.pending.has(51601)).toBe(false)
+      await click(action(copy.cancel))
+      await waitFor(() => !!action(copy.login))
+      expect(f.completions).toEqual([51601, 51602].map(port => ({ state: f.state(port), cancel: true })))
+      expect(f.authorize).not.toHaveBeenCalled()
+      expect(f.pending.size).toBe(0)
+      expect(f.assign).not.toHaveBeenCalled()
+    } finally { await settings.unmount() }
+  })
+
+  it.each(['before', 'during', 'failure', 'timeout'])('offers the separate app window %s browser login', async when => {
+    const f = fixture()
+    if (when === 'failure') f.browser.open.mockRejectedValueOnce(new Error('private native detail'))
+    const r = await render(<ConnectionCard compact />)
+    try {
+      await waitFor(() => !!action(copy.login))
+      if (when !== 'before') {
+        await click(action(copy.login))
+        if (when === 'timeout') {
+          await waitFor(() => f.pending.has(51601))
+          f.pending.get(51601)!('invalid')
+        }
+        if (when === 'failure') {
+          await waitFor(() => !!r.container.querySelector('[role="alert"]'))
+          expect(r.container.textContent).not.toContain('private native detail')
+        }
+      }
+      const name = when === 'during' ? '改用应用内登录' : '在应用内登录'
+      await waitFor(() => !!action(name))
+      await click(action(name))
+      await waitFor(() => f.authorize.mock.calls.length === 1 && !!action(copy.login))
+      expect(f.authorize).toHaveBeenCalledWith(url())
+      expect(f.starts.at(-1)).toEqual({})
+      expect(f.completions).toEqual(when === 'before' ? [] : [{ state: f.state(51601), cancel: true }])
+      expect(f.pending.size).toBe(0)
+      expect(f.assign).not.toHaveBeenCalled()
+    } finally { await r.unmount() }
+  })
+})
+
+describe('key spending snapshot', () => {
+  const checkedAt = '2026-11-02T12:00:00Z'
+  it('shows small amounts, percentages and reset times, and only refreshes on demand', async () => {
+    const limits = [
+      { period: 'total', limit: 8, used: 0.00025 },
+      { period: '1d', limit: 0.5, used: 0.125, resetAt: '2056-12-18T15:00:00Z' },
+      { period: '7d', limit: 1, used: 1.5, resetAt: '2020-11-02T00:00:00Z' },
+      { period: '5h', limit: 1, used: 0 },
+    ]
+    const fetcher = vi.fn(async (path: string) => reply({ ...linked, spending: { checkedAt, limits: path.endsWith('/check') ? [] : limits } }))
+    vi.stubGlobal('fetch', fetcher)
+    const r = await render(<ConnectionCard />)
+    try {
+      await waitFor(() => !!action('检查并刷新用量'))
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      expect(r.container.querySelectorAll('progress')).toHaveLength(4)
+      for (const text of ['<0.01%', '$0.00025', '$7.99975', '25%', '剩余 $0.375', '不自动重置', '本期尚未开始', '本期已结束，请刷新', '剩余 $0.00']) {
+        expect(r.container.textContent).toContain(text)
+      }
+      expect(r.container.textContent).not.toContain('免费')
+      await click(action('检查并刷新用量'))
+      await waitFor(() => !!r.container.textContent?.includes('未设单独的消费上限'))
+      expect(r.container.querySelectorAll('progress')).toHaveLength(0)
+      expect(fetcher.mock.calls.filter(([p]) => p.endsWith('/check'))).toHaveLength(1)
+    } finally { await r.unmount() }
+  })
+})

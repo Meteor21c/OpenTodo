@@ -2,7 +2,9 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
-import { db, useDatabase } from '../lib/db'
+import { db, setMeta, useDatabase } from '../lib/db'
+import { CURRENT_WORKSPACE_KEY } from '../lib/workspaces'
+import { reviewKey } from '../lib/meteorReview'
 import { addDaysISO, logicalToday } from '../lib/dates'
 import { createProject, createTask, resetDeviceId } from '../lib/ops'
 import { createLabel } from '../lib/labels'
@@ -68,6 +70,29 @@ async function shell(role: User['role'] = 'owner') {
 }
 
 describe('Meteor workspace', () => {
+  it('keeps early input while the default workspace resolves and isolates other workspaces', async () => {
+    const view = await shell()
+    const original = entry()
+    try {
+      await type(original, '保留启动时的草稿')
+      const space = { id: 'home', name: '个人', icon: '', color: '', default: true, role: 'owner' as const, ownerId: user.id }
+      await act(async () => {
+        await db.workspaces.bulkPut([space, { ...space, name: '其他', id: 'other', default: false }])
+      })
+      const scoped = () => Object.keys(JSON.parse(sessionStorage.getItem('ot.draft.meteor.' + user.id) || '{}'))
+      await waitFor(() => scoped().includes(reviewKey(user.id, 'home')), 'adopt first default workspace')
+      expect(scoped()).toEqual([reviewKey(user.id, 'home')])
+      expect(entry()).toBe(original)
+      expect(entry().value).toBe('保留启动时的草稿')
+      await act(async () => { await setMeta(CURRENT_WORKSPACE_KEY, 'other') })
+      await waitFor(() => entry()?.value === '')
+      await act(async () => { await setMeta(CURRENT_WORKSPACE_KEY, 'home') })
+      await waitFor(() => entry()?.value === '保留启动时的草稿')
+      expect(providerCalls).toHaveLength(0)
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await view.unmount() }
+  })
+
   it('chooses a recipient and category explicitly without sending the directory or saving anything', async () => {
     const projectId = await createProject({ name: '实验室' })
     await db.memberships.put({ projectId, role: 'owner', ownerId: 'u1', members: [

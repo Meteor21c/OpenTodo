@@ -57,6 +57,21 @@ export function createReview(text = '', user = '', key?: string) {
   let value: Review = key && !protectedAccount() ? restore(user, key) : initial(text)
   return {
     subscribe, read: () => value,
+    resolveDefault(workspace: string) {
+      if (!key || !workspace || key !== reviewKey(user, '')) return
+      const before = key
+      key = reviewKey(user, workspace)
+      if (protectedAccount()) return
+      const drafts = readScopes(user)
+      if (drafts[before] && !drafts[key]) {
+        drafts[key] = drafts[before]
+        delete drafts[before]
+        writeJSON(storage(user), drafts, 'session')
+      } else if (!value.text && !value.preview && drafts[key]) {
+        value = restore(user, key)
+        notify()
+      }
+    },
     change(patch: Partial<Review>) {
       value = { ...value, ...patch }
       if (key && !protectedAccount()) {

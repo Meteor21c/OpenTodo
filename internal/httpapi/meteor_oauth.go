@@ -110,6 +110,7 @@ func (p *meteorIssuerClient) exchange(ctx context.Context, a *meteorAttempt, cod
 		ExpiresIn    int64  `json:"expires_in"`
 		GroupID      int64  `json:"group_id"`
 		Model, Group string
+		Limits       json.RawMessage `json:"limits"`
 	}
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {meteorClientID}, "redirect_uri": {p.redirect}, "code_verifier": {a.verifier}, "code": {code}}
 	if p.request(ctx, "token", form, "", &data) != 200 || !strings.HasPrefix(data.Token, "mtodo_") || !meteorProof(strings.TrimPrefix(data.Token, "mtodo_")) {
@@ -120,21 +121,22 @@ func (p *meteorIssuerClient) exchange(ctx context.Context, a *meteorAttempt, cod
 		p.revoke(ctx, data.Token)
 		return nil, errMeteorGrant
 	}
-	return &meteorGrant{ID: meteorRandom(), Token: data.Token, Model: data.Model, Group: data.Group, GroupID: data.GroupID, Expires: now.Add(time.Duration(data.ExpiresIn) * time.Second)}, nil
+	return &meteorGrant{ID: meteorRandom(), Token: data.Token, Model: data.Model, Group: data.Group, GroupID: data.GroupID, Spending: meteorSpendingAt(data.Limits, now), Expires: now.Add(time.Duration(data.ExpiresIn) * time.Second)}, nil
 }
 
 func (p *meteorIssuerClient) revoke(ctx context.Context, token string) bool {
 	return p.request(ctx, "revoke", url.Values{"token": {token}}, "", nil) == http.StatusOK
 }
 
-func (p *meteorIssuerClient) check(ctx context.Context, g *meteorGrant) int {
+func (p *meteorIssuerClient) check(ctx context.Context, g *meteorGrant, now time.Time) (int, *meteorSpending) {
 	var res struct {
 		GroupID int64 `json:"group_id"`
 		Model   string
+		Limits  json.RawMessage `json:"limits"`
 	}
 	status := p.request(ctx, "status", nil, g.Token, &res)
 	if status == 200 && (res.GroupID != g.GroupID || res.Model != g.Model) {
-		return http.StatusUnauthorized
+		return http.StatusUnauthorized, nil
 	}
-	return status
+	return status, meteorSpendingAt(res.Limits, now)
 }

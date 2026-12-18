@@ -7,8 +7,9 @@ import { useOnline } from '../../lib/online'
 import { shell } from '../../lib/shell'
 import { Icon } from '../../ui'
 import { navigate } from '../router'
-import { copy, authorizationURL, connectionPath, connectionRoute, returnMessages, type ConnectionState } from './connection'
-import type { DesktopBridge } from './DesktopSession'
+import { copy, connectionPath, connectionRoute, returnMessages, type ConnectionState } from './connection'
+import { desktopAttempt, desktopLogin, startURL } from './desktopAuthorization'
+import ConnectionSpending from './ConnectionSpending'
 import { refreshCaptureAccess } from './useCaptureAccess'
 import './connection.css'
 
@@ -20,34 +21,13 @@ function returned() {
   return result && Object.hasOwn(returnMessages, result) ? result : ''
 }
 
-// The profile and settings cards can be mounted at different times. One
-// outstanding attempt per host prevents a second start invalidating the first.
-const attempts = new WeakMap<DesktopBridge, Promise<string>>()
-
-async function startURL(preview: boolean) {
-  const result = await request<{ url: string }>('POST', connectionPath + '/start', {})
-  return authorizationURL(result.url, location.origin, preview)
-}
-
-function desktopLogin(bridge: DesktopBridge, preview: boolean) {
-  const active = attempts.get(bridge)
-  if (active) {
-    void bridge.publish({ kind: 'show-authorization' }).catch(() => {})
-    return active
-  }
-  const attempt = startURL(preview)
-    .then(url => bridge.authorize!(url))
-    .finally(() => attempts.delete(bridge))
-  attempts.set(bridge, attempt)
-  return attempt
-}
-
 // Status is local and reads no tasks. Only a click can leave the calendar,
 // check with the provider, change a connection, or revoke a grant.
 export default function ConnectionCard({ compact, manage }: Props) {
   const online = useOnline()
   const enc = useEncryption()
   const desktop = globalThis.window?.meteorDesktop
+  const active = desktopAttempt.use()
   const [state, setState] = useState<ConnectionState>()
   const [error, setError] = useState('')
   const [message, setMessage] = useState(() => compact ? '' : returned())
@@ -55,7 +35,8 @@ export default function ConnectionCard({ compact, manage }: Props) {
   const [confirming, setConfirming] = useState(false)
   const [retry, setRetry] = useState(0)
   const encrypted = enc.enabled || enc.recordMissing || !!enc.migration || state?.encrypted
-  const ready = !!state?.enabled && online && !busy
+  const hasBrowser = !!desktop?.browser && !!state?.desktopBrowser
+  const ready = !!state?.enabled && online && !busy && !active
   const connected = state?.linked && !state.expired
   const revoking = state?.revocationPending
   useEffect(() => {
@@ -83,22 +64,23 @@ export default function ConnectionCard({ compact, manage }: Props) {
       document.removeEventListener('visibilitychange', visible)
     }
   }, [busy, desktop])
+  const authorizing = !!active && !!state
   useEffect(() => {
-    if (!online) return
+    if (!online || authorizing) return
     const controller = new AbortController()
     const signal = controller.signal
     void request<ConnectionState>('GET', connectionPath, undefined, false, { signal })
       .then(result => {
         if (!signal.aborted) {
           setState(result)
-          setError('')
+          setError(previous => previous === copy.loadError ? '' : previous)
         }
       })
       .catch(() => { if (!signal.aborted) setError(copy.loadError) })
     return () => controller.abort()
-  }, [online, retry])
+  }, [online, retry, authorizing])
 
-  async function act(action: Action) {
+  async function act(action: Action, inApp = false) {
     if (!ready || !state) return
     setBusy(action)
     setError('')
@@ -112,7 +94,7 @@ export default function ConnectionCard({ compact, manage }: Props) {
             setMessage('upgrade')
             return
           }
-          const outcome = await desktopLogin(desktop, !!state.preview)
+          const outcome = await desktopLogin(desktop, !!state.preview, hasBrowser && !inApp ? 'browser' : 'app')
           setMessage(Object.hasOwn(returnMessages, outcome) ? outcome : 'invalid')
           setRetry(n => n + 1)
           refreshCaptureAccess()
@@ -145,22 +127,32 @@ export default function ConnectionCard({ compact, manage }: Props) {
         void refreshAssistantStatus()
         return
       }
-      setError(action === 'start' ? copy.loginError : action === 'disconnect' ? copy.disconnectError : copy.checkError)
+      setError(action === 'start' && hasBrowser && !inApp ? copy.browserError
+        : action === 'start' ? copy.loginError : action === 'disconnect' ? copy.disconnectError : copy.checkError)
     } finally {
       if (!leaving) setBusy(undefined)
     }
   }
 
-  const summary = !online ? copy.offline : !state ? error ? copy.unknown : copy.reading
+  const summary = active?.kind === 'opening' ? copy.preparing
+    : active?.kind === 'app' ? copy.waitApp
+    : active?.kind === 'browser' ? copy.waitBrowser
+    : active?.kind === 'finishing' ? copy.finishing
+    : !online ? copy.offline : !state ? error ? copy.unknown : copy.reading
     : !state.enabled ? copy.disabled : encrypted ? copy.encrypted
     : state.expired ? copy.expired : connected ? compact ? state.group + ' · ' + state.model : copy.connected
-    : revoking ? copy.pending : copy.start
+    : revoking ? copy.pending : hasBrowser ? copy.useBrowser : copy.start
   const showLogin = ready && !encrypted && !revoking
   const info = message === 'changed' ? copy.changed : message === 'checked' ? copy.checked : message === 'removed' ? copy.removed :
     message === 'connected' && !connected ? '' : returnMessages[message]
-  const waiting = desktop && busy === 'start'
-  const fallback = desktop && (waiting || error === copy.loginError || ['invalid', 'unavailable', 'closed', 'upgrade'].includes(message))
-  const button = waiting ? (
+  const waiting = desktop && active?.kind === 'app'
+  const fallback = desktop && !hasBrowser && (waiting || error === copy.loginError || ['invalid', 'unavailable', 'closed', 'upgrade'].includes(message))
+  const alternative = hasBrowser && showLogin && !confirming && (!compact || !state?.linked)
+  const button = active?.kind === 'browser' ? (
+    <button className="mt-link-manage" onClick={() => active.choose?.('cancel')}>{copy.cancel}</button>
+  ) : active?.kind === 'opening' || active?.kind === 'finishing' ? (
+    <button className="mt-link-login" disabled>{active.kind === 'opening' ? copy.openBrowser : copy.finishBrowser}</button>
+  ) : waiting ? (
     <button className="mt-link-login" onClick={() => void desktop.publish({ kind: 'show-authorization' }).catch(() => setError(copy.loginError))}>{copy.showLogin}</button>
   ) : compact && (state?.linked || revoking) ? (
     <button className="mt-link-manage" onClick={manage ?? (() => navigate(connectionRoute))}>{copy.manage}<Icon name="chevron-right" size={15} /></button>
@@ -187,6 +179,7 @@ export default function ConnectionCard({ compact, manage }: Props) {
         <div><span>{copy.model}</span><strong>{state.model}</strong></div>
         <div><span>{copy.expires}</span><strong>{state.expiresAt && formatInstant(Date.parse(state.expiresAt), 'date')}</strong></div>
       </div>}
+      {connected && !encrypted && state.spending && <ConnectionSpending spending={state.spending} />}
       {state.preview ? <p className="mt-link-note">{copy.preview}</p> :
         !encrypted && <p className="mt-link-note">{copy.terms}</p>}
       {revoking && <p className="mt-link-note" role="status">{copy.revoking}</p>}
@@ -198,12 +191,18 @@ export default function ConnectionCard({ compact, manage }: Props) {
         </div>
       </div> : <div className="mt-link-actions">
         {button}
-        {(state.linked || revoking) && <button disabled={!ready} onClick={() => void act('check')}>
-          {busy === 'check' ? copy.checking : revoking ? copy.retryRevoke : copy.check}</button>}
-        {state.linked && !revoking && <button className="mt-link-danger" disabled={!ready} onClick={() => setConfirming(true)}>
+        {!active && (state.linked || revoking) && <button disabled={!ready} onClick={() => void act('check')}>
+          {busy === 'check' ? copy.checking : revoking ? copy.retryRevoke : state.spending ? copy.refreshSpending : copy.check}</button>}
+        {!active && state.linked && !revoking && <button className="mt-link-danger" disabled={!ready} onClick={() => setConfirming(true)}>
           {busy === 'disconnect' ? copy.disconnecting : copy.disconnect}</button>}
       </div>}
     </>}
+    {active?.kind === 'browser' ? <div className="mt-link-options" role="status">
+      <button disabled={!online} onClick={() => active.choose?.('browser')}>{copy.reopenBrowser}</button>
+      <button disabled={!online} onClick={() => active.choose?.('app')}>{copy.switchToApp}</button>
+    </div> : alternative && <div className="mt-link-options">
+      <button onClick={() => void act('start', true)}>{copy.inApp}</button>
+    </div>}
     {error && <p className="mt-link-notice" role="alert">{error}
       {!state && <button onClick={() => setRetry(n => n + 1)}>{copy.retry}</button>}</p>}
     {fallback && <p className="mt-link-notice" role="status">

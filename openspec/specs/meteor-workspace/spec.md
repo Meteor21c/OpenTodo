@@ -144,3 +144,70 @@ The archived project list SHALL clear restored rows without cancelling subsequen
 #### Scenario: Two independent selections
 - **WHEN** a restored row disappears and the person selects another archived row before the undo offer arrives
 - **THEN** the new selection and its keyboard actions remain available
+
+### Requirement: Desktop browser authorization handoff
+
+The session-only start route SHALL accept an optional numeric desktop loopback port. Only for this type of pending attempt, the registered callback SHALL allow an unauthenticated browser to return an approval code or denial for a single use. It SHALL only forward a short-lived opaque receipt to the matching literal loopback socket and SHALL NOT exchange a code, publish credentials, or change the browser's calendar account. The session-only desktop completion route SHALL bind the receipt and state to the original session before exchange. The prior grant remains usable offline or after failure, and all devices read the same account selection after success. No handoff data enters synchronization.
+
+#### Scenario: Start and authenticated completion
+
+- **WHEN** an authenticated desktop starts with a valid port, the browser returns once, and the originating session posts the receipt
+- **THEN** the server exchanges the code with its original verifier, installs only the approved group and model, and reports the result without credentials
+
+#### Scenario: Invalid start or completion
+
+- **WHEN** a start or completion is anonymous, token-authenticated, cross-site, or uses an invalid port, wrong session, unknown receipt, expired state or replay
+- **THEN** it is refused without replacing any connection
+
+#### Scenario: Return without a calendar session
+
+- **WHEN** the provider returns to the registered callback with a valid pending desktop state and exact response parameters
+- **THEN** the callback can stage the response without using a browser login and does not expose the authorization code to the loopback listener or calendar script
+
+#### Scenario: Invalid browser return
+
+- **WHEN** the return is malformed, expired, repeated or cancelled locally, or a normal calendar callback lacks its originating session
+- **THEN** it cannot stage a response or grant access, and no query-supplied destination is followed
+
+#### Scenario: Cancellation
+
+- **WHEN** the original session cancels an outstanding attempt or completes a provider denial
+- **THEN** the attempt is retired with no exchange or change to the previous grant
+
+### Requirement: Preserve early calendar input during login
+
+The inline composer SHALL keep a draft typed before initial workspace sync when the same account's default workspace ID becomes available. It SHALL preserve the actual workspace check when saving, and SHALL NOT copy a draft into a different workspace, a combined view or another account.
+
+#### Scenario: Type while the first workspace directory loads
+
+- **WHEN** a person enters text in the initial default view, opens their profile and the first sync resolves the default workspace during authorization
+- **THEN** the original input and unsent text remain available and no model or save request is made automatically
+
+### Requirement: Existing billing groups and truthful usage
+
+A personal Meteor connection SHALL use an existing eligible key from a group available to its signed-in owner and the selected group's current model. The provider SHALL NOT create a key through calendar authorization or disclose the key to the calendar. The calendar SHALL distinguish the reported key limits from a wallet balance, a free plan and the calendar assistant token allowance.
+
+#### Scenario: Select an existing group
+
+- **WHEN** a person signs in on the provider and selects a group
+- **THEN** only existing eligible billing choices and current group models are offered, and an empty selection cannot authorize or create a key
+
+#### Scenario: Reported limits
+
+- **WHEN** the provider supplies limits when linking or checking a connection
+- **THEN** AI settings show the observation time, used and remaining amounts, percentage and available reset times for that connection only, without disclosing credentials
+
+#### Scenario: No reported limits
+
+- **WHEN** the provider omits limits or reports no key-specific cap
+- **THEN** the account remains usable without claiming a free allowance or inventing a reset date
+
+#### Scenario: Offline and concurrent use
+
+- **WHEN** another device reads the connection, the app is offline, or a check finishes after the grant changed
+- **THEN** reading a connection makes no external request, a stale check cannot update a replacement, and offline capture still works
+
+#### Scenario: One decision for a group with several keys
+
+- **WHEN** the provider finds more than one eligible key for a selected group
+- **THEN** it automatically matches an existing key, names it before approval and allows changing it without requiring an extra step or offering a free cloud plan

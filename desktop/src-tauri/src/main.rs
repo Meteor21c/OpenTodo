@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod authorization;
+mod browser_login;
 #[cfg(target_os = "macos")]
 mod mac_menu;
 mod native;
@@ -28,6 +29,7 @@ use tauri_plugin_autostart::ManagerExt;
 #[derive(Default)]
 struct Desktop {
     login: Option<authorization::Pending>,
+    browser: Option<browser_login::Pending>,
     calendar: Value,
     queue: Queue,
     preferences: settings::Preferences,
@@ -143,6 +145,7 @@ fn clear_session(app: &AppHandle, session: Option<&str>) {
     if let Some(login) = &s.login {
         login.finish("closed");
     }
+    s.browser = None;
     s.calendar = Value::Null;
     s.dirty = false;
     s.panel_dirty = false;
@@ -206,6 +209,24 @@ async fn desktop_event(window: WebviewWindow, event: Value) -> Result<Value, Str
                 hide(app, "panel");
             }
         }
+        "browser-prepare" => return browser_login::prepare(app).map(|port| json!(port)),
+        "browser-open" | "browser-close" => {
+            let port = event["port"]
+                .as_u64()
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or("无效的登录请求。")?;
+            if event["kind"] == "browser-close" {
+                browser_login::cancel(app, port);
+            } else {
+                return browser_login::open(
+                    app,
+                    port,
+                    event["url"].as_str().ok_or("缺少授权地址。")?,
+                )
+                .await
+                .map(|result| json!(result));
+            }
+        }
         "authorize" => {
             return authorization::open(app, event["url"].as_str().ok_or("缺少授权地址。")?)
                 .await
@@ -251,7 +272,11 @@ async fn desktop_event(window: WebviewWindow, event: Value) -> Result<Value, Str
         "schedule" => publish_schedule(app, event)?,
         "test" => return Ok(json!(native::request_test().await)),
         "preferences" => show_panel(app, "preferences"),
-        "can-reload" => return Ok(json!(safe_to_restart(app) && state(app).login.is_none())),
+        "can-reload" => {
+            let safe = safe_to_restart(app);
+            let s = state(app);
+            return Ok(json!(safe && s.login.is_none() && s.browser.is_none()));
+        }
         "update-status" => return Ok(json!(state(app).next)),
         _ => return Err("未支持的日程操作。".into()),
     }
@@ -378,8 +403,8 @@ async fn panel_action(window: WebviewWindow, action: String, data: Value) -> Res
             let expected = data["version"].as_str().ok_or("无效版本。")?;
             {
                 let mut s = state(app);
-                if s.login.is_some() {
-                    return Err("请先完成或关闭登录窗口。".into());
+                if s.login.is_some() || s.browser.is_some() {
+                    return Err("请先完成或取消登录。".into());
                 }
                 if s.updating || s.next.as_deref() != Some(expected) {
                     return Err("请重新检查更新。".into());
@@ -426,8 +451,17 @@ fn clock(app: &AppHandle) {
         loop {
             std::thread::sleep(Duration::from_millis(900));
             let at = now();
-            if let Some(login) = &state(&app).login {
-                login.expire();
+            {
+                let mut s = state(&app);
+                if let Some(login) = &s.login {
+                    login.expire();
+                }
+                if s.browser
+                    .as_ref()
+                    .is_some_and(browser_login::Pending::expired)
+                {
+                    s.browser = None;
+                }
             }
             if at >= check {
                 check = at + 6 * 3_600_000;

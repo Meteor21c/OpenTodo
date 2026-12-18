@@ -1,7 +1,7 @@
 // The composer never sends keystrokes. A submission may use AI only on an
 // available, consented account. The separate review owns the one write action.
 import * as words from './meteor/messages'
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { instantToLocalDue, viewerZone } from '../lib/dates'
 import { useLabels, useMembershipMapOrLoading, useProjectsLoaded, useWorkspaceState } from '../lib/localData'
 import { DestinationChanged, captureDue, captureError, capturePrefs, saveCapture, saveCapturePrefs, type CapturePrefs } from '../lib/meteorCapture'
@@ -157,6 +157,10 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const labels = useLabels()
   const { available: canAI, choice, choose, privacy, connection } = useCaptureAccess(user, inline)
   const selected = meteorSelection.use(), state = useWorkspaceState()
+  const defaultScope = inline && !state.all && state.current === state.defaultId ? state.defaultId : ''
+  useLayoutEffect(() => {
+    if (defaultScope) capture.resolveDefault(defaultScope)
+  }, [capture, defaultScope])
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
   const project = route?.view === 'project' && memberships && canEditTask({ project_id: route.id }, memberships)
     ? projects?.find(p => p.id === route.id && !p.archived && !p.deleted_at) : undefined
