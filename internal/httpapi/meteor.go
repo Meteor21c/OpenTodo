@@ -441,78 +441,8 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 		candMap[c.Ref] = c
 	}
 	for i := range drafts.Tasks {
-		t := &drafts.Tasks[i]
-		t.Title = strings.TrimSpace(t.Title)
-		if !meteorString(t.Title, 400) || utf8.RuneCountInString(t.Notes) > 2000 || !meteorLead(t.ReminderMinutes) {
+		if !sanitizeMeteorDraftTask(&drafts.Tasks[i], i, len(drafts.Tasks), in, candMap) {
 			return empty, errMeteor
-		}
-		if !in.AutoClassify || !slices.Contains(in.Projects, t.Project) {
-			t.Project = ""
-		}
-		if !slices.Contains(in.PersonalProjects, t.TargetProject) {
-			t.TargetProject = ""
-		}
-		if !in.AutoLocation {
-			t.Location = ""
-			t.LocationHint = ""
-		} else {
-			t.Location = trimRunes(t.Location, 120)
-			t.LocationHint = trimRunes(t.LocationHint, 64)
-			if t.Location == "" {
-				t.LocationHint = ""
-			}
-		}
-		switch t.WaitGroup {
-		case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":
-		default:
-			t.WaitGroup = ""
-		}
-		if t.Deadline != "" {
-			if _, err := time.Parse(time.DateOnly, t.Deadline); err != nil {
-				return empty, errMeteor
-			}
-		}
-		if t.Due == "" {
-			t.ReminderMinutes = nil
-		} else if !meteorDueValid(t.Due) {
-			return empty, errMeteor
-		}
-		if t.ReminderMinutes == nil {
-			t.Urgent = false
-		}
-		if _, ok := candMap[t.CandidateRef]; !ok {
-			t.CandidateRef = ""
-		}
-		switch t.Relation {
-		case "new", "duplicate", "update", "related", "conflict":
-		default:
-			t.Relation = ""
-		}
-		if t.CandidateRef == "" {
-			if t.Relation != "new" {
-				t.Relation = ""
-			}
-		} else if t.Relation == "update" && candMap[t.CandidateRef].ReadOnly {
-			t.Relation = "related"
-		}
-		t.Reason = trimRunes(t.Reason, 160)
-		t.WaitingFor = trimRunes(t.WaitingFor, 80)
-		if t.Relative != nil {
-			if !validMeteorRef(t.Relative.TargetRef, candMap, len(drafts.Tasks), i) || t.Relative.OffsetDays < -365 || t.Relative.OffsetDays > 365 {
-				t.Relative = nil
-			}
-		}
-		if len(t.BlockedByRefs) > 0 {
-			seenRef := make(map[string]bool, len(t.BlockedByRefs))
-			kept := make([]string, 0, min(len(t.BlockedByRefs), 10))
-			for _, ref := range t.BlockedByRefs {
-				if len(kept) >= 10 || seenRef[ref] || !validMeteorRef(ref, candMap, len(drafts.Tasks), i) {
-					continue
-				}
-				seenRef[ref] = true
-				kept = append(kept, ref)
-			}
-			t.BlockedByRefs = kept
 		}
 	}
 	// Even a misconfigured gateway that echoes credentials cannot place them
@@ -522,4 +452,80 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 		return empty, errMeteor
 	}
 	return drafts, nil
+}
+
+func sanitizeMeteorDraftTask(t *meteorTask, idx, total int, in meteorInput, candMap map[string]meteorCandidate) bool {
+	t.Title = strings.TrimSpace(t.Title)
+	if !meteorString(t.Title, 400) || utf8.RuneCountInString(t.Notes) > 2000 || !meteorLead(t.ReminderMinutes) {
+		return false
+	}
+	if !in.AutoClassify || !slices.Contains(in.Projects, t.Project) {
+		t.Project = ""
+	}
+	if !slices.Contains(in.PersonalProjects, t.TargetProject) {
+		t.TargetProject = ""
+	}
+	if !in.AutoLocation {
+		t.Location = ""
+		t.LocationHint = ""
+	} else {
+		t.Location = trimRunes(t.Location, 120)
+		t.LocationHint = trimRunes(t.LocationHint, 64)
+		if t.Location == "" {
+			t.LocationHint = ""
+		}
+	}
+	switch t.WaitGroup {
+	case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":
+	default:
+		t.WaitGroup = ""
+	}
+	if t.Deadline != "" {
+		if _, err := time.Parse(time.DateOnly, t.Deadline); err != nil {
+			return false
+		}
+	}
+	if t.Due == "" {
+		t.ReminderMinutes = nil
+	} else if !meteorDueValid(t.Due) {
+		return false
+	}
+	if t.ReminderMinutes == nil {
+		t.Urgent = false
+	}
+	if _, ok := candMap[t.CandidateRef]; !ok {
+		t.CandidateRef = ""
+	}
+	switch t.Relation {
+	case "new", "duplicate", "update", "related", "conflict":
+	default:
+		t.Relation = ""
+	}
+	if t.CandidateRef == "" {
+		if t.Relation != "new" {
+			t.Relation = ""
+		}
+	} else if t.Relation == "update" && candMap[t.CandidateRef].ReadOnly {
+		t.Relation = "related"
+	}
+	t.Reason = trimRunes(t.Reason, 160)
+	t.WaitingFor = trimRunes(t.WaitingFor, 80)
+	if t.Relative != nil {
+		if !validMeteorRef(t.Relative.TargetRef, candMap, total, idx) || t.Relative.OffsetDays < -365 || t.Relative.OffsetDays > 365 {
+			t.Relative = nil
+		}
+	}
+	if len(t.BlockedByRefs) > 0 {
+		seenRef := make(map[string]bool, len(t.BlockedByRefs))
+		kept := make([]string, 0, min(len(t.BlockedByRefs), 10))
+		for _, ref := range t.BlockedByRefs {
+			if len(kept) >= 10 || seenRef[ref] || !validMeteorRef(ref, candMap, total, idx) {
+				continue
+			}
+			seenRef[ref] = true
+			kept = append(kept, ref)
+		}
+		t.BlockedByRefs = kept
+	}
+	return true
 }

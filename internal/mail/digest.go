@@ -73,7 +73,7 @@ var digestWords = map[string]struct{ inbox, nothing, more, never string }{
 	"es": {"Bandeja de entrada", "Nada.", "y %d más", "nunca"},
 	"it": {"In arrivo", "Niente.", "e altri %d", "mai"},
 	"pt": {"Entrada", "Nada.", "e mais %d", "nunca"},
-	"zh": {"收件箱", "没有。", "以及另外 %d 项", "从未"},
+	"zh": {"待安排", "没有。", "以及另外 %d 项", "从未"},
 	"nl": {"Inbox", "Niets.", "en nog %d", "nooit"},
 	"tr": {"Gelen Kutusu", "Yok.", "ve %d tane daha", "hiç"},
 	"pl": {"Skrzynka", "Nic.", "i jeszcze %d", "nigdy"},

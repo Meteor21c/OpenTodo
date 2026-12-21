@@ -2493,6 +2493,10 @@ The calendar protects grants in its secrets directory. They allow up to 90 days 
 | --- | --- | --- |
 | `GET` | `/api/meteor/status` | Returns `{available, connection?}` locally. The optional connection revision identifies the selected route and grants no access. |
 | `POST` | `/api/meteor/parse` | With consent, proposes up to 20 drafts. The request never creates tasks or sends notifications. |
+| `POST` | `/api/meteor/calendar-agent` | With consent, plans a concise Calendar Agent reply, date clarification, draft creation or structured batch workflow preview without mutating tasks. |
+| `GET`, `PUT`, `DELETE` | `/api/meteor/maps-key` | Read masked status, store an encrypted personal Amap Web Service API key, or clear it without returning cleartext. |
+| `GET` | `/api/meteor/places/search` | Search places via the user's optional Amap Web Service key (converting GCJ-02 to WGS-84) with automatic fallback to proximity-biased built-in geocoding. |
+| `GET` | `/api/meteor/places/reverse` | Reverse-geocode WGS-84 coordinates via the user's optional Amap Web Service key with automatic fallback to built-in reverse geocoding. |
 
 After explicit opt-in, submitting the field sends `{text, projects, autoClassify, defaultMinutes, defaultUrgent, consent: true, zone?, selectedDay?, connection?, candidates?}`. Echo the current personal connection revision when present. A stale revision returns 409. Input is limited to 2,000 characters. The optional `projects` list contains up to 32 personal category names. When the user enables candidate sharing on an unencrypted device, `candidates` holds at most 5 sanitized local summaries (`ref` `c1`–`c5`, `title`, optional `due`, `deadline`, `category`, short `notes`, `recurring`, `readOnly`) without internal task IDs, project IDs or member lists. A device can send its IANA time zone and selected calendar date (`YYYY-MM-DD`). Older clients use Asia/Shanghai. An explicit date in the text wins over the selected day.
 
