@@ -564,6 +564,7 @@
 /* R26: Per-device 5-step spotlight & coach-mark onboarding tour */
 .meteor-ui.mt-tour-root{position:fixed;inset:0;z-index:1200;pointer-events:auto;isolation:isolate}
 .meteor-ui .mt-tour-svg{position:fixed;inset:0;width:100%;height:100%;display:block;pointer-events:auto}
+.meteor-ui .mt-tour-dim{fill:rgba(10,15,28,.58)}
 .meteor-ui .mt-tour-ring{position:fixed;border-radius:16px;pointer-events:none;border:2px solid color-mix(in srgb,var(--solid) 86%,#fff);box-shadow:0 0 0 4px color-mix(in srgb,var(--solid) 24%,transparent),0 8px 24px #0004;transition:left .22s cubic-bezier(.22,1,.36,1),top .22s cubic-bezier(.22,1,.36,1),width .22s cubic-bezier(.22,1,.36,1),height .22s cubic-bezier(.22,1,.36,1)}
 @media (prefers-reduced-motion:reduce){.meteor-ui .mt-tour-ring,.meteor-ui .mt-tour-card{transition:none}}
 .meteor-ui .mt-tour-card{position:fixed;display:flex;flex-direction:column;gap:10px;padding:15px 17px;border-radius:20px;background:var(--base);color:var(--fg);border:1px solid color-mix(in srgb,var(--blue) 30%,var(--hair));box-shadow:0 18px 46px #00000042,0 2px 10px #0000001f;transition:left .22s cubic-bezier(.22,1,.36,1),top .22s cubic-bezier(.22,1,.36,1)}

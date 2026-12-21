@@ -87,7 +87,7 @@ describe('the Calendar\'s filter', () => {
     expect(r.container.querySelector(`[data-day-header="${TUE}"] [data-capacity]`)).toBeNull()
     await r.unmount()
     r = await render(<CalendarView mode="day" date={TUE} />)
-    await waitFor(() => !!r.container.querySelector(`[data-day-header="${TUE}"] [data-capacity]`), 'the Day view\'s capacity')
+    await waitFor(() => r.container.querySelector(`[data-day-header="${TUE}"] [data-capacity]`)?.textContent?.includes('3h') ?? false, 'the Day view\'s capacity')
     const cap = r.container.querySelector<HTMLElement>(`[data-day-header="${TUE}"] [data-capacity]`)!
     expect(cap.textContent).toContain('3h')
     cap.focus()

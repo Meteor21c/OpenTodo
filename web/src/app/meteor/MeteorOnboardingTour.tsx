@@ -5,7 +5,7 @@ import { useDemo } from '../../lib/demo'
 import { meteorOnboardingOpen, meteorPrefill } from '../../lib/meteorRequest'
 import { useSyncStatus } from '../../lib/sync'
 import type { User } from '../../lib/types'
-import { DESKTOP_HEADER_QUERY, Icon, useMediaQuery } from '../../ui'
+import { DESKTOP_HEADER_QUERY, Icon, useMediaQuery, useOverlay } from '../../ui'
 import { navigate, type Route } from '../router'
 import { useWelcome } from '../WelcomeDialog'
 import { meteorStyle, useWorkspaceLook } from './Elements'
@@ -240,24 +240,7 @@ function TourOverlayCard({
   const targetGroups = desktop ? step.desktopTargets : step.phoneTargets
   const bodyText = desktop ? step.desktopBody : step.phoneBody
   const layout = useSpotlightLayout(targetGroups, stepIndex, cardRef)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        e.stopPropagation()
-        onSkip()
-      } else if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        if (!isLast) onSelectStep(stepIndex + 1)
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        if (stepIndex > 0) onSelectStep(stepIndex - 1)
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [isLast, onSelectStep, onSkip, stepIndex])
+  useOverlay({ panel: cardRef, onClose: onSkip, backToClose: false })
 
   if (typeof document === 'undefined') return null
 
@@ -271,6 +254,15 @@ function TourOverlayCard({
       aria-label={onboardingCopy.dialogAria}
       data-testid="meteor-onboarding-tour"
       data-tour-step={step.id}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          if (!isLast) onSelectStep(stepIndex + 1)
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          if (stepIndex > 0) onSelectStep(stepIndex - 1)
+        }
+      }}
     >
       <svg className="mt-tour-svg" aria-hidden="true">
         <defs>
@@ -295,7 +287,7 @@ function TourOverlayCard({
           y="0"
           width="100%"
           height="100%"
-          fill="rgba(10, 15, 28, 0.58)"
+          className="mt-tour-dim"
           mask={`url(#${maskId})`}
         />
       </svg>
