@@ -14,7 +14,6 @@ import { locationLabel, shownLocation } from './locations'
 import { captureDue } from './meteorCapture'
 import { extractLocalLocation, toServerLocationContext, type InferredLocationContext } from './meteorLocations'
 import { DEFAULT_WAIT_GROUP, isBuiltinWaitGroup } from './meteorWaitlist'
-import { resettable } from './moduleState'
 import { mutateMany, updateTask, type Change } from './ops'
 import { canEditTask, membershipMap } from './sharing'
 import { createStore } from './store'
@@ -51,7 +50,6 @@ export const meteorCalendarSelection = createStore<CalendarSelectionState>(
   'meteorCalendarSelection',
   INITIAL_SELECTION,
 )
-resettable('meteorCalendarSelection', () => { meteorCalendarSelection.set(INITIAL_SELECTION) })
 
 export function clearCalendarSelection(): void {
   const cur = meteorCalendarSelection.get()
@@ -434,7 +432,6 @@ export interface CalendarRollbackRecord {
 
 const ROLLBACK_WINDOW_MS = 90_000
 const rollbackStore = createStore<CalendarRollbackRecord | null>('meteorCalendarRollback', null)
-resettable('meteorCalendarRollback', () => { rollbackStore.set(null) })
 
 export function useActiveCalendarRollback(): CalendarRollbackRecord | null {
   const rec = rollbackStore.use()

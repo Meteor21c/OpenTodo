@@ -241,12 +241,12 @@ export function inferLocationContext(
   places: readonly Place[],
   notes: readonly NoteContextLike[] = [],
   targetDate?: string,
-  todayISO = logicalToday(),
+  today = logicalToday(),
 ): InferredLocationContext {
-  const anchor = targetDate && /^\d{4}-\d\d-\d\d$/.test(targetDate) ? targetDate : todayISO
+  const anchor = targetDate && /^\d{4}-\d\d-\d\d$/.test(targetDate) ? targetDate : today
   const recentMin = addDaysISO(anchor, -3)
   const recentMax = addDaysISO(anchor, 2)
-  const freqMin = addDaysISO(todayISO, -30)
+  const freqMin = addDaysISO(today, -30)
 
   const recentHits: Array<{ city: string; delta: number; coords: Geo; boost: number }> = []
   const areaCounts = new Map<string, { label: string; city: string; score: number; coords: Geo }>()

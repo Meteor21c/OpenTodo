@@ -17,7 +17,7 @@ import {
 } from '../../lib/meteorCalendarAgent'
 import { canEditTask } from '../../lib/sharing'
 import type { Label, Project, Task } from '../../lib/types'
-import { Button, DESKTOP_HEADER_QUERY, Icon, PageBody, useMediaQuery } from '../../ui'
+import { Button, DESKTOP_HEADER_QUERY, Icon, PageBody, PageHeader, useMediaQuery } from '../../ui'
 import { act } from '../actionError'
 import { setPanelTaskId } from '../panel'
 import { navigate } from '../router'
@@ -210,6 +210,7 @@ function MonthDayCell({
               key={task.id}
               type="button"
               data-cal-task={task.id}
+              data-drag-id="month-task"
               aria-pressed={isTaskSel}
               style={{ '--chip-color': color } as React.CSSProperties}
               className={'mt-cal-chip' + (isTaskSel ? ' is-task-selected' : '')}
@@ -277,9 +278,11 @@ function MeteorCalendarToolbar({
   return (
     <header className="mt-cal-toolbar">
       <div className="mt-cal-title-group">
-        <h1 className="mt-cal-heading">
-          {scaleMode === 'year' ? calendarUpgradeCopy.yearHeading(activeYear) : calendarUpgradeCopy.yearMonthHeading(activeYear, Number(anchor.slice(5, 7)))}
-        </h1>
+        <PageHeader
+          kind="day"
+          title={scaleMode === 'year' ? calendarUpgradeCopy.yearHeading(activeYear) : calendarUpgradeCopy.yearMonthHeading(activeYear, Number(anchor.slice(5, 7)))}
+          sticky={false}
+        />
         {scaleMode === 'month' && (
           <button type="button" className="mt-cal-zoom-btn" data-testid="meteor-calendar-to-year-btn" onClick={() => onSwitchScale('year')}>
             <Icon name="calendar-days" size={14} /><span>{calendarUpgradeCopy.backToYearBtn}</span>
@@ -609,6 +612,7 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
           onPickMonth={(ym) => switchWithSmoothTransition('month', ym === today.slice(0, 7) ? today : `${ym}-01`)} />
       ) : (
         <div ref={gridWrapRef} className={'mt-cal-month-stage ' + animStage} data-testid="meteor-calendar-month-grid"
+          data-drag-id="meteor-calendar-marquee"
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
           <div className="mt-cal-weekdays" role="row">
             {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{calendarUpgradeCopy.weekdayLabel(w)}</div>)}

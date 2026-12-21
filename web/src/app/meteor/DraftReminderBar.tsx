@@ -142,7 +142,7 @@ export default function DraftReminderBar({
       if (isReusable(p) || !canEditTask({ project_id: p.id }, memberships)) return false
       if (writeScope?.kind === 'project') return p.id === writeScope.projectId
       if (writeScope?.kind === 'collab') return memberships.has(p.id)
-      return true
+      return !memberships.has(p.id) || p.id === task.projectId
     })
     : []
   const projectLocked = writeScope?.kind === 'project'

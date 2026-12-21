@@ -129,6 +129,9 @@
   { "id": "proposal-calendar-item", "what": "A proposed task in the assistant proposal's calendar shape: drag it to another day (assistant-proposal-editing D1).", "alternatives": [
    { "file": "web/src/app/assistant/ItemEditor.tsx", "contains": "due: () => t('Do on')" },
    { "file": "web/src/app/assistant/blocks/ProposalShapes.tsx", "contains": "move(index, addDaysISO(placedDate(item)!, step))" }
+  ] },
+  { "id": "meteor-calendar-marquee", "what": "The Meteor month calendar grid on desktop: drag across empty space to box-select days or tasks.", "alternatives": [
+   { "file": "web/src/app/meteor/MeteorCalendarView.tsx", "contains": "data-testid=\"meteor-calendar-multiselect-btn\"" }
   ] }
  ],
  "notDrags": [
