@@ -90,11 +90,18 @@ describe('Meteor Chinese Help and About', () => {
     expect(view.container.textContent).not.toContain('OpenTodo')
     await view.unmount()
 
-    const about = await render(<MeteorAbout />)
-    expect(about.container.textContent).toContain('关于流星日程')
-    expect(about.container.textContent).toContain('本版更新内容')
-    expect(about.container.textContent).not.toContain('Buy Me a Coffee')
-    expect(about.container.textContent).not.toContain('open-todo.app')
-    await about.unmount()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ version: '2.2.1' }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    )
+    try {
+      const about = await render(<MeteorAbout />)
+      expect(about.container.textContent).toContain('关于流星日程')
+      expect(about.container.textContent).toContain('本版更新内容')
+      expect(about.container.textContent).not.toContain('Buy Me a Coffee')
+      expect(about.container.textContent).not.toContain('open-todo.app')
+      await about.unmount()
+    } finally {
+      fetchSpy.mockRestore()
+    }
   })
 })

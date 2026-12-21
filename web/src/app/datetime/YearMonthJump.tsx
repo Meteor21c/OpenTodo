@@ -54,7 +54,7 @@ export function YearMonthJump({ anchor, today, onSelect, onClose }: {
         <IconButton icon="chevron-right" label={t('Next month')} size="sm"
           onClick={() => (mode === 'years' ? stepDecade(1) : stepYear(1))} />
         <button type="button" onClick={() => onSelect(today)}
-          className="h-7 rounded-control bg-accent-soft px-2.5 text-meta font-medium text-on-accent-soft hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus">
+          className="h-7 rounded-control bg-accent-soft px-2.5 text-meta font-medium text-on-accent-soft hover:bg-accent hover:text-on-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus">
           {t('Today')}
         </button>
       </div>
