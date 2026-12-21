@@ -1,0 +1,5 @@
+# 晨间专注: Simplified Chinese text for templates/routines/morning-focus/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-9db121bbd935
+title: "晨间专注"
+summary: "工作日早上，将今天到期且优先级最高的 3 项任务加入今日专注。"
+description: "每个工作日 07:30，这个例行流程会找出今天到期的任务，按优先级排序，并将前 3 项设为今日专注，让你一早就能明确当天最重要的事。\n\n你可以在「选取」卡片中调整数量。此流程需先开启「今日专注」功能。"

@@ -1,0 +1,7 @@
+# 等待事项跟进: Simplified Chinese text for templates/routines/waiting-follow-up/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-bdd3ab2f2d6d
+title: "等待事项跟进"
+summary: "当任务加上「等待中」标签时，自动记录日期并在三天后提醒跟进。"
+description: "等待别人回复或配合时很容易忘记跟进。每当你给任务加上「等待中」标签，这个例行流程就会自动添加一条带当天日期的「等待开始于」评论，并把到期日设为三天后，届时自动回到视野里提醒你跟进。\n\n你可以在最后一张卡片里根据对方平时的回复节奏调整天数。"
+ask.waiting.suggest: "等待中"
+steps.1.in.text: "等待开始于 {a}"

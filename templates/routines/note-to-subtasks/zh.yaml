@@ -1,0 +1,5 @@
+# 笔记转子任务: Simplified Chinese text for templates/routines/note-to-subtasks/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-3d6498714c4e
+title: "笔记转子任务"
+summary: "在任务上运行，把该任务笔记中的每一行都转为子任务。"
+description: "把一项复杂任务的步骤写在它的笔记里，每行一条，再从命令面板或任务菜单运行这个例行流程。每一行都会自动变成当前任务的子任务，归属同一个项目。\n\n列表符号和复选框会自动去除，原有笔记内容保持不变。"

@@ -1,0 +1,5 @@
+# 周一例会笔记: Simplified Chinese text for templates/routines/monday-meeting-note/routine.yaml (templates/README.md, "Routine templates").
+title: "周一例会笔记"
+summary: "每周一 09:00，在指定项目中按内置「会议」模板生成一篇会议笔记。"
+description: "每周一 09:00，这个例行流程会在你选择的项目中按内置「会议」模板新建一篇笔记，标题自动带上当天日期，并预置参会人、议程、记录和行动项小节。\n\n你可以在后面追加步骤写入固定议程，或替换成你自己的笔记模板。"
+ask.project.suggest: "工作"

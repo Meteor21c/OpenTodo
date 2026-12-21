@@ -36,6 +36,8 @@ import { useLook, meteorStyle, Orb, PhoneSheet } from './Elements'
 import { Masthead } from './Masthead'
 import { ReschedulePreviewSheet } from './ReschedulePreview'
 import { SchedulePrefsSheet } from './SchedulePrefsSheet'
+import { YearMonthPicker } from './YearMonthPicker'
+import { pickYearMonth } from './yearMonthCopy'
 import './desktop.css'
 
 type Props = { user: User; onMenu: () => void; onSearch: () => void; desktop: boolean }
@@ -45,6 +47,8 @@ function Dates({ day, today, marked, month, choose, desktop }: {
   day: string; today: string; marked: Set<string>; month: boolean; choose: (d: string) => void
 }) {
   const start = useRef<[number, number] | null>(null)
+  const [pickingFor, setPickingFor] = useState(false)
+  const picking = month && pickingFor
   const move = (sign: -1 | 1) => choose(month ? moveMonth(day, sign) : addDaysISO(day, sign * 7))
   function swipe(e: TouchEvent) {
     if (!start.current || !e.changedTouches.length) return
@@ -54,25 +58,33 @@ function Dates({ day, today, marked, month, choose, desktop }: {
   }
   return <>
     {month && <div className="mt-month-title">
-      <button aria-label={words.previousMonth} onClick={() => move(-1)}><Icon name="chevron-left" size={20} /></button>
-      <strong>{day.slice(0, 4)} 年 {Number(day.slice(5, 7))} 月</strong>
-      <button aria-label={words.nextMonth} onClick={() => move(1)}><Icon name="chevron-right" size={20} /></button>
+      <button type="button" aria-label={words.previousMonth} onClick={() => { setPickingFor(false); move(-1) }}><Icon name="chevron-left" size={20} /></button>
+      <button type="button" className="mt-month-btn" aria-expanded={picking} aria-label={pickYearMonth}
+        onClick={() => setPickingFor((v) => !v)}>
+        <span>{day.slice(0, 4)} 年 {Number(day.slice(5, 7))} 月</span>
+        <Icon name="chevron-down" size={15} className={picking ? 'rotate-180 transition-transform' : 'transition-transform'} />
+      </button>
+      <button type="button" aria-label={words.nextMonth} onClick={() => { setPickingFor(false); move(1) }}><Icon name="chevron-right" size={20} /></button>
     </div>}
-    <div className={month ? 'mt-week mt-month' : 'mt-week'} onTouchStart={e => {
-      start.current = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null
-    }} onTouchEnd={swipe} onTouchCancel={() => { start.current = null }}>
-      {desktop && !month && <button className="mt-page-week" aria-label={words.previousWeek} onClick={() => move(-1)}><Icon name="chevron-left" size={17} /></button>}
-      {month && weekNames.map(w => <small key={w}>{w}</small>)}
-      {(month ? monthDays(day) : weekDays(day)).map((date, i) => <button key={date} type="button"
-        aria-label={date + ' 星期' + weekNames[i % 7] + (marked.has(date) ? ' 有安排' : '')}
-        aria-pressed={date === day} aria-current={date === today ? 'date' : undefined}
-        className={'mt-date' + (date === day ? ' sel' : '') + (date === today ? ' cur' : '') +
-          (month && date.slice(0, 7) !== day.slice(0, 7) ? ' mt-out' : '')} onClick={() => choose(date)}>
-        {!month && <small>{weekNames[i]}</small>}<strong>{Number(date.slice(8))}</strong>
-        <i className={marked.has(date) ? 'has' : ''} />
-      </button>)}
-      {desktop && !month && <button className="mt-page-week" aria-label={words.nextWeek} onClick={() => move(1)}><Icon name="chevron-right" size={17} /></button>}
-    </div>
+    {picking ? (
+      <YearMonthPicker day={day} today={today} onPick={(next) => { setPickingFor(false); choose(next) }} onClose={() => setPickingFor(false)} />
+    ) : (
+      <div className={month ? 'mt-week mt-month' : 'mt-week'} onTouchStart={e => {
+        start.current = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null
+      }} onTouchEnd={swipe} onTouchCancel={() => { start.current = null }}>
+        {desktop && !month && <button className="mt-page-week" aria-label={words.previousWeek} onClick={() => move(-1)}><Icon name="chevron-left" size={17} /></button>}
+        {month && weekNames.map(w => <small key={w}>{w}</small>)}
+        {(month ? monthDays(day) : weekDays(day)).map((date, i) => <button key={date} type="button"
+          aria-label={date + ' 星期' + weekNames[i % 7] + (marked.has(date) ? ' 有安排' : '')}
+          aria-pressed={date === day} aria-current={date === today ? 'date' : undefined}
+          className={'mt-date' + (date === day ? ' sel' : '') + (date === today ? ' cur' : '') +
+            (month && date.slice(0, 7) !== day.slice(0, 7) ? ' mt-out' : '')} onClick={() => choose(date)}>
+          {!month && <small>{weekNames[i]}</small>}<strong>{Number(date.slice(8))}</strong>
+          <i className={marked.has(date) ? 'has' : ''} />
+        </button>)}
+        {desktop && !month && <button className="mt-page-week" aria-label={words.nextWeek} onClick={() => move(1)}><Icon name="chevron-right" size={17} /></button>}
+      </div>
+    )}
   </>
 }
 

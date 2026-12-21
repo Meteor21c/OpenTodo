@@ -1,0 +1,7 @@
+# 完成日志: Simplified Chinese text for templates/routines/done-journal/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-0c19b22827ea
+title: "完成日志"
+summary: "完成任务时，把任务标题作为一行追加到你的日志项目笔记中。"
+description: "记录已经完成的事情，对每周回顾、日常同步和调整状态都很有帮助。每当你完成一项任务，这个例行流程就会在选定项目的笔记中追加一行「已完成：」和任务标题，逐渐形成你的工作记录。\n\n你也可以在「触发条件」卡片中补充筛选条件，只记录特定项目的任务。"
+ask.journal.suggest: "日志"
+steps.0.in.text: "已完成：{trigger}"

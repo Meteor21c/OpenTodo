@@ -1,0 +1,6 @@
+# 周日逾期清理: Simplified Chinese text for templates/routines/sunday-overdue-sweep/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-070a8f99e646
+title: "周日逾期清理"
+summary: "每周日 18:00，将已逾期任务改期到周一，并通知你调整的数量。"
+description: "积压的逾期任务会让整个清单看起来压力重重。每周日傍晚，这个例行流程会把所有已逾期任务统一改期到周一，并发一条汇总通知告诉你调整了多少项。\n\n周一再集中处理它们：执行、重新安排或删除。如果某项任务每周都在往后推，也许该重新考虑是否还要保留。"
+steps.2.in.text: "已将 {b} 项逾期任务改期到周一"

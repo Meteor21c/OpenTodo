@@ -5,11 +5,14 @@
 // move by day and week, Page Up/Down by month, Home/End to the week's edges, Enter
 // picks and Escape closes. With `inlineCalendar` (the "Date for N tasks" dialog,
 // OpenSpec change date-dialog-calendar) the month shows under the field at once.
-import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react'
+import { lazy } from '../../lib/lazy'
 import { addDaysISO, formatDate, logicalToday, weekStartOf, type ResolvedDateTime, formatDateParts, monthName } from '../../lib/dates'
 import { addMonths } from '../../lib/nlp/dates'
 import { loadQuickAddSettings, resolveLanguages } from '../../lib/nlp/settings'
-import { IconButton, Popover, pickerField } from '../../ui'
+import { Icon, IconButton, Popover, pickerField } from '../../ui'
+
+const YearMonthJump = lazy(() => import('./YearMonthJump').then((m) => ({ default: m.YearMonthJump })))
 import { Field, Input } from '../../ui'
 import { useDateTimeFormat } from '../DateTimePrefsProvider'
 import { parseDateInput } from './parse'
@@ -143,6 +146,7 @@ export function CalendarGrid({ value, prefs, onPick, today = logicalToday(), com
   marked?: { date: string; label: string }
 }) {
   const [cursor, setCursor] = useState(value ?? today)
+  const [pickingYM, setPickingYM] = useState(false)
   const grid = useRef<HTMLTableElement>(null)
   const headingId = useId()
   const month = firstOfMonth(cursor)
@@ -187,12 +191,25 @@ export function CalendarGrid({ value, prefs, onPick, today = logicalToday(), com
   return (
     <div>
       <div className="mb-2 flex items-center gap-1">
-        <IconButton icon="chevron-left" label={t('Previous month')} size="sm" onClick={() => shiftMonth(-1)} />
-        <h3 id={headingId} className="flex-1 text-center text-body font-semibold text-default" aria-live="polite">{monthName(month, 'long', true)}</h3>
-        <IconButton icon="chevron-right" label={t('Next month')} size="sm" onClick={() => shiftMonth(1)} />
+        <IconButton icon="chevron-left" label={t('Previous month')} size="sm" onClick={() => { setPickingYM(false); shiftMonth(-1) }} />
+        <h3 id={headingId} className="flex-1 text-center text-body font-semibold text-default" aria-live="polite">
+          <button type="button" data-ym-toggle aria-expanded={pickingYM} onClick={() => setPickingYM((v) => !v)}
+            className="inline-flex items-center gap-1 rounded-control px-2 py-0.5 hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus">
+            <span>{monthName(month, 'long', true)}</span>
+            <Icon name="chevron-down" size="xs" className={pickingYM ? 'rotate-180 transition-transform' : 'transition-transform'} />
+          </button>
+        </h3>
+        <IconButton icon="chevron-right" label={t('Next month')} size="sm" onClick={() => { setPickingYM(false); shiftMonth(1) }} />
       </div>
-      {/* On touch no gap around the 44 px days, so seven fit a phone with a large text size (precision-polish-2). */}
-      <table ref={grid} role="grid" aria-labelledby={headingId} className="w-full table-fixed border-collapse text-center text-body" onKeyDown={onKey}>
+      {pickingYM ? (
+        <Suspense fallback={null}>
+          <YearMonthJump anchor={cursor} today={today}
+            onSelect={(iso) => { setPickingYM(false); move(iso) }}
+            onClose={() => setPickingYM(false)} />
+        </Suspense>
+      ) : (
+        /* On touch no gap around the 44 px days, so seven fit a phone with a large text size (precision-polish-2). */
+        <table ref={grid} role="grid" aria-labelledby={headingId} className="w-full table-fixed border-collapse text-center text-body" onKeyDown={onKey}>
         <thead>
           <tr>
             {days.slice(0, 7).map((d) => (
@@ -232,9 +249,10 @@ export function CalendarGrid({ value, prefs, onPick, today = logicalToday(), com
           ))}
         </tbody>
       </table>
-      {compact
+      )}
+      {!pickingYM && (compact
         ? <p className="sr-only">{t('Arrows move by day and week, Page Up and Page Down by month.')}</p>
-        : <p className="mt-2 text-meta text-muted" data-kbd-hint>{t('Arrows move by day and week, Page Up and Page Down by month.')}</p>}
+        : <p className="mt-2 text-meta text-muted" data-kbd-hint>{t('Arrows move by day and week, Page Up and Page Down by month.')}</p>)}
     </div>
   )
 }

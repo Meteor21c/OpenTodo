@@ -1,0 +1,5 @@
+# 会议纪要转任务: Simplified Chinese text for templates/routines/meeting-notes-to-tasks/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-01d2cced429b
+title: "会议纪要转任务"
+summary: "在会议任务上运行，把笔记中未勾选的复选框转为同项目的任务。"
+description: "开会时在会议任务的笔记里记录行动项，用未勾选复选框标出（如 `- [ ] 发送会议议程`）。散会后，从命令面板或任务菜单运行这个例行流程，每个未勾选的条目都会在所属项目中生成新任务，普通文字和已勾选项会被忽略。\n\n如果该会议任务尚未归属项目，新任务会进入收件箱。"

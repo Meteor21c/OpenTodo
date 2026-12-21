@@ -1,0 +1,6 @@
+# 收件箱超量提醒: Simplified Chinese text for templates/routines/inbox-over-20/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-7616aafaa5e8
+title: "收件箱超量提醒"
+summary: "工作日早上，当收件箱中的任务超过 20 项时发送提醒。"
+description: "收件箱只有经常清空才真正好用。每个工作日 09:00，这个例行流程会统计尚未归入项目的任务数量，超过 20 项时发送提醒，提示你抽空整理。\n\n你可以在「如果」卡片中把 20 改成适合自己的阈值。"
+steps.2.then.0.in.text: "收件箱里已有 {b} 项任务，该整理了"

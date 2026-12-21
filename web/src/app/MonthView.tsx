@@ -4,7 +4,8 @@
 // its time and zone; `q` adds a task due on the focused day. Works offline. A device
 // may stack 2, 3 or 6 months (year-view D1); a phone always shows one. Loads on first use.
 import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, EmptyState, MenuItem, MenuSeparator, PageBody, useMediaQuery } from '../ui'
+import { Button, EmptyState, Icon, MenuItem, MenuSeparator, PageBody, Popover, useMediaQuery } from '../ui'
+import { YearMonthJump } from './datetime/YearMonthJump'
 import { calendarTasks, eventsByDay, nudgeDue, type DayEvents, type EventBlock } from '../lib/calendar'
 import { MONTHS_SHOWN, monthsShown, rememberCalendarMode } from '../lib/calendarMode'
 import { addDaysISO, dueFromView, viewedTask, formatDateParts, formatDateRange, monthName } from '../lib/dates'
@@ -273,7 +274,21 @@ export function MonthView({ date }: { date?: string }) {
   }, [selectedId, viewedMap, cells, deadlines, projected, zone, spanIds, dayEvents])
 
   const last = shownMonths[shownMonths.length - 1]
-  const title = stacked ? formatDateRange(shownMonths[0].from, last.from, { month: 'short', year: 'numeric' }) : monthName(month, 'long', true)
+  const titleText = stacked ? formatDateRange(shownMonths[0].from, last.from, { month: 'short', year: 'numeric' }) : monthName(month, 'long', true)
+  const [ymOpen, setYmOpen] = useState(false)
+  const ymAnchor = useRef<HTMLButtonElement>(null)
+  const title = stacked ? titleText : (
+    <>
+      <button ref={ymAnchor} type="button" data-month-ym-trigger aria-expanded={ymOpen} onClick={() => setYmOpen((v) => !v)}
+        className="inline-flex items-center gap-1 rounded-control px-1.5 py-0.5 text-inherit hover:bg-sunken focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus">
+        <span>{titleText}</span>
+        <Icon name="chevron-down" size="xs" className={ymOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
+      </button>
+      <Popover open={ymOpen} onClose={() => setYmOpen(false)} anchor={ymAnchor} align="start" label={t('Choose a date')} width="w-64" className="p-2.5">
+        <YearMonthJump anchor={anchor} today={today} onSelect={(iso) => { setYmOpen(false); goTo(iso) }} onClose={() => setYmOpen(false)} />
+      </Popover>
+    </>
+  )
   const weekdays = shownMonths[0].weeks[0].map((d) => formatDateParts(d, { weekday: narrow ? 'narrow' : 'short' }))
 
   const row = (task: Task) => (

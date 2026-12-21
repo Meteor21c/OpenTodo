@@ -21,6 +21,8 @@ import { useLook, meteorStyle, PhoneSheet } from './Elements'
 import { destinations, useDestinations } from './navigation'
 import { StatusCards } from './StatusCards'
 import { useAgenda } from './useAgenda'
+import { YearMonthPicker } from './YearMonthPicker'
+import { pickYearMonth } from './yearMonthCopy'
 import './desktop.css'
 
 const ReleaseCard = lazy(() => import('./ReleaseNotice').then(m => ({ default: m.ReleaseCard })))
@@ -32,21 +34,37 @@ type Props = {
 
 // Paging the small calendar only browses. Choosing a date updates the agenda.
 function MiniMonth({ day, today, marked, go }: { day: string; today: string; marked: Set<string>; go: (date: string) => void }) {
+  const [prevDay, setPrevDay] = useState(day)
   const [month, setMonth] = useState(day)
+  const [picking, setPicking] = useState(false)
+  if (prevDay !== day) {
+    setPrevDay(day)
+    setMonth(day)
+  }
   const dates = monthDays(month)
   return <section className="mt-mini-cal" aria-label={words.miniCalendar}>
     <div className="mt-cal-head">
-      <strong>{month.slice(0, 4)}年{Number(month.slice(5, 7))}月</strong>
-      <button aria-label={words.miniPrevious} onClick={() => setMonth(moveMonth(month, -1))}><Icon name="chevron-left" size={16} /></button>
-      <button aria-label={words.miniNext} onClick={() => setMonth(moveMonth(month, 1))}><Icon name="chevron-right" size={16} /></button>
+      <button type="button" className="mt-cal-ym" aria-expanded={picking} aria-label={pickYearMonth}
+        onClick={() => setPicking((v) => !v)}>
+        <span>{month.slice(0, 4)}年{Number(month.slice(5, 7))}月</span>
+        <Icon name="chevron-down" size={13} className={picking ? 'rotate-180 transition-transform' : 'transition-transform'} />
+      </button>
+      <button type="button" aria-label={words.miniPrevious} onClick={() => { setPicking(false); setMonth(moveMonth(month, -1)) }}><Icon name="chevron-left" size={16} /></button>
+      <button type="button" aria-label={words.miniNext} onClick={() => { setPicking(false); setMonth(moveMonth(month, 1)) }}><Icon name="chevron-right" size={16} /></button>
     </div>
-    <div className="mt-cal-grid">{weekNames.map(n => <small key={n}>{n}</small>)}
-      {dates.map(date => <button key={date} className={date.slice(0, 7) !== month.slice(0, 7) ? 'mt-out' : ''}
-        aria-label={date + (marked.has(date) ? ' 有安排' : '')} aria-pressed={date === day}
-        aria-current={date === today ? 'date' : undefined} onClick={() => { setMonth(date); go(date) }}>
-        <span>{Number(date.slice(8))}</span>{marked.has(date) && <i />}
-      </button>)}
-    </div>
+    {picking ? (
+      <YearMonthPicker compact day={month} today={today}
+        onPick={(next) => { setMonth(next); setPicking(false); if (next === today) go(today) }}
+        onClose={() => setPicking(false)} />
+    ) : (
+      <div className="mt-cal-grid">{weekNames.map(n => <small key={n}>{n}</small>)}
+        {dates.map(date => <button key={date} className={date.slice(0, 7) !== month.slice(0, 7) ? 'mt-out' : ''}
+          aria-label={date + (marked.has(date) ? ' 有安排' : '')} aria-pressed={date === day}
+          aria-current={date === today ? 'date' : undefined} onClick={() => { setMonth(date); go(date) }}>
+          <span>{Number(date.slice(8))}</span>{marked.has(date) && <i />}
+        </button>)}
+      </div>
+    )}
   </section>
 }
 

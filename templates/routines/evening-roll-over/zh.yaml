@@ -1,0 +1,6 @@
+# 晚间顺延: Simplified Chinese text for templates/routines/evening-roll-over/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-4b18f9ec8a3b
+title: "晚间顺延"
+summary: "每晚 21:00，将今天仍未完成的任务顺延到明天，并通知你数量。"
+description: "计划往往赶不上变化。每晚 21:00，这个例行流程会把今天到期但尚未完成的任务统一顺延到明天，让你第二天早上从清晰实际的清单开始，而不是面对满屏逾期。\n\n通知会告诉你本次共顺延了多少项。你可以在「触发条件」卡片中调整每天结束的时间。"
+steps.2.in.text: "已将 {b} 项任务顺延到明天"

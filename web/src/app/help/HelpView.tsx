@@ -1,7 +1,8 @@
 import { Icon, type IconName, PageBody, PageHeader } from '../../ui'
 import { EnglishGuideNote } from './EnglishGuideNote'
 import { Skeleton } from '../../ui'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy } from '../../lib/lazy'
 import { findTopic, helpSections, loadHelp, searchHelp, type HelpBundle } from '../../lib/help'
 import type { SearchEntry } from '../../../scripts/docs/search-core.mjs'
 import { navigate } from '../router'
@@ -11,6 +12,7 @@ import { useResetOnChange } from '../../lib/useResetOnChange'
 import { composing } from '../../lib/composeKey'
 
 const SITE = 'https://open-todo.app/docs/'
+const MeteorHelpView = lazy(() => import('../meteor/MeteorHelp').then((m) => ({ default: m.MeteorHelpView })))
 
 /**
  * The task-shaped entries of the Help landing (documentation "Help inside the app"):
@@ -38,6 +40,13 @@ export const HELP_TASKS: readonly HelpTask[] = translatedList<HelpTask, 'label'>
  * guide for a fixed catalogue in the workbench (stories/helpFixture.ts).
  */
 export function HelpView({ page: slug, q, load = loadHelp }: { page?: string; q?: string; load?: typeof loadHelp }) {
+  if (import.meta.env.VITE_METEOR_STABLE === '1' && load === loadHelp) {
+    return <Suspense fallback={null}><MeteorHelpView page={slug} q={q} /></Suspense>
+  }
+  return <StandardHelpView page={slug} q={q} load={load} />
+}
+
+function StandardHelpView({ page: slug, q, load = loadHelp }: { page?: string; q?: string; load?: typeof loadHelp }) {
   const [data, setData] = useState<{ bundle: HelpBundle; entries: SearchEntry[] } | null>(null)
   const [failed, setFailed] = useState(false)
   const [query, setQuery] = useState(q ?? '')

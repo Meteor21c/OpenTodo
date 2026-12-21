@@ -24,6 +24,7 @@ import { useChannelState } from '../lib/shellChannelState'
 import { channelOffered } from './ShellChannelGate'
 
 const WhatsNew = lazy(() => import('./WhatsNew'))
+const MeteorAbout = lazy(() => import('./meteor/MeteorAbout'))
 
 export { DOCS_URL, WEBSITE_URL }
 
@@ -55,6 +56,13 @@ export function ShellAppRow({ app }: { app: { platform: OpenTodoShell['platform'
 }
 
 export function AboutSection({ user }: { user: User }) {
+  if (import.meta.env.VITE_METEOR_STABLE === '1') {
+    return <Suspense fallback={null}><MeteorAbout /></Suspense>
+  }
+  return <StandardAboutSection user={user} />
+}
+
+function StandardAboutSection({ user }: { user: User }) {
   const version = useServerVersion()
   const s = shell()
   const app = s ? { platform: s.platform, version: s.app, outdated: shellOutdated(), server: window.location.origin } : null

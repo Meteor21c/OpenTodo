@@ -36,6 +36,14 @@ export function moveMonth(day: string, by: -1 | 1) {
   return next + '-' + String(Math.min(Number(day.slice(-2)), limit)).padStart(2, '0')
 }
 
+export function setYearMonth(day: string, year: number, month: number) {
+  const y = Math.min(2100, Math.max(1900, Math.trunc(year)))
+  const m = Math.min(12, Math.max(1, Math.trunc(month)))
+  const limit = daysInMonth(y, m)
+  const d = Math.min(Number(day.slice(8, 10)) || 1, limit)
+  return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+}
+
 const colors = new Map([['科研', '#497efa'], ['教学', '#9565dc'], ['工作', '#ee8243'], ['学习', '#d6962d'], ['生活', '#18a78e'], ['其他', '#8293ad']])
 export const categoryColor = (tag: string) => colors.get(tag) || '#6686c2'
 

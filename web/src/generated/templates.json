@@ -15,56 +15,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Trip planning",
      "fr": "Organiser un voyage",
-     "it": "Organizzare un viaggio"
+     "it": "Organizzare un viaggio",
+     "zh": "旅行规划"
     },
     "summary": {
      "en": "Bookings, documents and a packing list with subtasks, for a holiday or a work trip.",
      "fr": "Réservations, documents et une liste de bagages avec des sous-tâches, pour des vacances ou un déplacement professionnel.",
-     "it": "Prenotazioni, documenti e una lista di cose da mettere in valigia con le sottoattività, per una vacanza o un viaggio di lavoro."
+     "it": "Prenotazioni, documenti e una lista di cose da mettere in valigia con le sottoattività, per una vacanza o un viaggio di lavoro.",
+     "zh": "涵盖预订、证件和带子任务的行李清单，度假与出差都适用。"
     },
     "description": {
      "en": "A trip has three phases: book, sort out the documents, pack. This template gives each a section and uses [subtasks](https://open-todo.app/docs/tasks-and-projects/) for the packing list, so you can tick items off on your phone while you pack.\n\nAdd a [reminder](https://open-todo.app/docs/reminders/) to the passport task if your trip is far away; renewals take time.",
      "fr": "Un voyage comprend trois phases : réserver, gérer les documents, faire sa valise. Ce modèle attribue une section à chacune et utilise les [sous-tâches](https://open-todo.app/docs/tasks-and-projects/) pour la liste de bagages, afin que tu puisses cocher les éléments depuis ton téléphone pendant que tu te prépares.\n\nAjoute un [rappel](https://open-todo.app/docs/reminders/) à la tâche du passeport si le voyage est lointain : les renouvellements prennent du temps.\n",
-     "it": "Un viaggio ha tre fasi: prenotare, sistemare i documenti, fare la valigia. Questo modello dà a ognuna una sezione e usa le [sottoattività](https://open-todo.app/docs/tasks-and-projects/) per la lista della valigia, così puoi spuntare le cose dal telefono mentre prepari.\n\nAggiungi un [promemoria](https://open-todo.app/docs/reminders/) all'attività del passaporto se il viaggio è lontano: i rinnovi richiedono tempo.\n"
+     "it": "Un viaggio ha tre fasi: prenotare, sistemare i documenti, fare la valigia. Questo modello dà a ognuna una sezione e usa le [sottoattività](https://open-todo.app/docs/tasks-and-projects/) per la lista della valigia, così puoi spuntare le cose dal telefono mentre prepari.\n\nAggiungi un [promemoria](https://open-todo.app/docs/reminders/) all'attività del passaporto se il viaggio è lontano: i rinnovi richiedono tempo.\n",
+     "zh": "一次出行通常分三步：预订、备齐证件、收拾行李。此模板为每步设立独立分组，并用[子任务](https://open-todo.app/docs/tasks-and-projects/)列出打包清单，整理行李时在手机上逐项勾选即可。\n\n如果行程距离较远，建议为检查护照有效期单独加一条[提醒](https://open-todo.app/docs/reminders/)，换证需要预留时间。"
     },
     "howToUse": [
      {
       "en": "Start the template; the three sections are book, documents and pack.",
       "fr": "Lance le modèle ; les trois sections sont réserver, documents et valise.",
-      "it": "Avvia il modello; le tre sezioni sono prenotare, documenti e valigia."
+      "it": "Avvia il modello; le tre sezioni sono prenotare, documenti e valigia.",
+      "zh": "启用模板后，按「预订」「证件」「行李」三个分组有序推进。"
      },
      {
       "en": "Add a reminder to the passport task if the trip is far away.",
       "fr": "Ajoute un rappel à la tâche du passeport si le voyage est lointain.",
-      "it": "Aggiungi un promemoria all'attività del passaporto se il viaggio è lontano."
+      "it": "Aggiungi un promemoria all'attività del passaporto se il viaggio è lontano.",
+      "zh": "若出发日期较远，记得给护照检查任务加上提前提醒。"
      },
      {
       "en": "Tick the packing subtasks off on your phone while you pack.",
       "fr": "Coche les sous-tâches de la valise depuis ton téléphone pendant que tu te prépares.",
-      "it": "Spunta le sottoattività della valigia dal telefono mentre prepari."
+      "it": "Spunta le sottoattività della valigia dal telefono mentre prepari.",
+      "zh": "打包时在手机上逐项勾选行李子任务，避免遗漏。"
      }
     ],
     "makeItYours": [
      {
       "en": "Copy the packing list into a \"Standard packing\" project and reuse it for every trip.",
       "fr": "Copie la liste de bagages dans un projet \"Valise type\" et réutilise-la pour chaque voyage.",
-      "it": "Copia la lista della valigia in un progetto \"Valigia standard\" e riusala per ogni viaggio."
+      "it": "Copia la lista della valigia in un progetto \"Valigia standard\" e riusala per ogni viaggio.",
+      "zh": "把行李清单复制一份存成「标准行李」项目，以后每次出行直接复用。"
      },
      {
       "en": "Share the project with your travel companions and split the bookings.",
       "fr": "Partage le projet avec tes compagnons de voyage et attribue une réservation à chacun.",
-      "it": "Condividi il progetto con chi viaggia con te e dividetevi le prenotazioni."
+      "it": "Condividi il progetto con chi viaggia con te e dividetevi le prenotazioni.",
+      "zh": "将项目共享给同行伙伴，明确各自负责的预订事项。"
      },
      {
       "en": "Add the dates: flights, check-in, the day the insurance must be sorted.",
       "fr": "Ajoute les dates : vols, enregistrement, la date limite pour souscrire l’assurance.",
-      "it": "Aggiungi le date: voli, check-in, il giorno entro cui sistemare l'assicurazione."
+      "it": "Aggiungi le date: voli, check-in, il giorno entro cui sistemare l'assicurazione.",
+      "zh": "补上航班、入住和购买旅行保险的具体日期。"
      }
     ]
    },
@@ -73,14 +83,16 @@
      "name": {
       "en": "booking",
       "fr": "réservation",
-      "it": "prenotazione"
+      "it": "prenotazione",
+      "zh": "预订"
      }
     },
     {
      "name": {
       "en": "packing",
       "fr": "valise",
-      "it": "valigia"
+      "it": "valigia",
+      "zh": "行李"
      }
     }
    ],
@@ -89,7 +101,8 @@
      "name": {
       "en": "Trip",
       "fr": "Voyage",
-      "it": "Viaggio"
+      "it": "Viaggio",
+      "zh": "旅行计划"
      },
      "color": "#0891b2",
      "sections": [
@@ -97,14 +110,16 @@
        "name": {
         "en": "Book",
         "fr": "Réserver",
-        "it": "Prenotare"
+        "it": "Prenotare",
+        "zh": "预订"
        },
        "tasks": [
         {
          "title": {
           "en": "Flights or train tickets",
           "fr": "Billet d’avion ou de train",
-          "it": "Biglietti aerei o del treno"
+          "it": "Biglietti aerei o del treno",
+          "zh": "预订机票或火车票"
          },
          "priority": 1,
          "due": "+2d",
@@ -116,7 +131,8 @@
          "title": {
           "en": "Accommodation",
           "fr": "Hébergement",
-          "it": "Alloggio"
+          "it": "Alloggio",
+          "zh": "预订酒店或民宿"
          },
          "priority": 1,
          "due": "+3d",
@@ -128,7 +144,8 @@
          "title": {
           "en": "Travel insurance",
           "fr": "Assurance voyage",
-          "it": "Assicurazione di viaggio"
+          "it": "Assicurazione di viaggio",
+          "zh": "购买旅行保险"
          },
          "due": "+1w",
          "labels": [
@@ -141,14 +158,16 @@
        "name": {
         "en": "Documents",
         "fr": "Documents",
-        "it": "Documenti"
+        "it": "Documenti",
+        "zh": "证件与票据"
        },
        "tasks": [
         {
          "title": {
           "en": "Check passport expiry date",
           "fr": "Vérifier la date d’expiration du passeport",
-          "it": "Controllare la scadenza del passaporto"
+          "it": "Controllare la scadenza del passaporto",
+          "zh": "检查护照与签证有效期"
          },
          "priority": 1,
          "due": "+0d"
@@ -157,7 +176,8 @@
          "title": {
           "en": "Print or download tickets",
           "fr": "Imprimer ou télécharger les billets",
-          "it": "Stampare o scaricare i biglietti"
+          "it": "Stampare o scaricare i biglietti",
+          "zh": "打印或离线保存行程单与票据"
          },
          "due": "+3w"
         }
@@ -167,14 +187,16 @@
        "name": {
         "en": "Pack",
         "fr": "Valise",
-        "it": "Valigia"
+        "it": "Valigia",
+        "zh": "行李打包"
        },
        "tasks": [
         {
          "title": {
           "en": "Clothes",
           "fr": "Vêtements",
-          "it": "Vestiti"
+          "it": "Vestiti",
+          "zh": "衣物"
          },
          "due": "+4w",
          "labels": [
@@ -185,14 +207,16 @@
            "title": {
             "en": "Rain jacket",
             "fr": "Veste de pluie",
-            "it": "Giacca da pioggia"
+            "it": "Giacca da pioggia",
+            "zh": "雨衣或防风外套"
            }
           },
           {
            "title": {
             "en": "Comfortable shoes",
             "fr": "Chaussures confortables",
-            "it": "Scarpe comode"
+            "it": "Scarpe comode",
+            "zh": "舒适好走的鞋"
            }
           }
          ]
@@ -201,7 +225,8 @@
          "title": {
           "en": "Toiletries",
           "fr": "Articles de toilette",
-          "it": "Prodotti per l'igiene"
+          "it": "Prodotti per l'igiene",
+          "zh": "洗漱用品"
          },
          "due": "+4w",
          "labels": [
@@ -212,7 +237,8 @@
          "title": {
           "en": "Chargers and adapters",
           "fr": "Chargeurs et adaptateurs",
-          "it": "Caricabatterie e adattatori"
+          "it": "Caricabatterie e adattatori",
+          "zh": "充电器与转换插头"
          },
          "due": "+4w",
          "labels": [
@@ -245,56 +271,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Home maintenance",
      "fr": "Entretien de la maison",
-     "it": "Manutenzione della casa"
+     "it": "Manutenzione della casa",
+     "zh": "家居维护"
     },
     "summary": {
      "en": "The yearly and seasonal jobs every home needs, repeating so you never have to remember them.",
      "fr": "Les tâches récurrentes annuelles et saisonnières indispensables à tout foyer, évitant ainsi d’avoir à les garder en mémoire.",
-     "it": "I lavori stagionali e annuali di cui ogni casa ha bisogno, ripetuti così non devi ricordarli."
+     "it": "I lavori stagionali e annuali di cui ogni casa ha bisogno, ripetuti così non devi ricordarli.",
+     "zh": "把按季和按年的房屋保养设为循环任务，再也不怕漏掉。"
     },
     "description": {
      "en": "Some jobs come round only once a season or once a year, which is exactly why they get forgotten. Every task here [repeats](https://open-todo.app/docs/recurrence/) at its own interval; add a [reminder](https://open-todo.app/docs/reminders/) to the ones that need booking a tradesperson.",
      "fr": "Certains travaux ne se présentent qu’une fois par saison ou par an, et c’est précisément pour cela qu’on les oublie. Chaque tâche [se répète](https://open-todo.app/docs/recurrence/)  à son propre intervalle; ajoute un [rappel](https://open-todo.app/docs/reminders/) à celles qui nécessitent la réservation d’un artisan.\n",
-     "it": "Alcuni lavori capitano una volta a stagione o una volta l'anno, ed è proprio per questo che si dimenticano. Ogni attività qui si [ripete](https://open-todo.app/docs/recurrence/) con il suo intervallo; aggiungi un [promemoria](https://open-todo.app/docs/reminders/) a quelle che richiedono di prenotare un tecnico.\n"
+     "it": "Alcuni lavori capitano una volta a stagione o una volta l'anno, ed è proprio per questo che si dimenticano. Ogni attività qui si [ripete](https://open-todo.app/docs/recurrence/) con il suo intervallo; aggiungi un [promemoria](https://open-todo.app/docs/reminders/) a quelle che richiedono di prenotare un tecnico.\n",
+     "zh": "有些维护工作一个季度甚至一年才做一次，正因如此最容易忘记。此模板里的每项任务都会按各自周期[循环重复](https://open-todo.app/docs/recurrence/)；需要提前预约师傅的项目，可以单独加上[提醒](https://open-todo.app/docs/reminders/)。"
     },
     "howToUse": [
      {
       "en": "Start the template; every task repeats at its own interval, from monthly to yearly.",
       "fr": "Lance le modèle ; chaque tâche se répète selon son propre intervalle, de mensuel à annuel.",
-      "it": "Avvia il modello; ogni attività si ripete con il suo intervallo, da mensile ad annuale."
+      "it": "Avvia il modello; ogni attività si ripete con il suo intervallo, da mensile ad annuale.",
+      "zh": "启用模板后，各项维护任务会按月、季、年自动循环。"
      },
      {
       "en": "Open the ones that need booking a tradesperson and add a reminder a week ahead.",
       "fr": "Ouvre celles qui nécessitent un technicien et ajoute un rappel une semaine avant.",
-      "it": "Apri quelle che richiedono un tecnico e aggiungi un promemoria una settimana prima."
+      "it": "Apri quelle che richiedono un tecnico e aggiungi un promemoria una settimana prima.",
+      "zh": "对需要预约上门服务的项目，提前一周设置提醒。"
      },
      {
       "en": "Complete a task when it is done and the next occurrence appears.",
       "fr": "Termine une tâche lorsqu’elle est faite et la prochaine récurrence apparaîtra.",
-      "it": "Completa un'attività quando è fatta e compare la prossima ripetizione."
+      "it": "Completa un'attività quando è fatta e compare la prossima ripetizione.",
+      "zh": "完成后勾选，下一次维护日程会自动生成。"
      }
     ],
     "makeItYours": [
      {
       "en": "Delete what your home does not have (no chimney, no garden) and add what it does.",
       "fr": "Supprime ce que ta maison n’a pas (pas de cheminée, pas de jardin) et ajoute ce qu’elle a.",
-      "it": "Elimina quello che la tua casa non ha (niente camino, niente giardino) e aggiungi quello che ha."
+      "it": "Elimina quello che la tua casa non ha (niente camino, niente giardino) e aggiungi quello che ha.",
+      "zh": "删掉家里用不上的条目，补上你家特有的设备保养项。"
      },
      {
       "en": "Adjust intervals to your climate: gutters more often under trees, less in a flat.",
       "fr": "Adapte les intervalles au climat : les gouttières plus souvent sous les arbres, moins dans un appartement.",
-      "it": "Adatta gli intervalli al clima: grondaie più spesso sotto gli alberi, meno in un appartamento."
+      "it": "Adatta gli intervalli al clima: grondaie più spesso sotto gli alberi, meno in un appartamento.",
+      "zh": "按居住环境调整周期，比如公寓与独栋房屋的清理频率各有不同。"
      },
      {
       "en": "Share it with whoever else looks after the house.",
       "fr": "Partage-le avec les personnes qui s’occupent de la maison avec toi.",
-      "it": "Condividilo con chi si occupa della casa insieme a te."
+      "it": "Condividilo con chi si occupa della casa insieme a te.",
+      "zh": "把项目共享给共同照料家务的家人。"
      }
     ]
    },
@@ -303,14 +339,16 @@
      "name": {
       "en": "outside",
       "fr": "extérieur",
-      "it": "fuori"
+      "it": "fuori",
+      "zh": "室外"
      }
     },
     {
      "name": {
       "en": "inside",
       "fr": "intérieur",
-      "it": "dentro"
+      "it": "dentro",
+      "zh": "室内"
      }
     }
    ],
@@ -319,7 +357,8 @@
      "name": {
       "en": "Home maintenance",
       "fr": "Entretien de la maison",
-      "it": "Manutenzione della casa"
+      "it": "Manutenzione della casa",
+      "zh": "家居维护"
      },
      "color": "#64748b",
      "sections": [
@@ -327,14 +366,16 @@
        "name": {
         "en": "Every season",
         "fr": "Chaque saison",
-        "it": "Ogni stagione"
+        "it": "Ogni stagione",
+        "zh": "每季度"
        },
        "tasks": [
         {
          "title": {
           "en": "Clean the gutters",
           "fr": "Nettoyer les gouttières",
-          "it": "Pulire le grondaie"
+          "it": "Pulire le grondaie",
+          "zh": "清理雨水槽与排水口"
          },
          "due": "+2w",
          "recurrence": "every 3 months",
@@ -346,7 +387,8 @@
          "title": {
           "en": "Replace the cooker hood filter",
           "fr": "Changer le filtre de la hotte",
-          "it": "Cambiare il filtro della cappa"
+          "it": "Cambiare il filtro della cappa",
+          "zh": "更换或清洗油烟机滤网"
          },
          "due": "+1m",
          "recurrence": "every 3 months",
@@ -360,14 +402,16 @@
        "name": {
         "en": "Every year",
         "fr": "Chaque année",
-        "it": "Ogni anno"
+        "it": "Ogni anno",
+        "zh": "每年"
        },
        "tasks": [
         {
          "title": {
           "en": "Service the boiler",
           "fr": "Révision de la chaudière",
-          "it": "Revisione della caldaia"
+          "it": "Revisione della caldaia",
+          "zh": "检修壁挂炉或热水器"
          },
          "priority": 2,
          "due": "+1m",
@@ -380,7 +424,8 @@
          "title": {
           "en": "Check the roof and chimney",
           "fr": "Vérifier le toit et la cheminée",
-          "it": "Controllare tetto e camino"
+          "it": "Controllare tetto e camino",
+          "zh": "检查屋顶防水与烟道"
          },
          "due": "+2m",
          "recurrence": "every year",
@@ -392,7 +437,8 @@
          "title": {
           "en": "Bleed the radiators",
           "fr": "Purger les radiateurs",
-          "it": "Sfiatare i termosifoni"
+          "it": "Sfiatare i termosifoni",
+          "zh": "给暖气片排气检查"
          },
          "due": "+3w",
          "recurrence": "every year",
@@ -426,56 +472,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Household chores",
      "fr": "Tâches ménagères",
-     "it": "Faccende di casa"
+     "it": "Faccende di casa",
+     "zh": "家庭日常家务"
     },
     "summary": {
      "en": "Daily, weekly and monthly chores on repeat, ready to share and assign in a household.",
      "fr": "Tâches quotidiennes, hebdomadaires et mensuelles récurrentes, prêtes à être partagées et assignées au sein du foyer.",
-     "it": "Faccende quotidiane, settimanali e mensili che si ripetono, pronte da condividere e assegnare in famiglia."
+     "it": "Faccende quotidiane, settimanali e mensili che si ripetono, pronte da condividere e assegnare in famiglia.",
+     "zh": "涵盖每日、每周与每月的循环家务清单，可直接共享给家人分工。"
     },
     "description": {
      "en": "Chores are the reason many households want a shared task list. Every task here [repeats](https://open-todo.app/docs/recurrence/) on its own schedule, and when you complete one the next occurrence appears.\n\n[Share the project](https://open-todo.app/docs/sharing/) with everyone at home and assign tasks to people, or leave them open for whoever gets there first.",
      "fr": "Les tâches ménagères sont la raison pour laquelle de nombreux foyers souhaitent une liste partagée. Chaque tâche ici se [répète](https://open-todo.app/docs/recurrence/) selon sa propre fréquence, et lorsque tu en termines une, la suivante apparaît.\n\n[Partage le projet](https://open-todo.app/docs/sharing/) avec les personnes qui vivent avec toi et attribue les tâches, ou laisse-les libres pour le premier disponible.\n",
-     "it": "Le faccende sono il motivo per cui molte famiglie vogliono una lista condivisa. Ogni attività qui si [ripete](https://open-todo.app/docs/recurrence/) con la sua cadenza, e quando ne completi una compare la successiva.\n\n[Condividi il progetto](https://open-todo.app/docs/sharing/) con chi vive con te e assegna le attività alle persone, o lasciale libere per chi arriva prima.\n"
+     "it": "Le faccende sono il motivo per cui molte famiglie vogliono una lista condivisa. Ogni attività qui si [ripete](https://open-todo.app/docs/recurrence/) con la sua cadenza, e quando ne completi una compare la successiva.\n\n[Condividi il progetto](https://open-todo.app/docs/sharing/) con chi vive con te e assegna le attività alle persone, o lasciale libere per chi arriva prima.\n",
+     "zh": "日常家务是很多家庭需要共享清单的原因。这里的每项家务都按各自节奏[循环重复](https://open-todo.app/docs/recurrence/)，勾选完成即自动生成下一次。\n\n将[项目共享](https://open-todo.app/docs/sharing/)给同住的家人，可以直接指派负责人，也可以留空让大家顺手认领。"
     },
     "howToUse": [
      {
       "en": "Start the template, then share the project with everyone at home as editors.",
       "fr": "Lance le modèle, puis partage le projet avec les personnes qui vivent avec toi en tant qu’éditeurs.",
-      "it": "Avvia il modello, poi condividi il progetto con chi vive con te come editor."
+      "it": "Avvia il modello, poi condividi il progetto con chi vive con te come editor.",
+      "zh": "启用模板后，将项目以编辑权限共享给同住的家人。"
      },
      {
       "en": "Assign each chore to a person, or leave it open for whoever gets there first.",
       "fr": "Attribue chaque tâche ménagère à une personne, ou laisse-la libre pour le premier disponible.",
-      "it": "Assegna ogni faccenda a una persona, o lasciala libera per chi arriva prima."
+      "it": "Assegna ogni faccenda a una persona, o lasciala libera per chi arriva prima.",
+      "zh": "为每项家务指定负责人，或保持待认领状态由先有空的人完成。"
      },
      {
       "en": "Tick a chore off and its next occurrence appears on its schedule.",
       "fr": "Coche une tâche et la suivante apparaît selon sa fréquence.",
-      "it": "Spunta una faccenda e la successiva compare secondo la sua cadenza."
+      "it": "Spunta una faccenda e la successiva compare secondo la sua cadenza.",
+      "zh": "完成一项勾选一项，下次计划会按周期自动出现。"
      }
     ],
     "makeItYours": [
      {
       "en": "Change the days: your bins may go out on Tuesday, not Thursday.",
       "fr": "Change les jours : le tri sélectif passe peut-être le mardi chez toi, et non le jeudi.",
-      "it": "Cambia i giorni: la tua raccolta differenziata può passare il martedì, non il giovedì."
+      "it": "Cambia i giorni: la tua raccolta differenziata può passare il martedì, non il giovedì.",
+      "zh": "按自家习惯修改日期，例如调整垃圾分类投放日。"
      },
      {
       "en": "Split the project into sections by room or by person and show it as a board.",
       "fr": "Divise le projet en sections par pièce ou par personne et affiche-le sous forme de tableau.",
-      "it": "Dividi il progetto in sezioni per stanza o per persona e mostralo come bacheca."
+      "it": "Dividi il progetto in sezioni per stanza o per persona e mostralo come bacheca.",
+      "zh": "也可以按房间或按人拆成不同分组，切换为看板视图查看。"
      },
      {
       "en": "Add labels like `@10min` so a short gap can be filled from the list.",
       "fr": "Ajoute des étiquettes comme `@10min` pour occuper un moment libre à partir de la liste.",
-      "it": "Aggiungi etichette come `@10min` per riempire un momento libero dalla lista."
+      "it": "Aggiungi etichette come `@10min` per riempire un momento libero dalla lista.",
+      "zh": "增加如 `@10分钟` 的标签，零碎时间随手挑一项来做。"
      }
     ]
    },
@@ -484,21 +540,24 @@
      "name": {
       "en": "kitchen",
       "fr": "cuisine",
-      "it": "cucina"
+      "it": "cucina",
+      "zh": "厨房"
      }
     },
     {
      "name": {
       "en": "cleaning",
       "fr": "nettoyage",
-      "it": "pulizie"
+      "it": "pulizie",
+      "zh": "清洁"
      }
     },
     {
      "name": {
       "en": "garden",
       "fr": "jardin",
-      "it": "giardino"
+      "it": "giardino",
+      "zh": "绿植"
      }
     }
    ],
@@ -507,7 +566,8 @@
      "name": {
       "en": "Household",
       "fr": "Maison",
-      "it": "Casa"
+      "it": "Casa",
+      "zh": "家庭家务"
      },
      "color": "#16a34a",
      "sections": [
@@ -515,14 +575,16 @@
        "name": {
         "en": "Daily",
         "fr": "Chaque jour",
-        "it": "Ogni giorno"
+        "it": "Ogni giorno",
+        "zh": "每日"
        },
        "tasks": [
         {
          "title": {
           "en": "Load or empty the dishwasher",
           "fr": "Remplir ou vider le lave-vaisselle",
-          "it": "Caricare o svuotare la lavastoviglie"
+          "it": "Caricare o svuotare la lavastoviglie",
+          "zh": "收纳或启动洗碗机"
          },
          "due": "+0d",
          "recurrence": "every day",
@@ -534,7 +596,8 @@
          "title": {
           "en": "Wipe the kitchen counters",
           "fr": "Nettoyer les plans de travail de la cuisine",
-          "it": "Pulire i piani della cucina"
+          "it": "Pulire i piani della cucina",
+          "zh": "擦拭厨房台面"
          },
          "due": "+0d",
          "recurrence": "every day",
@@ -548,14 +611,16 @@
        "name": {
         "en": "Weekly",
         "fr": "Chaque semaine",
-        "it": "Ogni settimana"
+        "it": "Ogni settimana",
+        "zh": "每周"
        },
        "tasks": [
         {
          "title": {
           "en": "Vacuum and mop",
           "fr": "Passer l’aspirateur et laver les sols",
-          "it": "Aspirapolvere e lavare i pavimenti"
+          "it": "Aspirapolvere e lavare i pavimenti",
+          "zh": "吸尘与拖地"
          },
          "due": "+0d",
          "recurrence": "every saturday",
@@ -568,7 +633,8 @@
          "title": {
           "en": "Change the bed sheets",
           "fr": "Changer les draps",
-          "it": "Cambiare le lenzuola"
+          "it": "Cambiare le lenzuola",
+          "zh": "更换床单被套"
          },
          "due": "+0d",
          "recurrence": "every sunday",
@@ -580,7 +646,8 @@
          "title": {
           "en": "Take out recycling",
           "fr": "Sortir les poubelles de tri",
-          "it": "Portare fuori la differenziata"
+          "it": "Portare fuori la differenziata",
+          "zh": "清理可回收垃圾"
          },
          "due": "+0d",
          "recurrence": "every tuesday"
@@ -589,7 +656,8 @@
          "title": {
           "en": "Water the plants",
           "fr": "Arroser les plantes",
-          "it": "Annaffiare le piante"
+          "it": "Annaffiare le piante",
+          "zh": "给绿植浇水"
          },
          "due": "+0d",
          "recurrence": "every wednesday and saturday",
@@ -603,14 +671,16 @@
        "name": {
         "en": "Monthly",
         "fr": "Chaque mois",
-        "it": "Ogni mese"
+        "it": "Ogni mese",
+        "zh": "每月"
        },
        "tasks": [
         {
          "title": {
           "en": "Clean the fridge",
           "fr": "Nettoyer le réfrigérateur",
-          "it": "Pulire il frigorifero"
+          "it": "Pulire il frigorifero",
+          "zh": "清洁冰箱内部"
          },
          "due": "+1w",
          "recurrence": "every month",
@@ -622,7 +692,8 @@
          "title": {
           "en": "Descale the kettle and coffee machine",
           "fr": "Détartrer la bouilloire et la machine à café",
-          "it": "Decalcificare bollitore e macchina del caffè"
+          "it": "Decalcificare bollitore e macchina del caffè",
+          "zh": "给热水壶和咖啡机除垢"
          },
          "due": "+2w",
          "recurrence": "every month",
@@ -634,7 +705,8 @@
          "title": {
           "en": "Test the smoke alarms",
           "fr": "Tester les détecteurs de fumée",
-          "it": "Provare i rilevatori di fumo"
+          "it": "Provare i rilevatori di fumo",
+          "zh": "测试烟雾报警器"
          },
          "due": "+3w",
          "recurrence": "every month"
@@ -665,56 +737,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Meal planning",
      "fr": "Planifier les repas",
-     "it": "Pianificare i pasti"
+     "it": "Pianificare i pasti",
+     "zh": "一周膳食规划"
     },
     "summary": {
      "en": "A weekly rhythm for choosing meals, writing the shopping list and prepping ahead.",
      "fr": "Un rythme hebdomadaire pour choisir les repas, rédiger la liste de courses et cuisiner à l’avance.",
-     "it": "Un ritmo settimanale per scegliere i pasti, scrivere la lista della spesa e preparare in anticipo."
+     "it": "Un ritmo settimanale per scegliere i pasti, scrivere la lista della spesa e preparare in anticipo.",
+     "zh": "每周固定节奏：定菜单、列采购清单、集中采买并提前备菜。"
     },
     "description": {
      "en": "Planning meals once a week saves both money and evenings. This template sets a Sunday rhythm with [repeating tasks](https://open-todo.app/docs/recurrence/): choose, write the list, shop, prep.\n\nKeep the shopping list in the same [shared project](https://open-todo.app/docs/sharing/) so whoever is in the shop sees it live.",
      "fr": "Planifier les repas une fois par semaine permet d’économiser de l’argent et des soirées. Ce modèle instaure un rythme le dimanche avec des [tâches récurrentes](https://open-todo.app/docs/recurrence/) : choisir, faire la liste, faire les courses, préparer.\n\nConserve la liste de courses dans le même [projet partagé](https://open-todo.app/docs/sharing/), afin que la personne au supermarché puisse la voir mise à jour.\n",
-     "it": "Pianificare i pasti una volta a settimana fa risparmiare soldi e serate. Questo modello imposta un ritmo domenicale con [attività che si ripetono](https://open-todo.app/docs/recurrence/): scegliere, scrivere la lista, fare la spesa, preparare.\n\nTieni la lista della spesa nello stesso [progetto condiviso](https://open-todo.app/docs/sharing/), così chi è al supermercato la vede aggiornata.\n"
+     "it": "Pianificare i pasti una volta a settimana fa risparmiare soldi e serate. Questo modello imposta un ritmo domenicale con [attività che si ripetono](https://open-todo.app/docs/recurrence/): scegliere, scrivere la lista, fare la spesa, preparare.\n\nTieni la lista della spesa nello stesso [progetto condiviso](https://open-todo.app/docs/sharing/), così chi è al supermercato la vede aggiornata.\n",
+     "zh": "每周集中规划一次饮食，既省钱又省去每天傍晚纠结吃什么的精力。此模板用[循环任务](https://open-todo.app/docs/recurrence/)建立周日固定节奏：定菜谱、列清单、采买、备菜。\n\n把采购清单放在同一个[共享项目](https://open-todo.app/docs/sharing/)中，无论谁在超市都能实时看到最新清单。"
     },
     "howToUse": [
      {
       "en": "Start the template; the Sunday rhythm repeats every week: choose, write the list, shop, prep.",
       "fr": "Lance le modèle ; le rythme du dimanche se répète chaque semaine : choisir, rédiger la liste, faire les courses, préparer.",
-      "it": "Avvia il modello; il ritmo della domenica si ripete ogni settimana: scegliere, scrivere la lista, fare la spesa, preparare."
+      "it": "Avvia il modello; il ritmo della domenica si ripete ogni settimana: scegliere, scrivere la lista, fare la spesa, preparare.",
+      "zh": "启用模板后，每周日按「规划、采买、备菜」自动循环。"
      },
      {
       "en": "Share the project so whoever is in the shop sees the list live.",
       "fr": "Partage le projet pour que la personne au supermarché voie la liste mise à jour.",
-      "it": "Condividi il progetto così chi è al supermercato vede la lista aggiornata."
+      "it": "Condividi il progetto così chi è al supermercato vede la lista aggiornata.",
+      "zh": "共享项目给家人，谁去买菜都能实时同步勾选。"
      },
      {
       "en": "Add this week's groceries as subtasks of the shopping task and tick them off in the aisle.",
       "fr": "Ajoute les achats de la semaine comme sous-tâches des courses et coche-les dans les allées du magasin.",
-      "it": "Aggiungi la spesa della settimana come sottoattività della spesa e spuntala tra gli scaffali."
+      "it": "Aggiungi la spesa della settimana come sottoattività della spesa e spuntala tra gli scaffali.",
+      "zh": "把本周要买的食材作为采买任务的子任务，在货架前逐项勾掉。"
      }
     ],
     "makeItYours": [
      {
       "en": "Move the planning day to whenever your week starts.",
       "fr": "Déplace le jour de la planification au moment où ta semaine commence.",
-      "it": "Sposta il giorno della pianificazione a quando inizia la tua settimana."
+      "it": "Sposta il giorno della pianificazione a quando inizia la tua settimana.",
+      "zh": "把规划日改成你平时习惯集中采购的那一天。"
      },
      {
       "en": "Add a section per weekday with the dish as the task title, so the plan is visible on the phone.",
       "fr": "Ajoute une section par jour avec le plat comme titre de la tâche, afin de visualiser le menu sur ton téléphone.",
-      "it": "Aggiungi una sezione per giorno con il piatto come titolo dell'attività, così il piano si vede sul telefono."
+      "it": "Aggiungi una sezione per giorno con il piatto come titolo dell'attività, così il piano si vede sul telefono.",
+      "zh": "按周一到周日新建分组并把菜名写成任务，手机上随时查看。"
      },
      {
       "en": "Keep a \"Staples\" section of things you always need and copy from it.",
       "fr": "Conserve une section \"Réserves\" avec les produits indispensables et pioche dedans.",
-      "it": "Tieni una sezione \"Scorte\" con le cose che servono sempre e copia da lì."
+      "it": "Tieni una sezione \"Scorte\" con le cose che servono sempre e copia da lì.",
+      "zh": "保留一个「常备食材」分组，每周需要时直接复制使用。"
      }
     ]
    },
@@ -723,7 +805,8 @@
      "name": {
       "en": "shopping",
       "fr": "courses",
-      "it": "spesa"
+      "it": "spesa",
+      "zh": "采购"
      }
     }
    ],
@@ -732,7 +815,8 @@
      "name": {
       "en": "Meals",
       "fr": "Repas",
-      "it": "Pasti"
+      "it": "Pasti",
+      "zh": "一周膳食"
      },
      "color": "#ea580c",
      "sections": [
@@ -740,14 +824,16 @@
        "name": {
         "en": "Plan",
         "fr": "Planifier",
-        "it": "Pianificare"
+        "it": "Pianificare",
+        "zh": "规划"
        },
        "tasks": [
         {
          "title": {
           "en": "Choose dinners for the week",
           "fr": "Choisir les dîners de la semaine",
-          "it": "Scegliere le cene della settimana"
+          "it": "Scegliere le cene della settimana",
+          "zh": "定好本周每日晚餐菜单"
          },
          "due": "+0d",
          "recurrence": "every sunday",
@@ -757,7 +843,8 @@
          "title": {
           "en": "Check the fridge and cupboards",
           "fr": "Vérifier le réfrigérateur et le garde-manger",
-          "it": "Controllare frigo e dispensa"
+          "it": "Controllare frigo e dispensa",
+          "zh": "盘点冰箱与橱柜余粮"
          },
          "due": "+0d",
          "recurrence": "every sunday"
@@ -768,14 +855,16 @@
        "name": {
         "en": "Shop",
         "fr": "Courses",
-        "it": "Spesa"
+        "it": "Spesa",
+        "zh": "采买"
        },
        "tasks": [
         {
          "title": {
           "en": "Write the shopping list",
           "fr": "Écrire la liste de courses",
-          "it": "Scrivere la lista della spesa"
+          "it": "Scrivere la lista della spesa",
+          "zh": "列出本周采购清单"
          },
          "due": "+0d",
          "recurrence": "every sunday",
@@ -787,7 +876,8 @@
          "title": {
           "en": "Big shop",
           "fr": "Grandes courses",
-          "it": "Spesa grande"
+          "it": "Spesa grande",
+          "zh": "集中大采购"
          },
          "due": "+1d",
          "recurrence": "every monday",
@@ -801,14 +891,16 @@
        "name": {
         "en": "Prep",
         "fr": "Préparer",
-        "it": "Preparare"
+        "it": "Preparare",
+        "zh": "备菜"
        },
        "tasks": [
         {
          "title": {
           "en": "Cook a batch of grains and vegetables",
           "fr": "Préparer une fournée de céréales et de légumes",
-          "it": "Cuocere una scorta di cereali e verdure"
+          "it": "Cuocere una scorta di cereali e verdure",
+          "zh": "提前处理杂粮与常备蔬菜"
          },
          "due": "+0d",
          "recurrence": "every sunday",
@@ -840,56 +932,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Moving house",
      "fr": "Déménagement",
-     "it": "Trasloco"
+     "it": "Trasloco",
+     "zh": "搬家计划"
     },
     "summary": {
      "en": "Everything from notice periods to the last box, in sections you can share with everyone who is moving.",
      "fr": "Tout, de la résiliation au dernier carton, réparti dans des sections à partager avec les personnes qui déménagent.",
-     "it": "Tutto, dalla disdetta all'ultimo scatolone, in sezioni da condividere con chi trasloca."
+     "it": "Tutto, dalla disdetta all'ultimo scatolone, in sezioni da condividere con chi trasloca.",
+     "zh": "从提前告知房东到拆开最后一个箱子，按阶段拆分并可与家人共享协作。"
     },
     "description": {
      "en": "Moving is a project with a deadline and a lot of people involved. Start this template, then [share the project](https://open-todo.app/docs/sharing/) with everyone who is moving so each person can pick up tasks.\n\nThe sections follow the calendar, from six weeks before to after the move. Switch the project to a [board](https://open-todo.app/docs/sections-and-boards/) to see the stages side by side. Due dates count from the start day you pick, so adjust the first one and move the rest as needed.",
      "fr": "Un déménagement est un projet doté d’une échéance et impliquant de nombreuses personnes. Lance ce modèle, puis [partage le projet](https://open-todo.app/docs/sharing/) avec les personnes qui déménagent, afin que chacun puisse prendre en charge des tâches.\n\nLes sections suivent le calendrier, de six semaines avant jusqu’après le déménagement. Affiche le projet sous forme de [tableau](https://open-todo.app/docs/sections-and-boards/) pour voir les différentes phases côte à côte. Les dates d’échéance se calculent à partir de la date de début que tu choisis : définis la première, puis décale les autres en conséquence.\n",
-     "it": "Un trasloco è un progetto con una scadenza e tante persone coinvolte. Avvia questo modello, poi [condividi il progetto](https://open-todo.app/docs/sharing/) con chi trasloca, così ognuno può prendersi delle attività.\n\nLe sezioni seguono il calendario, da sei settimane prima a dopo il trasloco. Passa il progetto alla [bacheca](https://open-todo.app/docs/sections-and-boards/) per vedere le fasi una accanto all'altra. Le scadenze contano dal giorno di inizio che scegli, quindi sistema la prima e sposta le altre di conseguenza.\n"
+     "it": "Un trasloco è un progetto con una scadenza e tante persone coinvolte. Avvia questo modello, poi [condividi il progetto](https://open-todo.app/docs/sharing/) con chi trasloca, così ognuno può prendersi delle attività.\n\nLe sezioni seguono il calendario, da sei settimane prima a dopo il trasloco. Passa il progetto alla [bacheca](https://open-todo.app/docs/sections-and-boards/) per vedere le fasi una accanto all'altra. Le scadenze contano dal giorno di inizio che scegli, quindi sistema la prima e sposta le altre di conseguenza.\n",
+     "zh": "搬家是一项截止时间明确且需要多人配合的大工程。启用此模板后，可将[项目共享](https://open-todo.app/docs/sharing/)给同住的家人或室友，各自认领负责事项。\n\n分组按时间推进，从搬家前六周一直覆盖到入住之后。切换为[看板视图](https://open-todo.app/docs/sections-and-boards/)可以并排查看各阶段进展；日期会根据你选择的起始日自动推算，按需微调即可。"
     },
     "howToUse": [
      {
       "en": "Start the template, then share the project with everyone who is moving.",
       "fr": "Lance le modèle, puis partage le projet avec les personnes qui déménagent.",
-      "it": "Avvia il modello, poi condividi il progetto con chi trasloca."
+      "it": "Avvia il modello, poi condividi il progetto con chi trasloca.",
+      "zh": "启用模板后，将项目共享给一起搬家的成员。"
      },
      {
       "en": "Due dates count from the start day; set the moving day and move the rest to match.",
       "fr": "Les dates d’échéance se calculent à partir de la date de début ; fixe le jour du déménagement et décale les autres en conséquence.",
-      "it": "Le scadenze contano dal giorno di inizio; fissa il giorno del trasloco e sposta le altre di conseguenza."
+      "it": "Le scadenze contano dal giorno di inizio; fissa il giorno del trasloco e sposta le altre di conseguenza.",
+      "zh": "到期日基于起始日自动计算，定好搬家日后按实际节奏调整其余日期。"
      },
      {
       "en": "Switch the project to a board to see the stages side by side.",
       "fr": "Affiche le projet sous forme de tableau pour voir les différentes phases côte à côte.",
-      "it": "Passa il progetto alla bacheca per vedere le fasi una accanto all'altra."
+      "it": "Passa il progetto alla bacheca per vedere le fasi una accanto all'altra.",
+      "zh": "切换到看板视图，并排查看从筹备到入住的各个阶段。"
      }
     ],
     "makeItYours": [
      {
       "en": "Delete the tasks that do not apply (no pets, no car) and add the ones that do.",
       "fr": "Supprime les tâches qui ne te concernent pas (pas d’animaux, pas de voiture) et ajoute celles dont tu as besoin.",
-      "it": "Elimina le attività che non ti riguardano (niente animali, niente auto) e aggiungi quelle che servono."
+      "it": "Elimina le attività che non ti riguardano (niente animali, niente auto) e aggiungi quelle che servono.",
+      "zh": "删掉不涉及的事项，补上宠物、车辆或物业交接等个人需求。"
      },
      {
       "en": "Assign the admin tasks to one person and the packing to everyone.",
       "fr": "Attribue les démarches administratives à une personne et les cartons à tout le monde.",
-      "it": "Assegna le pratiche a una persona e gli scatoloni a tutti."
+      "it": "Assegna le pratiche a una persona e gli scatoloni a tutti.",
+      "zh": "把手续办理类任务分配给专人，打包任务大家共同认领。"
      },
      {
       "en": "Add a label `@call` for the tasks that need a phone call during office hours.",
       "fr": "Ajoute une étiquette `@appeler` pour les tâches qui nécessitent un appel pendant les heures de bureau.",
-      "it": "Aggiungi un'etichetta `@telefonare` per le attività che richiedono una chiamata in orario d'ufficio."
+      "it": "Aggiungi un'etichetta `@telefonare` per le attività che richiedono una chiamata in orario d'ufficio.",
+      "zh": "加一个 `@致电` 标签，标记需要在工作时间打电话沟通的事项。"
      }
     ]
    },
@@ -898,14 +1000,16 @@
      "name": {
       "en": "admin",
       "fr": "démarches",
-      "it": "pratiche"
+      "it": "pratiche",
+      "zh": "手续"
      }
     },
     {
      "name": {
       "en": "packing",
       "fr": "cartons",
-      "it": "scatoloni"
+      "it": "scatoloni",
+      "zh": "打包"
      }
     }
    ],
@@ -914,7 +1018,8 @@
      "name": {
       "en": "Moving house",
       "fr": "Déménagement",
-      "it": "Trasloco"
+      "it": "Trasloco",
+      "zh": "搬家计划"
      },
      "color": "#d97706",
      "sections": [
@@ -922,14 +1027,16 @@
        "name": {
         "en": "Six weeks before",
         "fr": "Six semaines avant",
-        "it": "Sei settimane prima"
+        "it": "Sei settimane prima",
+        "zh": "搬家前六周"
        },
        "tasks": [
         {
          "title": {
           "en": "Give notice to the landlord",
           "fr": "Donner le congé au propriétaire",
-          "it": "Dare la disdetta al proprietario"
+          "it": "Dare la disdetta al proprietario",
+          "zh": "提前书面告知房东退租"
          },
          "priority": 1,
          "due": "+0d",
@@ -941,7 +1048,8 @@
          "title": {
           "en": "Book the removal company",
           "fr": "Réserver l’entreprise de déménagement",
-          "it": "Prenotare la ditta di traslochi"
+          "it": "Prenotare la ditta di traslochi",
+          "zh": "预约搬家公司"
          },
          "priority": 2,
          "due": "+3d",
@@ -950,14 +1058,16 @@
            "title": {
             "en": "Get three quotes",
             "fr": "Demander trois devis",
-            "it": "Chiedere tre preventivi"
+            "it": "Chiedere tre preventivi",
+            "zh": "对比三家报价"
            }
           },
           {
            "title": {
             "en": "Check insurance cover",
             "fr": "Vérifier la couverture de l’assurance",
-            "it": "Verificare la copertura assicurativa"
+            "it": "Verificare la copertura assicurativa",
+            "zh": "确认物品破损保险条款"
            }
           }
          ]
@@ -966,7 +1076,8 @@
          "title": {
           "en": "Declutter one room per weekend",
           "fr": "Vider une pièce chaque week-end",
-          "it": "Svuotare una stanza ogni fine settimana"
+          "it": "Svuotare una stanza ogni fine settimana",
+          "zh": "每周末断舍离整理一个房间"
          },
          "due": "+1w",
          "recurrence": "every saturday",
@@ -980,14 +1091,16 @@
        "name": {
         "en": "Two weeks before",
         "fr": "Deux semaines avant",
-        "it": "Due settimane prima"
+        "it": "Due settimane prima",
+        "zh": "搬家前两周"
        },
        "tasks": [
         {
          "title": {
           "en": "Redirect post",
           "fr": "Faire suivre son courrier",
-          "it": "Far inoltrare la posta"
+          "it": "Far inoltrare la posta",
+          "zh": "办理快递与信件改寄"
          },
          "due": "+4w",
          "labels": [
@@ -998,7 +1111,8 @@
          "title": {
           "en": "Tell the bank, doctor and employer",
           "fr": "Prévenir la banque, le médecin et l’employeur",
-          "it": "Avvisare banca, medico e datore di lavoro"
+          "it": "Avvisare banca, medico e datore di lavoro",
+          "zh": "通知银行、医院和单位变更住址"
          },
          "due": "+4w",
          "labels": [
@@ -1009,7 +1123,8 @@
          "title": {
           "en": "Order boxes and tape",
           "fr": "Commander des cartons et du ruban adhésif",
-          "it": "Ordinare scatoloni e nastro adesivo"
+          "it": "Ordinare scatoloni e nastro adesivo",
+          "zh": "采购纸箱、气泡膜与胶带"
          },
          "due": "+4w",
          "labels": [
@@ -1022,14 +1137,16 @@
        "name": {
         "en": "Moving day",
         "fr": "Le jour du déménagement",
-        "it": "Il giorno del trasloco"
+        "it": "Il giorno del trasloco",
+        "zh": "搬家当天"
        },
        "tasks": [
         {
          "title": {
           "en": "Read the meters and take photos",
           "fr": "Relever les compteurs et prendre des photos",
-          "it": "Leggere i contatori e fare le foto"
+          "it": "Leggere i contatori e fare le foto",
+          "zh": "核对水电气表读数并拍照留存"
          },
          "priority": 1,
          "due": "+6w"
@@ -1038,7 +1155,8 @@
          "title": {
           "en": "Pack an open-first box",
           "fr": "Préparer un carton à ouvrir en premier",
-          "it": "Preparare uno scatolone da aprire per primo"
+          "it": "Preparare uno scatolone da aprire per primo",
+          "zh": "准备入住首日必用箱"
          },
          "due": "+6w",
          "labels": [
@@ -1049,21 +1167,24 @@
            "title": {
             "en": "Kettle, mugs and tea",
             "fr": "Bouilloire, tasses et thé",
-            "it": "Bollitore, tazze e tè"
+            "it": "Bollitore, tazze e tè",
+            "zh": "电水壶、水杯与饮品"
            }
           },
           {
            "title": {
             "en": "Toilet paper and towels",
             "fr": "Papier toilette et serviettes",
-            "it": "Carta igienica e asciugamani"
+            "it": "Carta igienica e asciugamani",
+            "zh": "纸巾与洗漱毛巾"
            }
           },
           {
            "title": {
             "en": "Phone chargers",
             "fr": "Chargeurs de téléphone",
-            "it": "Caricabatterie del telefono"
+            "it": "Caricabatterie del telefono",
+            "zh": "手机充电器与插线板"
            }
           }
          ]
@@ -1074,14 +1195,16 @@
        "name": {
         "en": "After the move",
         "fr": "Après le déménagement",
-        "it": "Dopo il trasloco"
+        "it": "Dopo il trasloco",
+        "zh": "搬家之后"
        },
        "tasks": [
         {
          "title": {
           "en": "Register at the new address",
           "fr": "Enregistrer sa nouvelle adresse",
-          "it": "Registrare il nuovo indirizzo"
+          "it": "Registrare il nuovo indirizzo",
+          "zh": "办理新住址居住登记"
          },
          "due": "+7w",
          "labels": [
@@ -1092,7 +1215,8 @@
          "title": {
           "en": "Update the address everywhere online",
           "fr": "Mettre à jour son adresse sur tous les sites",
-          "it": "Aggiornare l'indirizzo su tutti i siti"
+          "it": "Aggiornare l'indirizzo su tutti i siti",
+          "zh": "更新常用网购与外卖收货地址"
          },
          "due": "+7w",
          "labels": [
@@ -1125,56 +1249,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "First 90 days in a new job",
      "fr": "Les 90 premiers jours dans un nouvel emploi",
-     "it": "I primi 90 giorni in un nuovo lavoro"
+     "it": "I primi 90 giorni in un nuovo lavoro",
+     "zh": "新工作前 90 天"
     },
     "summary": {
      "en": "A plan for your first three months, split into learn, contribute and lead.",
      "fr": "Un plan pour les trois premiers mois, divisé en apprentissage, contribution et autonomie.",
-     "it": "Un piano per i primi tre mesi, diviso in imparare, contribuire e guidare."
+     "it": "Un piano per i primi tre mesi, diviso in imparare, contribuire e guidare.",
+     "zh": "入职前三个月的清晰计划，分为融入学习、稳定产出与主动推进三个阶段。"
     },
     "description": {
      "en": "The first three months in a new job go fast. This template breaks them into learning, contributing and leading, with [subtasks](https://open-todo.app/docs/tasks-and-projects/) for the details and estimates so you can block the time on your [calendar](https://open-todo.app/docs/time-blocking/).",
      "fr": "Les trois premiers mois dans un nouvel emploi passent vite. Ce modèle les divise en apprentissage, contribution et autonomie, avec des [sous-tâches](https://open-todo.app/docs/tasks-and-projects/) pour les détails et des durées estimées pour bloquer du temps dans le [calendrier](https://open-todo.app/docs/time-blocking/).\n",
-     "it": "I primi tre mesi in un nuovo lavoro passano in fretta. Questo modello li divide in imparare, contribuire e guidare, con [sottoattività](https://open-todo.app/docs/tasks-and-projects/) per i dettagli e stime per bloccare il tempo nel [calendario](https://open-todo.app/docs/time-blocking/).\n"
+     "it": "I primi tre mesi in un nuovo lavoro passano in fretta. Questo modello li divide in imparare, contribuire e guidare, con [sottoattività](https://open-todo.app/docs/tasks-and-projects/) per i dettagli e stime per bloccare il tempo nel [calendario](https://open-todo.app/docs/time-blocking/).\n",
+     "zh": "入职后的前三个月转瞬即逝。此模板将其拆分为学习、产出与推进三个阶段，搭配[子任务](https://open-todo.app/docs/tasks-and-projects/)拆解细节并附带耗时估算，方便你在[日历](https://open-todo.app/docs/time-blocking/)上预留专注时间。"
     },
     "howToUse": [
      {
       "en": "Start the template; the three sections cover learning, contributing and leading over three months.",
       "fr": "Lance le modèle ; les trois sections couvrent l’apprentissage, la contribution et l’autonomie sur trois mois.",
-      "it": "Avvia il modello; le tre sezioni coprono imparare, contribuire e guidare in tre mesi."
+      "it": "Avvia il modello; le tre sezioni coprono imparare, contribuire e guidare in tre mesi.",
+      "zh": "启用模板后，三个分组对应入职前三个月的学习、产出与推进。"
      },
      {
       "en": "Give the first week's tasks a time on the Week calendar so they do not slip.",
       "fr": "Planifie les activités de la première semaine dans ton calendrier hebdomadaire pour t’assurer de les réaliser.",
-      "it": "Dai un orario alle attività della prima settimana nel calendario settimanale così non scivolano."
+      "it": "Dai un orario alle attività della prima settimana nel calendario settimanale così non scivolano.",
+      "zh": "在周日历中为第一周的关键事项安排具体时间，避免被杂事挤掉。"
      },
      {
       "en": "Complete the subtasks as you go; the parent shows your progress.",
       "fr": "Coche les sous-tâches au fur et à mesure ; la tâche principale indique ta progression.",
-      "it": "Completa le sottoattività man mano; l'attività principale mostra i tuoi progressi."
+      "it": "Completa le sottoattività man mano; l'attività principale mostra i tuoi progressi.",
+      "zh": "逐项完成子任务，父任务会自动反映当前进度。"
      }
     ],
     "makeItYours": [
      {
       "en": "Replace the placeholder names with your actual team and systems.",
       "fr": "Remplace les noms génériques par les membres de ton équipe et tes outils.",
-      "it": "Sostituisci i nomi generici con il tuo team e i vostri sistemi."
+      "it": "Sostituisci i nomi generici con il tuo team e i vostri sistemi.",
+      "zh": "把示例中的泛称替换为你所在团队和业务系统的真实名称。"
      },
      {
       "en": "Add the questions you want answered by day 30, 60 and 90 as subtasks.",
       "fr": "Ajoute sous forme de sous-tâches les questions auxquelles tu souhaites obtenir des réponses aux jours 30, 60 et 90.",
-      "it": "Aggiungi come sottoattività le domande a cui vuoi una risposta entro il giorno 30, 60 e 90."
+      "it": "Aggiungi come sottoattività le domande a cui vuoi una risposta entro il giorno 30, 60 e 90.",
+      "zh": "把希望在第 30、60、90 天弄明白的问题写成子任务。"
      },
      {
       "en": "Keep it private, or share a copy of the first section with your manager.",
       "fr": "Garde ce plan pour toi, ou partage une copie de la première section avec ton responsable.",
-      "it": "Tienilo privato, o condividi una copia della prima sezione con il tuo responsabile."
+      "it": "Tienilo privato, o condividi una copia della prima sezione con il tuo responsabile.",
+      "zh": "既可仅自己可见，也可将第一阶段清单同步给直属主管对齐预期。"
      }
     ]
    },
@@ -1183,7 +1317,8 @@
      "name": {
       "en": "people",
       "fr": "personnes",
-      "it": "persone"
+      "it": "persone",
+      "zh": "沟通"
      }
     }
    ],
@@ -1192,7 +1327,8 @@
      "name": {
       "en": "First 90 days",
       "fr": "Premiers 90 jours",
-      "it": "Primi 90 giorni"
+      "it": "Primi 90 giorni",
+      "zh": "入职前 90 天"
      },
      "color": "#4f46e5",
      "sections": [
@@ -1200,14 +1336,16 @@
        "name": {
         "en": "Days 1 to 30, learn",
         "fr": "Jours 1 à 30, apprentissage",
-        "it": "Giorni 1-30, imparare"
+        "it": "Giorni 1-30, imparare",
+        "zh": "第 1–30 天：融入与学习"
        },
        "tasks": [
         {
          "title": {
           "en": "Meet every person on the team one to one",
           "fr": "Rencontrer individuellement chaque membre de l’équipe",
-          "it": "Incontrare ogni persona del team a tu per tu"
+          "it": "Incontrare ogni persona del team a tu per tu",
+          "zh": "与团队每位成员逐一沟通认识"
          },
          "due": "+2w",
          "labels": [
@@ -1218,7 +1356,8 @@
            "title": {
             "en": "Ask what they wish the new person knew",
             "fr": "Demander ce qu’ils aimeraient que les nouveaux arrivants sachent",
-            "it": "Chiedere cosa vorrebbero che sapesse chi arriva"
+            "it": "Chiedere cosa vorrebbero che sapesse chi arriva",
+            "zh": "请教对方最希望新人尽早了解的事"
            }
           }
          ]
@@ -1227,7 +1366,8 @@
          "title": {
           "en": "Read the last three months of decisions",
           "fr": "Lire les comptes rendus de décision des trois derniers mois",
-          "it": "Leggere le decisioni degli ultimi tre mesi"
+          "it": "Leggere le decisioni degli ultimi tre mesi",
+          "zh": "通读近三个月的项目文档与关键决策"
          },
          "due": "+2w",
          "estimate": 120
@@ -1236,7 +1376,8 @@
          "title": {
           "en": "Agree on 90-day goals with your manager",
           "fr": "Valider les objectifs des 90 premiers jours avec ton responsable",
-          "it": "Concordare gli obiettivi dei 90 giorni con il responsabile"
+          "it": "Concordare gli obiettivi dei 90 giorni con il responsabile",
+          "zh": "与主管对齐 90 天目标与期望"
          },
          "priority": 1,
          "due": "+3w"
@@ -1247,14 +1388,16 @@
        "name": {
         "en": "Days 31 to 60, contribute",
         "fr": "Jours 31 à 60, contribution",
-        "it": "Giorni 31-60, contribuire"
+        "it": "Giorni 31-60, contribuire",
+        "zh": "第 31–60 天：稳定产出"
        },
        "tasks": [
         {
          "title": {
           "en": "Ship a first small improvement",
           "fr": "Livrer une première petite amélioration",
-          "it": "Rilasciare un primo piccolo miglioramento"
+          "it": "Rilasciare un primo piccolo miglioramento",
+          "zh": "独立交付第一项小而完整的改进"
          },
          "priority": 2,
          "due": "+6w"
@@ -1263,7 +1406,8 @@
          "title": {
           "en": "Write down what confused you in month one",
           "fr": "Noter ce qui t’a semblé confus pendant ton premier mois",
-          "it": "Annotare cosa ti ha confuso nel primo mese"
+          "it": "Annotare cosa ti ha confuso nel primo mese",
+          "zh": "整理第一个月遇到的困惑与流程卡点"
          },
          "due": "+5w"
         }
@@ -1273,14 +1417,16 @@
        "name": {
         "en": "Days 61 to 90, lead",
         "fr": "Jours 61 à 90, autonomie",
-        "it": "Giorni 61-90, guidare"
+        "it": "Giorni 61-90, guidare",
+        "zh": "第 61–90 天：主动推进"
        },
        "tasks": [
         {
          "title": {
           "en": "Propose one change to how the team works",
           "fr": "Proposer une modification des méthodes de travail de l’équipe",
-          "it": "Proporre un cambiamento al modo di lavorare del team"
+          "it": "Proporre un cambiamento al modo di lavorare del team",
+          "zh": "提出一项优化团队协作方式的建议"
          },
          "due": "+11w"
         },
@@ -1288,7 +1434,8 @@
          "title": {
           "en": "Review the goals with your manager",
           "fr": "Faire le point sur les objectifs avec ton responsable",
-          "it": "Rivedere gli obiettivi con il responsabile"
+          "it": "Rivedere gli obiettivi con il responsabile",
+          "zh": "与主管复盘前 90 天目标达成情况"
          },
          "priority": 1,
          "due": "+12w",
@@ -1323,56 +1470,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Product launch",
      "fr": "Lancement d’un produit",
-     "it": "Lancio di un prodotto"
+     "it": "Lancio di un prodotto",
+     "zh": "产品发布计划"
     },
     "summary": {
      "en": "A small team's launch plan on a board, from final checks to the announcement and the week after.",
      "fr": "Le plan de lancement d’une petite équipe sur un tableau, des vérifications finales à l’annonce et à la semaine qui suit.",
-     "it": "Il piano di lancio di un piccolo team su una bacheca, dalle verifiche finali all'annuncio e alla settimana dopo."
+     "it": "Il piano di lancio di un piccolo team su una bacheca, dalle verifiche finali all'annuncio e alla settimana dopo.",
+     "zh": "面向小团队的发布看板，涵盖发版前检查、正式官宣与上线后一周跟进。"
     },
     "description": {
      "en": "A launch needs everyone to see the same plan. Start this template, [share the project](https://open-todo.app/docs/sharing/) with your team as editors, and show it as a [board](https://open-todo.app/docs/sections-and-boards/): Backlog, This week, Launch day, Week after.\n\nTasks carry estimates, so the [Week calendar](https://open-todo.app/docs/time-blocking/) shows whether the plan fits into the days you have.",
      "fr": "Un lancement nécessite que tout le monde voie le même plan. Lance ce modèle, [partage le projet](https://open-todo.app/docs/sharing/) avec l’équipe en tant qu’éditeurs et affiche-le sous forme de [tableau](https://open-todo.app/docs/sections-and-boards/) : À faire, Cette semaine, Jour du lancement, Semaine suivante.\n\nLes tâches disposent d’estimations, de sorte que le [calendrier hebdomadaire](https://open-todo.app/docs/time-blocking/) indique si le plan tient dans les jours dont tu disposes.\n",
-     "it": "Un lancio ha bisogno che tutti vedano lo stesso piano. Avvia questo modello, [condividi il progetto](https://open-todo.app/docs/sharing/) con il team come editor e mostralo come [bacheca](https://open-todo.app/docs/sections-and-boards/): Da fare, Questa settimana, Giorno del lancio, Settimana dopo.\n\nLe attività hanno delle stime, così il [calendario settimanale](https://open-todo.app/docs/time-blocking/) mostra se il piano sta nei giorni che hai.\n"
+     "it": "Un lancio ha bisogno che tutti vedano lo stesso piano. Avvia questo modello, [condividi il progetto](https://open-todo.app/docs/sharing/) con il team come editor e mostralo come [bacheca](https://open-todo.app/docs/sections-and-boards/): Da fare, Questa settimana, Giorno del lancio, Settimana dopo.\n\nLe attività hanno delle stime, così il [calendario settimanale](https://open-todo.app/docs/time-blocking/) mostra se il piano sta nei giorni che hai.\n",
+     "zh": "一次顺利的发布需要全员看到同一份计划。启用模板后，将[项目共享](https://open-todo.app/docs/sharing/)给团队成员并授予编辑权限，以[看板视图](https://open-todo.app/docs/sections-and-boards/)管理「待办池」「本周推进」「发布当天」「发布后一周」。\n\n任务已带有预估耗时，打开[周日历](https://open-todo.app/docs/time-blocking/)即可一眼看出剩余工作量是否排得开。"
     },
     "howToUse": [
      {
       "en": "Start the template, share the project with your team as editors, and show it as a board.",
       "fr": "Lance le modèle, partage le projet avec l’équipe en tant qu’éditeurs et affiche-le sous forme de tableau.",
-      "it": "Avvia il modello, condividi il progetto con il team come editor e mostralo come bacheca."
+      "it": "Avvia il modello, condividi il progetto con il team come editor e mostralo come bacheca.",
+      "zh": "启用模板后，将项目以编辑权限共享给团队，并切换为看板视图。"
      },
      {
       "en": "Assign the tasks and give each an estimate; the Week calendar then shows whether the plan fits the days you have.",
       "fr": "Attribue les tâches et donne à chacune une estimation ; le calendrier hebdomadaire indique si le plan tient dans les jours dont tu disposes.",
-      "it": "Assegna le attività e dai a ognuna una stima; il calendario settimanale mostra se il piano sta nei giorni che hai."
+      "it": "Assegna le attività e dai a ognuna una stima; il calendario settimanale mostra se il piano sta nei giorni che hai.",
+      "zh": "为各项任务指定负责人与耗时预估，在周日历中核对排期是否充裕。"
      },
      {
       "en": "Move cards across Backlog, This week, Launch day and Week after as the launch approaches.",
       "fr": "Déplace les cartes entre À faire, Cette semaine, Jour du lancement et Semaine suivante au fur et à mesure que le lancement approche.",
-      "it": "Sposta le schede tra Da fare, Questa settimana, Giorno del lancio e Settimana dopo man mano che il lancio si avvicina."
+      "it": "Sposta le schede tra Da fare, Questa settimana, Giorno del lancio e Settimana dopo man mano che il lancio si avvicina.",
+      "zh": "随着上线临近，把卡片依次拖过「待办池」「本周推进」「发布当天」和「发布后一周」。"
      }
     ],
     "makeItYours": [
      {
       "en": "Rename the sections to your own stages, or add a \"Blocked\" column.",
       "fr": "Renomme les sections selon tes propres phases, ou ajoute une colonne \"Bloqué\".",
-      "it": "Rinomina le sezioni con le tue fasi, o aggiungi una colonna \"Bloccato\"."
+      "it": "Rinomina le sezioni con le tue fasi, o aggiungi una colonna \"Bloccato\".",
+      "zh": "将分组重命名为你团队的实际阶段，或新增一列「阻塞中」。"
      },
      {
       "en": "Save a view `#Launch & due <= 7 days` for the stand-up.",
       "fr": "Enregistre une vue `#Lancement & due <= 7 days` pour la réunion quotidienne.",
-      "it": "Salva una vista `#Lancio & due <= 7 days` per la riunione quotidiana."
+      "it": "Salva una vista `#Lancio & due <= 7 days` per la riunione quotidiana.",
+      "zh": "保存一个筛选视图用于每日站会，重点关注近 7 天到期项。"
      },
      {
       "en": "Add a label per workstream (`@marketing`, `@engineering`) and filter the board by it.",
       "fr": "Ajoute une étiquette par domaine d’activité (`@marketing`, `@développement`) et filtre le tableau.",
-      "it": "Aggiungi un'etichetta per area di lavoro (`@marketing`, `@sviluppo`) e filtra la bacheca."
+      "it": "Aggiungi un'etichetta per area di lavoro (`@marketing`, `@sviluppo`) e filtra la bacheca.",
+      "zh": "按职能条线添加标签（如 `@市场`、`@研发`）以便按条线筛选看板。"
      }
     ]
    },
@@ -1381,21 +1538,24 @@
      "name": {
       "en": "marketing",
       "fr": "marketing",
-      "it": "marketing"
+      "it": "marketing",
+      "zh": "市场"
      }
     },
     {
      "name": {
       "en": "engineering",
       "fr": "développement",
-      "it": "sviluppo"
+      "it": "sviluppo",
+      "zh": "研发"
      }
     },
     {
      "name": {
       "en": "support",
       "fr": "support",
-      "it": "assistenza"
+      "it": "assistenza",
+      "zh": "支持"
      }
     }
    ],
@@ -1404,7 +1564,8 @@
      "name": {
       "en": "Product launch",
       "fr": "Lancement",
-      "it": "Lancio"
+      "it": "Lancio",
+      "zh": "产品发布"
      },
      "color": "#7c3aed",
      "sections": [
@@ -1412,14 +1573,16 @@
        "name": {
         "en": "Backlog",
         "fr": "À faire",
-        "it": "Da fare"
+        "it": "Da fare",
+        "zh": "待办池"
        },
        "tasks": [
         {
          "title": {
           "en": "Write the announcement post",
           "fr": "Rédiger l’article d’annonce",
-          "it": "Scrivere l'articolo di annuncio"
+          "it": "Scrivere l'articolo di annuncio",
+          "zh": "撰写发布公告与更新说明"
          },
          "estimate": 120,
          "labels": [
@@ -1430,7 +1593,8 @@
          "title": {
           "en": "Record a two-minute demo video",
           "fr": "Enregistrer une vidéo de démonstration de deux minutes",
-          "it": "Registrare un video dimostrativo di due minuti"
+          "it": "Registrare un video dimostrativo di due minuti",
+          "zh": "录制两分钟产品演示视频"
          },
          "estimate": 90,
          "labels": [
@@ -1443,14 +1607,16 @@
        "name": {
         "en": "This week",
         "fr": "Cette semaine",
-        "it": "Questa settimana"
+        "it": "Questa settimana",
+        "zh": "本周推进"
        },
        "tasks": [
         {
          "title": {
           "en": "Freeze features and cut the release candidate",
           "fr": "Geler les fonctionnalités et préparer la version candidate (release candidate)",
-          "it": "Congelare le funzioni e preparare la release candidate"
+          "it": "Congelare le funzioni e preparare la release candidate",
+          "zh": "冻结功能并切出候选发布版"
          },
          "priority": 1,
          "due": "+2d",
@@ -1462,7 +1628,8 @@
          "title": {
           "en": "Update the documentation",
           "fr": "Mettre à jour la documentation",
-          "it": "Aggiornare la documentazione"
+          "it": "Aggiornare la documentazione",
+          "zh": "同步更新使用文档"
          },
          "priority": 2,
          "due": "+3d",
@@ -1475,7 +1642,8 @@
          "title": {
           "en": "Prepare support answers for the top ten questions",
           "fr": "Préparer les réponses aux dix questions les plus fréquentes",
-          "it": "Preparare le risposte alle dieci domande più frequenti"
+          "it": "Preparare le risposte alle dieci domande più frequenti",
+          "zh": "准备高频问题解答与客服话术"
          },
          "due": "+4d",
          "labels": [
@@ -1488,14 +1656,16 @@
        "name": {
         "en": "Launch day",
         "fr": "Jour du lancement",
-        "it": "Giorno del lancio"
+        "it": "Giorno del lancio",
+        "zh": "发布当天"
        },
        "tasks": [
         {
          "title": {
           "en": "Publish the release",
           "fr": "Publier la version",
-          "it": "Pubblicare la release"
+          "it": "Pubblicare la release",
+          "zh": "正式发布上线"
          },
          "priority": 1,
          "due": "+1w",
@@ -1508,7 +1678,8 @@
          "title": {
           "en": "Send the announcement",
           "fr": "Diffuser l’annonce",
-          "it": "Inviare l'annuncio"
+          "it": "Inviare l'annuncio",
+          "zh": "推送更新公告"
          },
          "priority": 1,
          "due": "+1w",
@@ -1523,14 +1694,16 @@
        "name": {
         "en": "Week after",
         "fr": "Semaine suivante",
-        "it": "Settimana dopo"
+        "it": "Settimana dopo",
+        "zh": "发布后一周"
        },
        "tasks": [
         {
          "title": {
           "en": "Collect feedback and file follow-ups",
           "fr": "Recueillir les retours et noter les suites à donner",
-          "it": "Raccogliere i commenti e registrare i seguiti"
+          "it": "Raccogliere i commenti e registrare i seguiti",
+          "zh": "收集用户反馈并建档跟进"
          },
          "due": "+2w",
          "labels": [
@@ -1541,7 +1714,8 @@
          "title": {
           "en": "Write a short retrospective",
           "fr": "Rédiger une brève rétrospective",
-          "it": "Scrivere una breve retrospettiva"
+          "it": "Scrivere una breve retrospettiva",
+          "zh": "撰写简短的上线复盘"
          },
          "due": "+2w",
          "estimate": 45
@@ -1571,56 +1745,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Study plan",
      "fr": "Plan d’étude",
-     "it": "Piano di studio"
+     "it": "Piano di studio",
+     "zh": "学习计划"
     },
     "summary": {
      "en": "Weekly study blocks, revision and exam dates for a course or certification.",
      "fr": "Blocs d’étude hebdomadaires, révisions et dates d’examen pour un cours ou une certification.",
-     "it": "Blocchi di studio settimanali, ripasso e date d'esame per un corso o una certificazione."
+     "it": "Blocchi di studio settimanali, ripasso e date d'esame per un corso o una certificazione.",
+     "zh": "为课程或考证安排每周固定学习时段、复习节点和考试日期。"
     },
     "description": {
      "en": "Studying works best as a rhythm. This template puts fixed study blocks on your [Week calendar](https://open-todo.app/docs/time-blocking/) with [repeating rules](https://open-todo.app/docs/recurrence/), plus the milestones that keep you on track.",
      "fr": "On étudie mieux avec un rythme. Ce modèle place des blocs d’étude fixes dans le [calendrier hebdomadaire](https://open-todo.app/docs/time-blocking/) avec des [règles de récurrence](https://open-todo.app/docs/recurrence/), plus les étapes clés qui te maintiennent sur la bonne voie.\n",
-     "it": "Si studia meglio con un ritmo. Questo modello mette blocchi di studio fissi nel [calendario settimanale](https://open-todo.app/docs/time-blocking/) con [regole di ripetizione](https://open-todo.app/docs/recurrence/), più le tappe che ti tengono in carreggiata.\n"
+     "it": "Si studia meglio con un ritmo. Questo modello mette blocchi di studio fissi nel [calendario settimanale](https://open-todo.app/docs/time-blocking/) con [regole di ripetizione](https://open-todo.app/docs/recurrence/), più le tappe che ti tengono in carreggiata.\n",
+     "zh": "学习最看重稳定的节奏。此模板通过[循环规则](https://open-todo.app/docs/recurrence/)在你的[周日历](https://open-todo.app/docs/time-blocking/)上安排固定学习时间块，并用关键里程碑帮助你紧跟进度。"
     },
     "howToUse": [
      {
       "en": "Start the template; the study blocks repeat on fixed days and already carry estimates.",
       "fr": "Lance le modèle ; les blocs d’étude se répètent à des jours fixes et disposent déjà d’une estimation.",
-      "it": "Avvia il modello; i blocchi di studio si ripetono in giorni fissi e hanno già una stima."
+      "it": "Avvia il modello; i blocchi di studio si ripetono in giorni fissi e hanno già una stima.",
+      "zh": "启用模板后，学习时间块会按固定日期每周循环，并已附带预计耗时。"
      },
      {
       "en": "Open the Week calendar to see the blocks in place, and drag them to the hours that suit you.",
       "fr": "Ouvre le calendrier hebdomadaire pour voir les blocs à leur place et fais-les glisser vers les horaires de ton choix.",
-      "it": "Apri il calendario settimanale per vedere i blocchi al loro posto e trascinali agli orari che preferisci."
+      "it": "Apri il calendario settimanale per vedere i blocchi al loro posto e trascinali agli orari che preferisci.",
+      "zh": "打开周日历查看排布，并把时间块拖到你精力最充沛的时段。"
      },
      {
       "en": "Milestones count from the start day; set the exam date and move them back from it.",
       "fr": "Les étapes clés se calculent à partir du jour de début ; fixe la date de l’examen et décale-les à rebours à partir de là.",
-      "it": "Le tappe contano dal giorno di inizio; fissa la data dell'esame e spostale a ritroso da lì."
+      "it": "Le tappe contano dal giorno di inizio; fissa la data dell'esame e spostale a ritroso da lì.",
+      "zh": "里程碑基于起始日计算，定好考试日期后再相应往前倒推调整。"
      }
     ],
     "makeItYours": [
      {
       "en": "One project per subject, with the same sections, keeps revision honest.",
       "fr": "Un projet par matière, avec les mêmes sections, permet une révision honnête.",
-      "it": "Un progetto per materia, con le stesse sezioni, rende il ripasso onesto."
+      "it": "Un progetto per materia, con le stesse sezioni, rende il ripasso onesto.",
+      "zh": "每门科目单独建一个结构相同的项目，复习进度更直观。"
      },
      {
       "en": "Shorten the blocks if you work better in short bursts; the Pomodoro guide shows how.",
       "fr": "Raccourcis les blocs si tu travailles mieux par courtes sessions ; le guide de la méthode Pomodoro explique comment faire.",
-      "it": "Accorcia i blocchi se lavori meglio a scatti brevi; la guida al Pomodoro spiega come."
+      "it": "Accorcia i blocchi se lavori meglio a scatti brevi; la guida al Pomodoro spiega come.",
+      "zh": "如果更习惯短时高效冲刺，可缩短单次时长并配合番茄专注使用。"
      },
      {
       "en": "Add a `@revise` label and a saved view for the last two weeks.",
       "fr": "Ajoute une étiquette `@révision` et une vue enregistrée pour les deux dernières semaines.",
-      "it": "Aggiungi un'etichetta `@ripasso` e una vista salvata per le ultime due settimane."
+      "it": "Aggiungi un'etichetta `@ripasso` e una vista salvata per le ultime due settimane.",
+      "zh": "新增 `@复习` 标签和自定义视图，专门盯紧考前两周。"
      }
     ]
    },
@@ -1629,7 +1813,8 @@
      "name": {
       "en": "study",
       "fr": "étude",
-      "it": "studio"
+      "it": "studio",
+      "zh": "学习"
      }
     }
    ],
@@ -1638,7 +1823,8 @@
      "name": {
       "en": "Study plan",
       "fr": "Plan d’étude",
-      "it": "Piano di studio"
+      "it": "Piano di studio",
+      "zh": "学习计划"
      },
      "color": "#db2777",
      "sections": [
@@ -1646,14 +1832,16 @@
        "name": {
         "en": "Weekly rhythm",
         "fr": "Rythme hebdomadaire",
-        "it": "Ritmo settimanale"
+        "it": "Ritmo settimanale",
+        "zh": "每周节奏"
        },
        "tasks": [
         {
          "title": {
           "en": "Study block, new material",
           "fr": "Bloc d’étude, nouveaux sujets",
-          "it": "Blocco di studio, argomenti nuovi"
+          "it": "Blocco di studio, argomenti nuovi",
+          "zh": "新课内容学习时段"
          },
          "due": "+1d",
          "time": "19:00",
@@ -1667,7 +1855,8 @@
          "title": {
           "en": "Practice questions",
           "fr": "Exercices",
-          "it": "Esercizi"
+          "it": "Esercizi",
+          "zh": "刷题与巩固练习"
          },
          "due": "+5d",
          "time": "10:00",
@@ -1683,14 +1872,16 @@
        "name": {
         "en": "Milestones",
         "fr": "Étapes clés",
-        "it": "Tappe"
+        "it": "Tappe",
+        "zh": "关键里程碑"
        },
        "tasks": [
         {
          "title": {
           "en": "Finish the first half of the syllabus",
           "fr": "Terminer la première moitié du programme",
-          "it": "Finire la prima metà del programma"
+          "it": "Finire la prima metà del programma",
+          "zh": "完成考纲前半部分学习"
          },
          "priority": 2,
          "due": "+6w"
@@ -1699,7 +1890,8 @@
          "title": {
           "en": "Full mock exam",
           "fr": "Examen blanc complet",
-          "it": "Simulazione d'esame completa"
+          "it": "Simulazione d'esame completa",
+          "zh": "全真模拟考试"
          },
          "priority": 1,
          "due": "+10w",
@@ -1709,7 +1901,8 @@
          "title": {
           "en": "Exam day",
           "fr": "Jour de l’examen",
-          "it": "Giorno dell'esame"
+          "it": "Giorno dell'esame",
+          "zh": "正式考试日"
          },
          "priority": 1,
          "due": "+12w"
@@ -1741,56 +1934,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Getting Things Done setup",
      "fr": "Configuration Getting Things Done",
-     "it": "Configurazione Getting Things Done"
+     "it": "Configurazione Getting Things Done",
+     "zh": "GTD 体系配置"
     },
     "summary": {
      "en": "Contexts, a waiting-for list and a someday list, ready for the GTD method in a few minutes.",
      "fr": "Des contextes, une liste \"en attente\" et une liste \"un jour\", prêts pour la méthode GTD en quelques minutes.",
-     "it": "Contesti, una lista delle attese e una lista \"un giorno\", pronti per il metodo GTD in pochi minuti."
+     "it": "Contesti, una lista delle attese e una lista \"un giorno\", pronti per il metodo GTD in pochi minuti.",
+     "zh": "几分钟配好情境标签、等待清单和未来也许清单，直接上手 GTD 工作法。"
     },
     "description": {
      "en": "Getting Things Done works with any tool that has an inbox, contexts and lists. In OpenTodo, contexts are [labels](https://open-todo.app/docs/labels-and-filters/) and each list is a saved filter.\n\nThe template creates the [labels](https://open-todo.app/docs/labels-and-filters/) `@home`, `@computer`, `@phone`, `@errand`, `@waiting` and `@someday`, a GTD project with sections for next actions, waiting-for and someday, and a weekly reminder to check every project for a next action.\n\nCreate views like `@phone & !@waiting` for the moments you have only your phone. [Saved views](https://open-todo.app/docs/views/) can be pinned to the sidebar with live counts.",
      "fr": "Getting Things Done fonctionne avec n’importe quel outil disposant d’une boîte de réception, de contextes et de listes. Dans OpenTodo, les contextes sont des [étiquettes](https://open-todo.app/docs/labels-and-filters/) et chaque liste est un filtre enregistré.\n\nCe modèle crée les [étiquettes](https://open-todo.app/docs/labels-and-filters/) `@maison`, `@ordinateur`, `@téléphone`, `@courses`, `@en-attente` et `@un-jour`, un projet GTD doté des sections actions suivantes, en attente et un jour, ainsi qu’un rappel hebdomadaire pour vérifier que chaque projet possède une action suivante.\n\nCrée des vues telles que `@téléphone & !@en-attente` pour les moments où tu n’as que ton téléphone. Les [vues enregistrées](https://open-todo.app/docs/views/) peuvent être épinglées dans la barre latérale avec les compteurs mis à jour.\n",
-     "it": "Getting Things Done funziona con qualsiasi strumento che abbia una inbox, dei contesti e delle liste. In OpenTodo i contesti sono [etichette](https://open-todo.app/docs/labels-and-filters/) e ogni lista è un filtro salvato.\n\nIl modello crea le [etichette](https://open-todo.app/docs/labels-and-filters/) `@casa`, `@computer`, `@telefono`, `@commissione`, `@in-attesa` e `@un-giorno`, un progetto GTD con le sezioni prossime azioni, in attesa e un giorno, e un promemoria settimanale per controllare che ogni progetto abbia una prossima azione.\n\nCrea viste come `@telefono & !@in-attesa` per i momenti in cui hai solo il telefono. Le [viste salvate](https://open-todo.app/docs/views/) si possono fissare nella barra laterale con i conteggi aggiornati.\n"
+     "it": "Getting Things Done funziona con qualsiasi strumento che abbia una inbox, dei contesti e delle liste. In OpenTodo i contesti sono [etichette](https://open-todo.app/docs/labels-and-filters/) e ogni lista è un filtro salvato.\n\nIl modello crea le [etichette](https://open-todo.app/docs/labels-and-filters/) `@casa`, `@computer`, `@telefono`, `@commissione`, `@in-attesa` e `@un-giorno`, un progetto GTD con le sezioni prossime azioni, in attesa e un giorno, e un promemoria settimanale per controllare che ogni progetto abbia una prossima azione.\n\nCrea viste come `@telefono & !@in-attesa` per i momenti in cui hai solo il telefono. Le [viste salvate](https://open-todo.app/docs/views/) si possono fissare nella barra laterale con i conteggi aggiornati.\n",
+     "zh": "GTD（搞定）工作法适用于任何支持收件箱、情境和清单的工具。在应用中，情境就是[标签](https://open-todo.app/docs/labels-and-filters/)，各类清单则可通过保存筛选视图实现。\n\n此模板会创建 `@家`、`@电脑`、`@手机`、`@外出`、`@等待中` 和 `@以后再说` 标签，新建一个包含「下一步行动」「等待中」「以后再说」分组的 GTD 项目，并附带每周一次检查各项目下一步行动的提醒。\n\n你可以创建像 `@手机 & !@等待中` 这样的筛选视图，方便手边只有手机时查看。[自定义视图](https://open-todo.app/docs/views/)支持固定到侧栏并实时显示计数。"
     },
     "howToUse": [
      {
       "en": "Start the template; it creates the labels, the GTD project and its sections.",
       "fr": "Lance le modèle ; crée les étiquettes, le projet GTD et ses sections.",
-      "it": "Avvia il modello; crea le etichette, il progetto GTD e le sue sezioni."
+      "it": "Avvia il modello; crea le etichette, il progetto GTD e le sue sezioni.",
+      "zh": "启用模板后，会自动创建常用标签、GTD 项目及对应分组。"
      },
      {
       "en": "Save the views the guide suggests, such as `@phone & !@waiting`, and pin them to the sidebar.",
       "fr": "Enregistre les vues suggérées par le guide, telles que `@téléphone & !@en-attente`, et épingle-les dans la barre latérale.",
-      "it": "Salva le viste suggerite dalla guida, come `@telefono & !@in-attesa`, e fissale nella barra laterale."
+      "it": "Salva le viste suggerite dalla guida, come `@telefono & !@in-attesa`, e fissale nella barra laterale.",
+      "zh": "按需保存如 `@手机 & !@等待中` 的自定义视图，并固定到侧边栏。"
      },
      {
       "en": "Every Friday, the review task asks you to check each project for a next action.",
       "fr": "Chaque vendredi, l’activité de révision te demande de vérifier que chaque projet possède une action suivante.",
-      "it": "Ogni venerdì l'attività di revisione ti chiede di controllare che ogni progetto abbia una prossima azione."
+      "it": "Ogni venerdì l'attività di revisione ti chiede di controllare che ogni progetto abbia una prossima azione.",
+      "zh": "每周五的回顾任务会提醒你逐项检查每个项目是否都有明确的下一步行动。"
      }
     ],
     "makeItYours": [
      {
       "en": "Rename the contexts to the places you actually work: `@office`, `@workshop`, `@town`.",
       "fr": "Renomme les contextes avec les lieux où tu travailles réellement : `@bureau`, `@atelier`, `@centre`.",
-      "it": "Rinomina i contesti con i luoghi dove lavori davvero: `@ufficio`, `@laboratorio`, `@centro`."
+      "it": "Rinomina i contesti con i luoghi dove lavori davvero: `@ufficio`, `@laboratorio`, `@centro`.",
+      "zh": "把情境标签改成你真实的工作与生活场景，例如 `@办公室`、`@实验室`、`@市区`。"
      },
      {
       "en": "Delete the sections you do not use; a smaller system is one you keep.",
       "fr": "Supprime les sections dont tu ne te sers pas : un système plus petit est un système que tu maintiens plus facilement.",
-      "it": "Elimina le sezioni che non usi: un sistema più piccolo è uno che mantieni."
+      "it": "Elimina le sezioni che non usi: un sistema più piccolo è uno che mantieni.",
+      "zh": "删掉用不上的分组，系统越精简越容易坚持。"
      },
      {
       "en": "Give the review task a time that fits your week.",
       "fr": "Programme l’activité de révision à un horaire adapté à ta semaine.",
-      "it": "Dai all'attività di revisione un orario adatto alla tua settimana."
+      "it": "Dai all'attività di revisione un orario adatto alla tua settimana.",
+      "zh": "把每周回顾任务调整到最适合你节奏的时间。"
      }
     ]
    },
@@ -1799,42 +2002,48 @@
      "name": {
       "en": "home",
       "fr": "maison",
-      "it": "casa"
+      "it": "casa",
+      "zh": "家"
      }
     },
     {
      "name": {
       "en": "computer",
       "fr": "ordinateur",
-      "it": "computer"
+      "it": "computer",
+      "zh": "电脑"
      }
     },
     {
      "name": {
       "en": "phone",
       "fr": "téléphone",
-      "it": "telefono"
+      "it": "telefono",
+      "zh": "手机"
      }
     },
     {
      "name": {
       "en": "errand",
       "fr": "courses",
-      "it": "commissione"
+      "it": "commissione",
+      "zh": "外出"
      }
     },
     {
      "name": {
       "en": "waiting",
       "fr": "en-attente",
-      "it": "in-attesa"
+      "it": "in-attesa",
+      "zh": "等待中"
      }
     },
     {
      "name": {
       "en": "someday",
       "fr": "un-jour",
-      "it": "un-giorno"
+      "it": "un-giorno",
+      "zh": "以后再说"
      }
     }
    ],
@@ -1843,7 +2052,8 @@
      "name": {
       "en": "GTD",
       "fr": "GTD",
-      "it": "GTD"
+      "it": "GTD",
+      "zh": "GTD"
      },
      "color": "#2563eb",
      "sections": [
@@ -1851,14 +2061,16 @@
        "name": {
         "en": "Next actions",
         "fr": "Actions suivantes",
-        "it": "Prossime azioni"
+        "it": "Prossime azioni",
+        "zh": "下一步行动"
        },
        "tasks": [
         {
          "title": {
           "en": "Call the bank about the new card",
           "fr": "Appeler la banque pour la nouvelle carte",
-          "it": "Chiamare la banca per la nuova carta"
+          "it": "Chiamare la banca per la nuova carta",
+          "zh": "致电银行咨询新卡进度"
          },
          "labels": [
           2
@@ -1868,7 +2080,8 @@
          "title": {
           "en": "Update the budget spreadsheet",
           "fr": "Mettre à jour le tableau du budget",
-          "it": "Aggiornare il foglio del budget"
+          "it": "Aggiornare il foglio del budget",
+          "zh": "更新月度预算表"
          },
          "estimate": 30,
          "labels": [
@@ -1879,7 +2092,8 @@
          "title": {
           "en": "Pick up the dry cleaning",
           "fr": "Récupérer les vêtements au pressing",
-          "it": "Ritirare i vestiti in lavanderia"
+          "it": "Ritirare i vestiti in lavanderia",
+          "zh": "去干洗店取衣服"
          },
          "labels": [
           3
@@ -1889,7 +2103,8 @@
          "title": {
           "en": "Fix the squeaky door",
           "fr": "Réparer la porte qui grince",
-          "it": "Sistemare la porta che cigola"
+          "it": "Sistemare la porta che cigola",
+          "zh": "修理吱呀作响的门轴"
          },
          "labels": [
           0
@@ -1901,14 +2116,16 @@
        "name": {
         "en": "Waiting for",
         "fr": "En attente",
-        "it": "In attesa"
+        "it": "In attesa",
+        "zh": "等待中"
        },
        "tasks": [
         {
          "title": {
           "en": "Quote from the electrician",
           "fr": "Devis de l’électricien",
-          "it": "Preventivo dell'elettricista"
+          "it": "Preventivo dell'elettricista",
+          "zh": "等待电工报价"
          },
          "due": "+1w",
          "labels": [
@@ -1919,7 +2136,8 @@
          "title": {
           "en": "Reply from Sam about the venue",
           "fr": "Réponse de Sam concernant le local",
-          "it": "Risposta di Sam sul locale"
+          "it": "Risposta di Sam sul locale",
+          "zh": "等待小山回复场地确认"
          },
          "due": "+3d",
          "labels": [
@@ -1932,14 +2150,16 @@
        "name": {
         "en": "Someday / maybe",
         "fr": "Un jour / peut-être",
-        "it": "Un giorno / forse"
+        "it": "Un giorno / forse",
+        "zh": "以后再说"
        },
        "tasks": [
         {
          "title": {
           "en": "Learn to make sourdough",
           "fr": "Apprendre à faire du pain au levain",
-          "it": "Imparare a fare il pane con il lievito madre"
+          "it": "Imparare a fare il pane con il lievito madre",
+          "zh": "学做天然酵母面包"
          },
          "labels": [
           5
@@ -1949,7 +2169,8 @@
          "title": {
           "en": "Plan a trip to Japan",
           "fr": "Organiser un voyage au Japon",
-          "it": "Organizzare un viaggio in Giappone"
+          "it": "Organizzare un viaggio in Giappone",
+          "zh": "计划一次日本旅行"
          },
          "labels": [
           5
@@ -1963,7 +2184,8 @@
      "name": {
       "en": "Projects list",
       "fr": "Liste des projets",
-      "it": "Elenco dei progetti"
+      "it": "Elenco dei progetti",
+      "zh": "项目总览"
      },
      "color": "#7c3aed",
      "tasks": [
@@ -1971,7 +2193,8 @@
        "title": {
         "en": "Review every project for a next action",
         "fr": "Vérifier que chaque projet possède une action suivante",
-        "it": "Controllare che ogni progetto abbia una prossima azione"
+        "it": "Controllare che ogni progetto abbia una prossima azione",
+        "zh": "逐项检查每个项目的下一步行动"
        },
        "due": "+0d",
        "recurrence": "every week",
@@ -2002,56 +2225,66 @@
    "languages": [
     "en",
     "fr",
-    "it"
+    "it",
+    "zh"
    ],
    "text": {
     "title": {
      "en": "Weekly review",
      "fr": "Revue hebdomadaire",
-     "it": "Revisione settimanale"
+     "it": "Revisione settimanale",
+     "zh": "每周回顾"
     },
     "summary": {
      "en": "A thirty-minute Friday ritual that empties your inboxes, looks back at the week and plans the next one.",
      "fr": "Un rituel du vendredi de trente minutes pour vider les boîtes de réception, faire le bilan de la semaine et planifier la suivante.",
-     "it": "Un rituale del venerdì di trenta minuti che svuota le inbox, guarda indietro alla settimana e pianifica la prossima."
+     "it": "Un rituale del venerdì di trenta minuti che svuota le inbox, guarda indietro alla settimana e pianifica la prossima.",
+     "zh": "每周五花 30 分钟清空收件箱、复盘本周并规划下周重点。"
     },
     "description": {
      "en": "A weekly review keeps a task list trustworthy. Once a week you get everything out of your head, look at what happened, and decide what matters next.\n\nThis template gives you a project with three sections that repeat [every Friday](https://open-todo.app/docs/recurrence/). Each task carries a small estimate, so the whole review fits in about thirty minutes on the [Day and Week calendars](https://open-todo.app/docs/time-blocking/).\n\nPair it with a saved view such as `@review & due <= today`, pinned to the sidebar, and you have a review dashboard in one click. The [filters guide](https://open-todo.app/docs/filters/) explains the query language.",
      "fr": "Une revue hebdomadaire garantit la fiabilité d’une liste de tâches. Une fois par semaine, tu te vides la tête, tu examines ce qui s’est passé et tu décides de ce qui compte maintenant.\n\nCe modèle te fournit un projet avec trois sections qui se répètent [chaque vendredi](https://open-todo.app/docs/recurrence/). Chaque tâche comporte une petite estimation, de sorte que l’ensemble de la revue prend environ trente minutes dans les [calendriers quotidien et hebdomadaire](https://open-todo.app/docs/time-blocking/).\n\nAssocie-le à une vue enregistrée telle que `@revue & due <= today`, épinglée dans la barre latérale, et tu obtiendras un tableau de bord de revue en un clic. Le [guide des filtres](https://open-todo.app/docs/filters/) explique le langage des requêtes.\n",
-     "it": "Una revisione settimanale mantiene affidabile una lista di attività. Una volta a settimana togli tutto dalla testa, guardi cosa è successo e decidi cosa conta adesso.\n\nQuesto modello ti dà un progetto con tre sezioni che si ripetono [ogni venerdì](https://open-todo.app/docs/recurrence/). Ogni attività ha una piccola stima, così l'intera revisione sta in circa trenta minuti nei [calendari giornaliero e settimanale](https://open-todo.app/docs/time-blocking/).\n\nAbbinalo a una vista salvata come `@revisione & due <= today`, fissata nella barra laterale, e hai una dashboard di revisione a un clic. La [guida ai filtri](https://open-todo.app/docs/filters/) spiega il linguaggio delle query.\n"
+     "it": "Una revisione settimanale mantiene affidabile una lista di attività. Una volta a settimana togli tutto dalla testa, guardi cosa è successo e decidi cosa conta adesso.\n\nQuesto modello ti dà un progetto con tre sezioni che si ripetono [ogni venerdì](https://open-todo.app/docs/recurrence/). Ogni attività ha una piccola stima, così l'intera revisione sta in circa trenta minuti nei [calendari giornaliero e settimanale](https://open-todo.app/docs/time-blocking/).\n\nAbbinalo a una vista salvata come `@revisione & due <= today`, fissata nella barra laterale, e hai una dashboard di revisione a un clic. La [guida ai filtri](https://open-todo.app/docs/filters/) spiega il linguaggio delle query.\n",
+     "zh": "每周回顾能让你的任务系统长期保持可信。每周抽空一次，把脑中零散的事项清出来，回顾过去一周的完成情况，再选定下周真正重要的事。\n\n此模板创建一个按[每周五循环](https://open-todo.app/docs/recurrence/)的三阶段项目，每步都带有简短耗时预估，整体约 30 分钟，正好放进[日或周日历](https://open-todo.app/docs/time-blocking/)。\n\n搭配固定在侧栏的回顾筛选视图，周五一键即可开始复盘。筛选写法可参考[筛选指南](https://open-todo.app/docs/filters/)。"
     },
     "howToUse": [
      {
       "en": "Start the template; the review repeats every Friday with small estimates, about thirty minutes in all.",
       "fr": "Lance le modèle ; la revue se répète chaque vendredi avec de petites estimations, environ trente minutes au total.",
-      "it": "Avvia il modello; la revisione si ripete ogni venerdì con piccole stime, circa trenta minuti in tutto."
+      "it": "Avvia il modello; la revisione si ripete ogni venerdì con piccole stime, circa trenta minuti in tutto.",
+      "zh": "启用模板后，回顾清单每周五自动循环，总计约 30 分钟。"
      },
      {
       "en": "Save a view `@review & due <= today` and pin it: on Friday it is your checklist.",
       "fr": "Enregistre une vue `@revue & due <= today` et épingle-la : le vendredi, c’est ta liste de contrôle.",
-      "it": "Salva una vista `@revisione & due <= today` e fissala: il venerdì è la tua lista di controllo."
+      "it": "Salva una vista `@revisione & due <= today` e fissala: il venerdì è la tua lista di controllo.",
+      "zh": "按「清零」「复盘」「规划」三个分组依次完成即可。"
      },
      {
       "en": "Work through the three sections in order: get clear, look back, look ahead.",
       "fr": "Suis les trois sections dans l’ordre : vider la tête, faire le bilan, regarder vers l’avenir.",
-      "it": "Segui le tre sezioni in ordine: fare chiarezza, guardare indietro, guardare avanti."
+      "it": "Segui le tre sezioni in ordine: fare chiarezza, guardare indietro, guardare avanti.",
+      "zh": "可保存回顾标签的筛选视图并固定到侧栏，每周五一键打开。"
      }
     ],
     "makeItYours": [
      {
       "en": "Move it to the day your week actually ends.",
       "fr": "Déplace-la au jour où se termine réellement ta semaine.",
-      "it": "Spostala al giorno in cui finisce davvero la tua settimana."
+      "it": "Spostala al giorno in cui finisce davvero la tua settimana.",
+      "zh": "把循环日改到你习惯收尾一周的那一天。"
      },
      {
       "en": "Add your own inboxes to the first section: a notebook, a chat app, a desk drawer.",
       "fr": "Ajoute tes boîtes de réception à la première section : un carnet, une messagerie, un tiroir de bureau.",
-      "it": "Aggiungi le tue inbox alla prima sezione: un quaderno, una chat, un cassetto della scrivania."
+      "it": "Aggiungi le tue inbox alla prima sezione: un quaderno, una chat, un cassetto della scrivania.",
+      "zh": "在「清零」分组补充你平时常用的临时收集处，比如笔记本或聊天收藏。"
      },
      {
       "en": "Cut anything that does not earn its minutes after a month.",
       "fr": "Au bout d’un mois, supprime ce qui ne mérite pas d’y consacrer du temps.",
-      "it": "Dopo un mese, togli quello che non vale i suoi minuti."
+      "it": "Dopo un mese, togli quello che non vale i suoi minuti.",
+      "zh": "坚持一个月后，果断删掉对你不产生价值的多余步骤。"
      }
     ]
    },
@@ -2060,7 +2293,8 @@
      "name": {
       "en": "review",
       "fr": "revue",
-      "it": "revisione"
+      "it": "revisione",
+      "zh": "回顾"
      }
     }
    ],
@@ -2069,7 +2303,8 @@
      "name": {
       "en": "Weekly review",
       "fr": "Revue hebdomadaire",
-      "it": "Revisione settimanale"
+      "it": "Revisione settimanale",
+      "zh": "每周回顾"
      },
      "color": "#059669",
      "sections": [
@@ -2077,14 +2312,16 @@
        "name": {
         "en": "Get clear",
         "fr": "Vider la tête",
-        "it": "Fare chiarezza"
+        "it": "Fare chiarezza",
+        "zh": "清零整理"
        },
        "tasks": [
         {
          "title": {
           "en": "Empty the inbox",
           "fr": "Vider la boîte de réception",
-          "it": "Svuotare la inbox"
+          "it": "Svuotare la inbox",
+          "zh": "清空所有收件箱"
          },
          "due": "+0d",
          "time": "16:00",
@@ -2098,21 +2335,24 @@
            "title": {
             "en": "Paper notes and receipts",
             "fr": "Notes papier et reçus",
-            "it": "Appunti di carta e scontrini"
+            "it": "Appunti di carta e scontrini",
+            "zh": "纸质便签与票据"
            }
           },
           {
            "title": {
             "en": "Email flagged for follow-up",
             "fr": "E-mails marqués à suivre",
-            "it": "Email segnate da seguire"
+            "it": "Email segnate da seguire",
+            "zh": "标记待跟进的邮件"
            }
           },
           {
            "title": {
             "en": "Inbox in OpenTodo",
             "fr": "Boîte de réception OpenTodo",
-            "it": "Inbox di OpenTodo"
+            "it": "Inbox di OpenTodo",
+            "zh": "日程应用收件箱"
            }
           }
          ]
@@ -2121,7 +2361,8 @@
          "title": {
           "en": "Close open loops from meetings",
           "fr": "Finaliser les points en suspend des réunions",
-          "it": "Chiudere i punti aperti delle riunioni"
+          "it": "Chiudere i punti aperti delle riunioni",
+          "zh": "整理本周会议留下的未决事项"
          },
          "due": "+0d",
          "recurrence": "every friday",
@@ -2136,14 +2377,16 @@
        "name": {
         "en": "Look back",
         "fr": "Faire le bilan",
-        "it": "Guardare indietro"
+        "it": "Guardare indietro",
+        "zh": "复盘本周"
        },
        "tasks": [
         {
          "title": {
           "en": "Skim what you completed this week",
           "fr": "Parcourir ce que tu as accompli cette semaine",
-          "it": "Scorrere cosa hai completato questa settimana"
+          "it": "Scorrere cosa hai completato questa settimana",
+          "zh": "快速浏览本周已完成的事项"
          },
          "due": "+0d",
          "recurrence": "every friday",
@@ -2156,7 +2399,8 @@
          "title": {
           "en": "Reschedule or drop anything overdue",
           "fr": "Replanifier ou abandonner ce qui est en retard",
-          "it": "Ripianificare o lasciar perdere ciò che è scaduto"
+          "it": "Ripianificare o lasciar perdere ciò che è scaduto",
+          "zh": "重新排期或放弃已逾期任务"
          },
          "due": "+0d",
          "recurrence": "every friday",
@@ -2171,14 +2415,16 @@
        "name": {
         "en": "Look ahead",
         "fr": "Regarder vers l’avenir",
-        "it": "Guardare avanti"
+        "it": "Guardare avanti",
+        "zh": "规划下周"
        },
        "tasks": [
         {
          "title": {
           "en": "Check next week's calendar",
           "fr": "Vérifier le calendrier de la semaine prochaine",
-          "it": "Controllare il calendario della prossima settimana"
+          "it": "Controllare il calendario della prossima settimana",
+          "zh": "查看下周日历与固定安排"
          },
          "due": "+0d",
          "recurrence": "every friday",
@@ -2191,7 +2437,8 @@
          "title": {
           "en": "Pick three priorities for next week",
           "fr": "Choisir trois priorités pour la semaine prochaine",
-          "it": "Scegliere tre priorità per la prossima settimana"
+          "it": "Scegliere tre priorità per la prossima settimana",
+          "zh": "选出下周最重要的三件事"
          },
          "priority": 1,
          "due": "+0d",

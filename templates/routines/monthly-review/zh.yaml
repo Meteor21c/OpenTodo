@@ -1,0 +1,5 @@
+# 每月回顾: Simplified Chinese text for templates/routines/monthly-review/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-b86adf551d28
+title: "每月回顾"
+summary: "每月 1 号，按「每周回顾」模板自动创建一个回顾项目。"
+description: "定期回顾能让任务清单始终保持可信。每月 1 号 09:00，这个例行流程会按模板库中的「每周回顾」模板自动建立一个项目，从当天起排好各分组与检查项。\n\n如果你更喜欢按周复盘，可以在「触发条件」卡片中改成每周固定某一天。"

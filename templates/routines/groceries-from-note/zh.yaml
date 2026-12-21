@@ -1,0 +1,7 @@
+# 笔记转采购清单: Simplified Chinese text for templates/routines/groceries-from-note/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-877ea84023de
+title: "笔记转采购清单"
+summary: "每周五 17:00，把采购笔记中的每一行自动转为任务。"
+description: "在一个项目的笔记里随手记下需要买的东西，每行一项。每周五 17:00，这个例行流程会自动读取笔记，并在你的采买项目中为每一行创建一条任务，方便周末采购。\n\n列表符号和复选框会自动去除。买完后可以清空笔记，或保留常用常备清单。"
+ask.list.suggest: "采购清单"
+ask.into.suggest: "日常采购"

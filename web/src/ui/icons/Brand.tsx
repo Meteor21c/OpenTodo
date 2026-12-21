@@ -44,5 +44,6 @@ export function BrandMark({ size = 24, variant = 'mono', title, className }: Bra
 
 /** The product name as text in the strong tone: it renders with the page's font and is never translated. */
 export function BrandWordmark({ className }: { className?: string }) {
-  return <span className={`font-semibold text-strong${className ? ` ${className}` : ''}`} data-brand-wordmark>OpenTodo</span>
+  const name = import.meta.env.VITE_METEOR_STABLE === '1' ? '流星日程' : 'OpenTodo'
+  return <span className={`font-semibold text-strong${className ? ` ${className}` : ''}`} data-brand-wordmark>{name}</span>
 }

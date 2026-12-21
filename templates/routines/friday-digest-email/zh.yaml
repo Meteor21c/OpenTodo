@@ -1,0 +1,7 @@
+# 周五邮件摘要: Simplified Chinese text for templates/routines/friday-digest-email/routine.yaml (templates/README.md, "Routine templates").
+sourceHash: sha-926c1534c942
+title: "周五邮件摘要"
+summary: "每周五 16:00，将本周完成的任务列表发送到你的邮箱。"
+description: "每周五下午，这个例行流程会汇总你本周完成的所有任务，统计总数并发送到你的邮箱，方便每周复盘或撰写周报。\n\n此流程需要服务器已配置发件服务且你的邮箱已验证；如果没有配置邮件，可将「给我发邮件」替换为「通知我」。"
+steps.2.in.template: "本周已完成 {b} 项任务：\n{a}"
+steps.3.in.subject: "你的本周小结"

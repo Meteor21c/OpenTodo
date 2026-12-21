@@ -1,10 +1,13 @@
 import { Button, Dialog, Skeleton } from '../../ui'
 import { EnglishGuideNote } from './EnglishGuideNote'
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import { lazy } from '../../lib/lazy'
 import { loadHelp, type HelpBundle } from '../../lib/help'
 import { navigate } from '../router'
 import { HelpContent } from './HelpContent'
 import { t } from '../../lib/i18n'
+
+const MeteorHelpPanel = lazy(() => import('../meteor/MeteorHelp').then((m) => ({ default: m.MeteorHelpPanel })))
 
 /**
  * Contextual help (OpenSpec change `user-documentation`, design D5): the guide
@@ -13,6 +16,13 @@ import { t } from '../../lib/i18n'
  * mounted, so closing the panel returns to it exactly as it was.
  */
 export function HelpPanel({ screen, trigger, onClose }: { screen: string; trigger: HTMLElement | null; onClose: () => void }) {
+  if (import.meta.env.VITE_METEOR_STABLE === '1') {
+    return <Suspense fallback={null}><MeteorHelpPanel screen={screen} trigger={trigger} onClose={onClose} /></Suspense>
+  }
+  return <StandardHelpPanel screen={screen} trigger={trigger} onClose={onClose} />
+}
+
+function StandardHelpPanel({ screen, trigger, onClose }: { screen: string; trigger: HTMLElement | null; onClose: () => void }) {
   const [bundle, setBundle] = useState<HelpBundle | null>(null)
   const [failed, setFailed] = useState(false)
   const [at, setAt] = useState<{ slug: string; anchor?: string } | null>(null)
