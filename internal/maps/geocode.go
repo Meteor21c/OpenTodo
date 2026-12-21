@@ -34,6 +34,12 @@ var photonLangs = map[string]bool{"en": true, "de": true, "fr": true}
 // Search sends the typed text to the geocoder and returns up to limit results.
 // Searches are never cached: what one user typed is not kept on disk.
 func (s *Service) Search(ctx context.Context, q, lang string, limit int) ([]Result, error) {
+	return s.SearchWithBias(ctx, q, lang, limit, nil, nil)
+}
+
+// SearchWithBias sends the typed text to the geocoder with optional coordinate
+// proximity bias (Photon's lat/lon parameters) and returns up to limit results.
+func (s *Service) SearchWithBias(ctx context.Context, q, lang string, limit int, biasLat, biasLon *float64) ([]Result, error) {
 	e, err := s.enabled(ctx)
 	if err != nil {
 		return nil, err
@@ -48,6 +54,10 @@ func (s *Service) Search(ctx context.Context, q, lang string, limit int) ([]Resu
 	v := url.Values{"q": {q}, "limit": {strconv.Itoa(limit)}}
 	if photonLangs[lang] {
 		v.Set("lang", lang)
+	}
+	if biasLat != nil && biasLon != nil && location.ValidLat(*biasLat) && location.ValidLon(*biasLon) {
+		v.Set("lat", strconv.FormatFloat(*biasLat, 'f', 6, 64))
+		v.Set("lon", strconv.FormatFloat(*biasLon, 'f', 6, 64))
 	}
 	return s.photon(ctx, strings.TrimRight(e.GeocoderURL, "/")+"/api?"+v.Encode())
 }

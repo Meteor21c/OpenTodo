@@ -9,6 +9,7 @@ import { MAX_BLOCKED_BY, reaches } from './dependencies'
 import { readJSON, writeJSON } from './deviceStorage'
 import { uuid } from './ids'
 import { labelKey, LABEL_PALETTE } from './labels'
+import { makeLocation } from './locations'
 import { readScheduleLink, serializeScheduleLink, wouldAnchorCycle, type ScheduleLink } from './meteorLinks'
 import type { ReviewedDraft } from './meteorMatch'
 import {
@@ -32,6 +33,22 @@ import { preferredPlacement } from './userPrefs'
 import { Partition, projectsIn, readWorkspaceState, workspaceIdFor } from './workspaces'
 
 const CAPTURE_ZONE = 'Asia/Shanghai'
+
+export type CaptureWriteScope =
+  | { kind: 'all' }
+  | { kind: 'project'; projectId: string }
+  | { kind: 'collab' }
+
+export function isTaskWritableInScope(
+  task: Pick<Task, 'project_id'>,
+  memberships: Map<string, Membership>,
+  writeScope?: CaptureWriteScope,
+): boolean {
+  if (!canEditTask(task, memberships)) return false
+  if (!writeScope || writeScope.kind === 'all') return true
+  if (writeScope.kind === 'project') return task.project_id === writeScope.projectId
+  return !!task.project_id && memberships.has(task.project_id)
+}
 
 export interface CapturePrefs {
   autoClassify: boolean
@@ -101,11 +118,14 @@ export function resolveCaptureReminder(t: CaptureTask): ResolvedCaptureReminder 
   return { at: null, ms: null, absolute: false }
 }
 
-export function captureError(t: CaptureTask): string {
+export function captureError(t: CaptureTask, writeScope?: CaptureWriteScope): string {
   if (!t.title.trim()) return '请填写事项名称。'
+  if (writeScope?.kind === 'collab' && (!t.projectId || !t.shared)) return '协作入口仅操作共享协作项目，请先为事项选择一个可编辑的共享项目。'
+  if (writeScope?.kind === 'project' && t.projectId !== writeScope.projectId) return '当前项目界面仅可向本项目添加事项。'
   if (t.due && !captureDue(t.due, t.zone)) return '请检查日期、时间和时区。'
   if (t.deadline && (t.deadline.length !== 10 || !captureDue(t.deadline))) return '请检查截止日期。'
   if (t.assigneeId && !t.projectId) return '请先选择共享项目。'
+  if (t.locationState === 'pending' && t.locationQuery?.trim()) return '请先确认或关闭识别到的地点后再保存。'
   if (t.project.trim().length > 48) return '分类名称最多 48 个字符。'
   if (typeof t.reminderAt === 'string' && t.reminderAt.trim()) {
     if (parseAbsoluteReminderAt(t.reminderAt.trim(), t.zone || CAPTURE_ZONE) === null) return '请检查提醒日期和时间。'
@@ -121,11 +141,13 @@ export class TargetChanged extends Error {}
 
 /** Recheck the visible destination immediately before the batch. Archived,
  * transferred or newly shared projects require another explicit review. */
-async function verifyDestinations(tasks: readonly CaptureTask[], expectedScope?: string) {
-  if (!expectedScope && !tasks.some(t => t.projectId || t.assigneeId)) return
+async function verifyDestinations(tasks: readonly CaptureTask[], expectedScope?: string, writeScope?: CaptureWriteScope) {
+  if (!expectedScope && !writeScope && !tasks.some(t => t.projectId || t.assigneeId)) return
   const state = await readWorkspaceState()
   const me = await currentUserId()
   if (expectedScope && JSON.stringify([me, state.current, !!state.all]) !== expectedScope) throw new DestinationChanged()
+  if (writeScope?.kind === 'project' && tasks.some(t => t.projectId !== writeScope.projectId)) throw new DestinationChanged()
+  if (writeScope?.kind === 'collab' && tasks.some(t => !t.projectId || !t.shared)) throw new DestinationChanged()
   if (!tasks.some(t => t.projectId)) return
   const projects = projectsIn(state, await db.projects.toArray())
   const memberships = await membershipMap()
@@ -235,6 +257,10 @@ async function planCaptureCreates(
         if (t.waitingFor?.trim()) c.patch.waiting_for = t.waitingFor.trim().slice(0, 80)
         if (!t.due) c.patch.wait_group = t.waitGroup?.trim() || DEFAULT_WAIT_GROUP
         else if (t.waitGroup?.trim()) c.patch.wait_group = t.waitGroup.trim()
+        if (t.locationState === 'confirmed' && t.resolvedLocation) {
+          const loc = makeLocation(t.resolvedLocation)
+          if (loc) c.patch.location = loc
+        }
         if (t.shared && t.collabUrgentPush && me) c.patch.urgent_push = createUrgentPush(me, now)
 
         const link: ScheduleLink = {}
@@ -319,6 +345,7 @@ async function planCaptureUpdates(
   now: number,
   deviceId: string,
   me: string | null,
+  writeScope?: CaptureWriteScope,
 ): Promise<{ updateChanges: ProposedChange[]; cascaded: number; updatedUrgents: Array<{ id: string; fireAt: number }> }> {
   const updateChanges: ProposedChange[] = []
   const updatedUrgents: Array<{ id: string; fireAt: number }> = []
@@ -328,7 +355,7 @@ async function planCaptureUpdates(
   for (const { item } of readyUpdates) {
     const live = byId.get(item.matchedTaskId!)
     const snap = item.matchedSnapshot
-    if (!live || live.deleted_at || live.completed_at || !canEditTask(live, memberships)) throw new TargetChanged()
+    if (!live || live.deleted_at || live.completed_at || !isTaskWritableInScope(live, memberships, writeScope)) throw new TargetChanged()
     if (snap && (live.title !== snap.title || live.description !== snap.description || !sameDueValue(live.due, snap.due))) throw new TargetChanged()
 
     const t = item.task
@@ -341,6 +368,10 @@ async function planCaptureUpdates(
     if (t.deadline && t.deadline !== (live.deadline ?? '')) patch.deadline = t.deadline
     if (t.notes.trim() !== live.description.trim()) patch.description = t.notes.trim()
     if (t.waitingFor !== undefined && t.waitingFor !== (live.waiting_for ?? '')) patch.waiting_for = t.waitingFor.trim().slice(0, 80)
+    if (t.locationState === 'confirmed' && t.resolvedLocation) {
+      const loc = makeLocation(t.resolvedLocation)
+      if (loc) patch.location = loc
+    }
     if (t.project.trim()) {
       const merged = [...new Set([...live.labels, ...labelIds(t)])]
       if (merged.length !== live.labels.length) patch.labels = merged
@@ -387,14 +418,14 @@ async function planCaptureUpdates(
         if (row.taskId === live.id || touchedTaskIds.has(row.taskId)) continue
         const dep = byId.get(row.taskId)
         if (row.kind === 'move' && row.included && row.newDate) {
-          if (!dep || dep.deleted_at || dep.completed_at || !canEditTask(dep, memberships) || !sameDueValue(dep.due, row.storedDue)) continue
+          if (!dep || dep.deleted_at || dep.completed_at || !isTaskWritableInScope(dep, memberships, writeScope) || !sameDueValue(dep.due, row.storedDue)) continue
           const effDate = row.weekendPrompt && row.shiftWeekendEarly ? row.weekendPrompt.prevWorkday : row.newDate
           const depDue = dueFromView(dep.due, { date: effDate, ...(row.oldTime ? { time: row.oldTime } : {}) }, item.reschedulePreview.zone)
           if (dep.recurrence && !dep.series_id && await seriesDateRefusal(dep.id, depDue)) continue
           updateChanges.push({ entity: 'task', entityId: dep.id, patch: { due: depDue } })
           touchedTaskIds.add(dep.id); cascaded++
         } else if (row.kind === 'waiting' && row.clearWaiting) {
-          if (!dep || dep.deleted_at || dep.completed_at || !canEditTask(dep, memberships)) continue
+          if (!dep || dep.deleted_at || dep.completed_at || !isTaskWritableInScope(dep, memberships, writeScope)) continue
           if ((dep.waiting_for ?? '') !== row.storedWaiting || !dep.waiting_for) continue
           updateChanges.push({ entity: 'task', entityId: dep.id, patch: { waiting_for: '' } })
           touchedTaskIds.add(dep.id); cascaded++
@@ -414,6 +445,7 @@ export async function applyCapturePlan(
   items: readonly ReviewedDraft[],
   expectedScope?: string,
   refToTaskId?: ReadonlyMap<string, string>,
+  writeScope?: CaptureWriteScope,
 ): Promise<CapturePlanResult> {
   const readyCreates: IndexedDraft[] = []
   const readyUpdates: IndexedDraft[] = []
@@ -429,9 +461,13 @@ export async function applyCapturePlan(
   if (!readyCreates.length && !readyUpdates.length) {
     return { ids: [], created: 0, updated: 0, cascaded: 0, remaining, label: '没有需要保存的改动', undoId: null }
   }
-  const allTasksForCheck = [...readyCreates.map(x => x.item.task), ...readyUpdates.map(x => x.item.task)]
-  if (allTasksForCheck.some(captureError)) throw new Error('请先检查每条事项。')
-  await verifyDestinations(allTasksForCheck, expectedScope)
+  const createTasks = readyCreates.map(x => x.item.task)
+  const updateTasks = readyUpdates.map(x => x.item.task)
+  if (createTasks.some(t => captureError(t, writeScope)) || updateTasks.some(t => captureError(t))) {
+    throw new Error('请先检查每条事项。')
+  }
+  const allTasksForCheck = [...createTasks, ...updateTasks]
+  await verifyDestinations(createTasks, expectedScope, writeScope)
 
   const state = await readWorkspaceState()
   const memberships = await membershipMap()
@@ -470,7 +506,7 @@ export async function applyCapturePlan(
   const deviceId = await getDeviceId()
   const me = await currentUserId()
   const { createdIds, createChanges, createdUrgents } = await planCaptureCreates(readyCreates, readyUpdates, byId, memberships, labelIds, now, deviceId, me, refToTaskId)
-  const { updateChanges, cascaded, updatedUrgents } = await planCaptureUpdates(readyUpdates, byId, memberships, labelIds, now, deviceId, me)
+  const { updateChanges, cascaded, updatedUrgents } = await planCaptureUpdates(readyUpdates, byId, memberships, labelIds, now, deviceId, me, writeScope)
   const allChanges: ProposedChange[] = [...labels, ...createChanges, ...updateChanges]
   if (!allChanges.length) {
     return { ids: createdIds, created: 0, updated: 0, cascaded: 0, remaining, label: '事项无变动', undoId: null }

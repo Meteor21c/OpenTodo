@@ -6,7 +6,8 @@ import { lazy } from '../../lib/lazy'
 import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
 import { instantToLocalDue } from '../../lib/dates'
 import { categoryColor, compactDate, dayIndex, relativeDay, weekNames } from '../../lib/meteorAgenda'
-import { captureDue, captureError, resolveCaptureReminder } from '../../lib/meteorCapture'
+import { captureDue, captureError, resolveCaptureReminder, type CaptureWriteScope } from '../../lib/meteorCapture'
+import type { InferredLocationContext } from '../../lib/meteorLocations'
 import type { MatchSnapshot, ReviewedDraft } from '../../lib/meteorMatch'
 import { dismissReminderGuide, needsReminderGuide, type ReminderMode } from '../../lib/meteorReminders'
 import type { Destination, Editing } from '../../lib/meteorReview'
@@ -16,6 +17,7 @@ import { Icon, Tooltip, TruncatedText } from '../../ui'
 import { navigate } from '../router'
 import { connectionRoute } from './connection'
 import { refreshCaptureAccess, type useCaptureAccess } from './useCaptureAccess'
+import DraftLocationBar from './DraftLocationBar'
 import DraftReminderBar from './DraftReminderBar'
 import { Orb, PhoneSheet } from './Elements'
 import { ReschedulePreviewList } from './ReschedulePreview'
@@ -41,6 +43,9 @@ type Props = {
   parse: (ai: boolean) => void; save: () => void; close: () => void
   preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
   reviewed: ReviewedDraft[]
+  locationContext: InferredLocationContext
+  writeScope?: CaptureWriteScope
+  placeholderText?: string
   shareCandidates: boolean
   updateReviewed: (index: number, updater: (item: ReviewedDraft) => ReviewedDraft) => void
   selectCandidate: (index: number, candidate: MatchSnapshot, noteMode?: 'append' | 'replace') => void
@@ -174,6 +179,8 @@ function Draft({
   item,
   index,
   userId,
+  locationContext,
+  writeScope,
   edit,
   now,
   busy,
@@ -186,6 +193,8 @@ function Draft({
   item: ReviewedDraft
   index: number
   userId: string
+  locationContext: InferredLocationContext
+  writeScope?: CaptureWriteScope
   edit: () => void
   now: number
   busy: boolean
@@ -199,7 +208,7 @@ function Draft({
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
   const project = task.projectId && projects?.find(p => p.id === task.projectId)
   const person = task.projectId && memberships?.get(task.projectId)?.members.find(m => m.userId === task.assigneeId)
-  const due = captureDue(task.due, task.zone), error = captureError(task)
+  const due = captureDue(task.due, task.zone), error = captureError(task, writeScope)
   const today = instantToLocalDue(now, due?.tz).date
   const name = due ? relativeDay(due.date, today) + '（周' + weekNames[dayIndex(due.date)] + '）' : words.noTime
   const dueTime = due?.time ?? ''
@@ -260,15 +269,24 @@ function Draft({
       </button>
 
       {!skipped && item.action !== 'resolve' && (
-        <DraftReminderBar
-          task={task}
-          userId={userId}
-          now={now}
-          busy={busy}
-          onChange={onPatchTask}
-          onSelectMode={onSelectMode}
-          onOpenGuide={onOpenGuide}
-        />
+        <>
+          <DraftLocationBar
+            task={task}
+            locationContext={locationContext}
+            busy={busy}
+            onChange={onPatchTask}
+          />
+          <DraftReminderBar
+            task={task}
+            userId={userId}
+            writeScope={writeScope}
+            now={now}
+            busy={busy}
+            onChange={onPatchTask}
+            onSelectMode={onSelectMode}
+            onOpenGuide={onOpenGuide}
+          />
+        </>
       )}
 
       {item.action === 'update' && item.diffs.length > 0 && (
@@ -370,7 +388,7 @@ function fitInput(field: HTMLTextAreaElement) {
 }
 
 export default function CaptureCards({ active, userId, text, changeText, preferences, access, ready, busy, error, parse, save, minimised, setMinimised,
-  close, preview, reviewed, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, clearContext, canClear, targets, pick }: Props) {
+  close, preview, reviewed, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, clearContext, canClear, targets, pick }: Props) {
   const { available: canAI, access: state, choice, choose, privacy, label } = access
   const reviewing = !!preview
   const now = useMinuteNow(reviewing)
@@ -395,7 +413,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
   const readyItems = reviewed.filter(r => r.action !== 'skip' && r.action !== 'resolve')
   const unresolvedCount = reviewed.filter(r => r.action === 'resolve').length
   const allPureCreates = reviewed.length > 0 && reviewed.every(r => r.action === 'create')
-  const hasReadyError = readyItems.some(r => captureError(r.task))
+  const hasReadyError = readyItems.some(r => captureError(r.task, writeScope))
 
   const primaryDisabled = !!busy || (readyItems.length === 0 && unresolvedCount > 0) || hasReadyError
   const primaryLabel =
@@ -454,7 +472,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
   if (!active) return null
   const actions = editing ? <>
     <button className="mt-secondary" onClick={back}>{words.cancel}</button>
-    <button className="mt-primary" onClick={confirm} disabled={!!captureError(editing.task)}>{words.applyEdits}</button>
+    <button className="mt-primary" onClick={confirm} disabled={!!captureError(editing.task, writeScope)}>{words.applyEdits}</button>
   </> : <>
     <button className="mt-secondary" onClick={() => { revise([]); enter() }} disabled={!!busy}>{words.editInput}</button>
     <button className="mt-primary" disabled={primaryDisabled} onClick={save}>{primaryLabel}</button>
@@ -471,8 +489,8 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
           <button className="mt-entry-plus" aria-label={words.captureOptions} onClick={() => setOptions('options')} disabled={!!busy}>
             <Icon name="plus" size={20} /></button>
         </Tooltip>
-        <textarea ref={input} data-meteor-input="" aria-label={words.newEntry} rows={1} enterKeyHint="send" {...menu.field}
-          placeholder={busy ? words.parsing : words.newEntry} value={text} readOnly={!!busy}
+        <textarea ref={input} data-meteor-input="" aria-label={placeholderText || words.newEntry} rows={1} enterKeyHint="send" {...menu.field}
+          placeholder={busy ? words.parsing : (placeholderText || words.newEntry)} value={text} readOnly={!!busy}
           onKeyDown={e => {
             if (composing(e) || menu.handle(e)) return
             if (e.key !== 'Enter' || e.shiftKey) return
@@ -525,8 +543,10 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
         {canAI && shareCandidates && <p className="mt-note">{smart.shareCandidatesHint}</p>}
         {consenting ? <p className="mt-note">{words.consentHint}</p> : <>
           <div className="mt-options">
-            <button className="mt-option" onClick={() => setOptions('targets')}>
-              <Icon name="users" size={17} />{words.placeEntry}<Icon name="chevron-right" size={16} /></button>
+            {writeScope?.kind !== 'project' && (
+              <button className="mt-option" onClick={() => setOptions('targets')}>
+                <Icon name="users" size={17} />{words.placeEntry}<Icon name="chevron-right" size={16} /></button>
+            )}
             {(useAI || checking) && ready && <button className="mt-option" onClick={() => { setOptions(null); setMinimised(false); parse(false) }}>
               <Icon name="lock" size={17} />{words.onceLocal}</button>}
             {manual && <button className="mt-option" onClick={() => { setOptions(null); manual() }}>
@@ -568,6 +588,8 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
               item={item}
               index={index}
               userId={userId}
+              locationContext={locationContext}
+              writeScope={writeScope}
               now={now}
               busy={!!busy}
               edit={() => setEditing({ index, task: item.task })}

@@ -419,3 +419,141 @@
   .meteor-ui .mt-weekend-prompt{grid-column:1/-1}
   .meteor-ui .mt-prefs-grid{grid-template-columns:minmax(0,1fr)}
 }
+
+/* R25: Smart location confirmation bar, candidate drawer, scoped AI badge & Calendar upgrade */
+.meteor-ui .mt-loc-trigger{padding:0 14px 10px;display:flex;align-items:center}
+.meteor-ui .mt-loc-bar{margin:0 14px 10px;padding:10px 12px;border-radius:13px;background:var(--tone);border:1px solid var(--hair);display:flex;flex-direction:column;gap:8px;min-width:0}
+.meteor-ui .mt-loc-bar.is-pending{background:var(--warn-bg);border-color:var(--warn-line)}
+.meteor-ui .mt-loc-bar.is-confirmed{background:var(--ok-bg);border-color:color-mix(in srgb,var(--ok-fg) 28%,transparent)}
+.meteor-ui .mt-loc-prompt,.meteor-ui .mt-loc-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px;line-height:1.4}
+.meteor-ui .mt-loc-prompt{color:var(--warn-fg)}
+.meteor-ui .mt-loc-head{color:var(--ok-fg)}
+.meteor-ui .mt-loc-reason{padding:2px 7px;border-radius:999px;background:var(--base);color:var(--blue);font-size:11px;font-weight:580}
+.meteor-ui .mt-loc-addr{font-size:12px;color:var(--soft);overflow-wrap:anywhere}
+.meteor-ui .mt-loc-preview{display:flex;flex-direction:column;gap:2px;padding:7px 10px;border-radius:10px;background:var(--base);color:var(--fg);font-size:13px}
+.meteor-ui .mt-loc-preview strong{font-weight:600}
+.meteor-ui .mt-loc-preview span{font-size:11.5px;color:var(--soft);overflow-wrap:anywhere}
+.meteor-ui .mt-chip.is-primary{background:var(--solid);border-color:var(--solid);color:#fff;font-weight:600}
+.meteor-ui .mt-loc-drawer{display:flex;flex-direction:column;gap:8px;padding-top:8px;border-top:1px dashed var(--hair)}
+.meteor-ui .mt-loc-cand-list{display:flex;flex-direction:column;gap:5px;max-height:210px;overflow-y:auto}
+.meteor-ui .mt-loc-cand{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;border-radius:10px;background:var(--base);border:1px solid var(--hair);color:var(--fg);text-align:left;transition:border-color .14s}
+.meteor-ui .mt-loc-cand:hover{border-color:var(--blue)}
+.meteor-ui .mt-loc-cand-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap}
+.meteor-ui .mt-loc-cand-top strong{font-size:13px;font-weight:600}
+.meteor-ui .mt-loc-cand-top em{font-style:normal;font-size:11px;color:var(--blue);background:var(--tint);padding:1px 6px;border-radius:999px}
+.meteor-ui .mt-loc-cand-addr{font-size:11.5px;color:var(--soft);overflow-wrap:anywhere}
+.meteor-ui .mt-scope-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;margin-bottom:6px;border-radius:999px;background:var(--tint);color:var(--blue);font-size:12px;font-weight:560;max-width:100%}
+
+/* R25: Meteor Calendar Year<->Month smooth transitions, two-tier selection & marquee */
+@keyframes mt-cal-zoom-in{from{opacity:0;transform:scale(.955)}to{opacity:1;transform:scale(1)}}
+@keyframes mt-cal-zoom-out{from{opacity:0;transform:scale(1.035)}to{opacity:1;transform:scale(1)}}
+.meteor-ui.mt-cal-page{background:var(--plain);min-height:100%}
+.meteor-ui .mt-cal-toolbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:4px 0 12px}
+.meteor-ui .mt-cal-title-group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.meteor-ui .mt-cal-heading{margin:0;font-size:26px;font-weight:720;letter-spacing:-.8px;color:var(--fg);font-variant-numeric:tabular-nums}
+.meteor-ui .mt-cal-zoom-btn{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:4px 11px;border-radius:999px;background:var(--tint);color:var(--blue);font-size:12.5px;font-weight:580;border:1px solid color-mix(in srgb,var(--blue) 22%,transparent)}
+.meteor-ui .mt-cal-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.meteor-ui .mt-cal-nav-group{display:inline-flex;align-items:center;gap:2px}
+.meteor-ui .mt-cal-mode-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:10px;background:var(--tone);border:1px solid var(--hair)}
+.meteor-ui .mt-cal-mode-seg button{min-height:28px;padding:3px 10px;border-radius:8px;font-size:12.5px;font-weight:540;color:var(--soft)}
+.meteor-ui .mt-cal-mode-seg button[aria-pressed=true]{background:var(--base);color:var(--fg);font-weight:620;box-shadow:0 1px 3px #0001}
+.meteor-ui .mt-cal-multiselect-btn{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:4px 10px;border-radius:9px;background:var(--base);border:1px solid var(--hair);color:var(--soft);font-size:12.5px;font-weight:540}
+.meteor-ui .mt-cal-multiselect-btn.is-active{background:var(--solid);border-color:var(--solid);color:#fff;font-weight:600}
+
+.meteor-ui .mt-cal-month-stage.is-zooming-in,.meteor-ui .mt-cal-year-grid.is-zooming-in{animation:mt-cal-zoom-in .22s cubic-bezier(.2,.85,.3,1)}
+.meteor-ui .mt-cal-month-stage.is-zooming-out,.meteor-ui .mt-cal-year-grid.is-zooming-out{animation:mt-cal-zoom-out .22s cubic-bezier(.2,.85,.3,1)}
+@media(prefers-reduced-motion:reduce){
+  .meteor-ui .mt-cal-month-stage.is-zooming-in,.meteor-ui .mt-cal-year-grid.is-zooming-in,
+  .meteor-ui .mt-cal-month-stage.is-zooming-out,.meteor-ui .mt-cal-year-grid.is-zooming-out{animation:none}
+}
+
+.meteor-ui .mt-cal-year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+@media(max-width:63.999rem){.meteor-ui .mt-cal-year-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:42rem){.meteor-ui .mt-cal-year-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
+.meteor-ui .mt-cal-year-card{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:16px;background:var(--base);border:1px solid var(--hair);text-align:left;transition:transform .15s,border-color .15s,box-shadow .15s}
+.meteor-ui .mt-cal-year-card:hover{border-color:var(--blue);transform:translateY(-1px);box-shadow:0 4px 14px var(--drop)}
+.meteor-ui .mt-cal-year-card.is-current{border-color:color-mix(in srgb,var(--blue) 45%,var(--hair))}
+.meteor-ui .mt-cal-year-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:6px}
+.meteor-ui .mt-cal-year-card-head strong{font-size:16px;font-weight:680;color:var(--fg)}
+.meteor-ui .mt-cal-year-card.is-current .mt-cal-year-card-head strong{color:var(--blue)}
+.meteor-ui .mt-cal-year-card-head span{font-size:11.5px;color:var(--soft);font-variant-numeric:tabular-nums}
+.meteor-ui .mt-cal-mini-weekdays,.meteor-ui .mt-cal-mini-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;gap:2px}
+.meteor-ui .mt-cal-mini-weekdays small{font-size:10px;color:var(--dim)}
+.meteor-ui .mt-cal-mini-d{position:relative;display:grid;place-items:center;height:18px;font-size:10.5px;border-radius:5px;color:var(--fg);font-variant-numeric:tabular-nums}
+.meteor-ui .mt-cal-mini-d.is-out{opacity:0}
+.meteor-ui .mt-cal-mini-d.is-today{color:var(--blue);font-weight:700}
+.meteor-ui .mt-cal-mini-d.is-sel{background:var(--solid);color:#fff;font-weight:650}
+.meteor-ui .mt-cal-mini-d.is-part{box-shadow:inset 0 0 0 1px var(--blue);color:var(--blue)}
+.meteor-ui .mt-cal-mini-d i{position:absolute;bottom:1px;width:3px;height:3px;border-radius:50%;background:var(--blue)}
+.meteor-ui .mt-cal-mini-d.is-sel i{background:#fff}
+
+.meteor-ui .mt-cal-month-stage{position:relative;user-select:none}
+.meteor-ui .mt-cal-weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin-bottom:6px}
+.meteor-ui .mt-cal-weekday{text-align:center;font-size:12px;font-weight:580;color:var(--soft);padding:4px 0}
+.meteor-ui .mt-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+@media(max-width:47.999rem){.meteor-ui .mt-cal-weekdays,.meteor-ui .mt-cal-grid{gap:3px}}
+
+/* Two-tier distinct highlighting: whole-day selected vs partial-tasks selected */
+.meteor-ui .mt-cal-cell{display:flex;flex-direction:column;gap:5px;min-height:108px;padding:7px;border-radius:14px;background:var(--base);border:1.5px solid var(--hair);cursor:pointer;transition:border-color .13s,background .13s,box-shadow .13s;min-width:0}
+@media(max-width:47.999rem){.meteor-ui .mt-cal-cell{min-height:68px;padding:5px 4px;border-radius:10px}}
+.meteor-ui .mt-cal-cell:hover{border-color:color-mix(in srgb,var(--blue) 38%,var(--hair))}
+.meteor-ui .mt-cal-cell.is-outside{opacity:.48;background:color-mix(in srgb,var(--base) 60%,var(--plain))}
+.meteor-ui .mt-cal-cell.is-day-selected{background:color-mix(in srgb,var(--blue) 12%,var(--base));border:2px solid var(--solid);box-shadow:0 2px 10px color-mix(in srgb,var(--blue) 16%,transparent)}
+.meteor-ui .mt-cal-cell.is-partial-selected{background:var(--base);border:1.5px dashed color-mix(in srgb,var(--blue) 68%,transparent)}
+.meteor-ui .mt-cal-cell-head{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.meteor-ui .mt-cal-day-num{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 4px;border-radius:999px;font-size:13px;font-weight:580;font-variant-numeric:tabular-nums;color:var(--fg)}
+.meteor-ui .mt-cal-cell.is-today .mt-cal-day-num{background:var(--tint);color:var(--blue);font-weight:700}
+.meteor-ui .mt-cal-cell.is-day-selected .mt-cal-day-num{background:var(--solid);color:#fff;font-weight:700}
+.meteor-ui .mt-cal-day-badge{display:inline-flex;align-items:center;justify-content:center;border-radius:999px;font-size:10.5px;font-weight:620;font-variant-numeric:tabular-nums}
+.meteor-ui .mt-cal-day-badge.is-whole{width:18px;height:18px;background:var(--solid);color:#fff}
+.meteor-ui .mt-cal-day-badge.is-partial{padding:1px 6px;background:var(--tint);color:var(--blue)}
+
+.meteor-ui .mt-cal-cell-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.meteor-ui .mt-cal-chip{display:flex;align-items:center;gap:4px;width:100%;min-height:22px;padding:2px 6px;border-radius:7px;background:var(--tone);border:1px solid transparent;color:var(--fg);font-size:11.5px;line-height:1.3;min-width:0;transition:background .12s,border-color .12s,color .12s}
+.meteor-ui .mt-cal-chip:hover{border-color:color-mix(in srgb,var(--blue) 42%,transparent)}
+.meteor-ui .mt-cal-chip.is-task-selected{background:var(--solid);border-color:var(--solid);color:#fff;font-weight:600;box-shadow:0 1px 4px color-mix(in srgb,var(--blue) 28%,transparent)}
+.meteor-ui .mt-cal-chip-bar{width:3px;height:11px;border-radius:3px;background:var(--chip-color,var(--blue));flex:none}
+.meteor-ui .mt-cal-chip.is-task-selected .mt-cal-chip-bar{background:#fff}
+.meteor-ui .mt-cal-chip-time{font-size:10.5px;opacity:.82;font-variant-numeric:tabular-nums;flex:none}
+.meteor-ui .mt-cal-chip-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.meteor-ui .mt-cal-more{padding:1px 5px;border-radius:6px;font-size:11px;font-weight:560;color:var(--blue);text-align:left}
+.meteor-ui .mt-cal-marquee{position:fixed;z-index:50;pointer-events:none;border:1.5px solid var(--solid);background:color-mix(in srgb,var(--blue) 14%,transparent);border-radius:8px}
+.meteor-ui .mt-cal-day-drawer,.meteor-ui .mt-cal-phone-agenda{margin-top:12px;padding:12px 14px;border-radius:16px;background:var(--base);border:1px solid var(--hair)}
+
+/* R25: Calendar Management Agent bar, grouped selection drawer, workflow card & rollback */
+.meteor-ui .mt-agent-wrap{display:flex;flex-direction:column;gap:8px}
+.meteor-ui .mt-agent-rollback{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 12px;border-radius:14px;background:var(--ok-bg);color:var(--ok-fg);border:1px solid color-mix(in srgb,var(--ok-fg) 26%,transparent);font-size:12.5px;font-weight:560}
+.meteor-ui .mt-agent-rollback>span{display:inline-flex;align-items:center;gap:6px}
+.meteor-ui .mt-agent-rollback-btn{display:inline-flex;align-items:center;gap:4px;min-height:28px;padding:3px 10px;border-radius:999px;background:var(--base);color:var(--ok-fg);font-size:12px;font-weight:640;box-shadow:0 1px 3px #0001}
+
+.meteor-ui .mt-agent-sel{display:flex;flex-direction:column;gap:7px;padding:9px 13px;border-radius:16px;background:var(--base);border:1px solid color-mix(in srgb,var(--blue) 28%,var(--hair));box-shadow:0 4px 16px var(--drop)}
+.meteor-ui .mt-agent-sel-top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.meteor-ui .mt-agent-sel-title{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--blue)}
+.meteor-ui .mt-agent-sel-acts{display:inline-flex;align-items:center;gap:6px}
+.meteor-ui .mt-agent-mini-btn{padding:3px 9px;min-height:26px;border-radius:8px;background:var(--tone);color:var(--soft);font-size:12px;font-weight:550}
+.meteor-ui .mt-agent-quick{display:flex;flex-wrap:wrap;gap:5px}
+.meteor-ui .mt-agent-quick-picker{padding-top:4px;border-top:1px dashed var(--hair)}
+.meteor-ui .mt-agent-groups{display:flex;flex-direction:column;gap:7px;max-height:190px;overflow-y:auto;padding-top:6px;border-top:1px solid var(--hair)}
+.meteor-ui .mt-agent-day-group{display:flex;flex-direction:column;gap:4px;padding:6px 9px;border-radius:10px;background:var(--tone)}
+.meteor-ui .mt-agent-day-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px}
+.meteor-ui .mt-agent-remove{font-size:11.5px;color:var(--blue);font-weight:560}
+.meteor-ui .mt-agent-day-chips{display:flex;flex-wrap:wrap;gap:5px}
+.meteor-ui .mt-agent-item-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--base);border:1px solid var(--hair);font-size:12px;color:var(--fg)}
+.meteor-ui .mt-agent-item-chip button{display:inline-grid;place-items:center;color:var(--soft)}
+
+.meteor-ui .mt-agent-card{display:flex;flex-direction:column;gap:9px;padding:13px 15px;border-radius:18px;background:var(--base);border:1px solid var(--hair);box-shadow:0 8px 26px var(--drop);max-height:min(54dvh,420px);overflow-y:auto}
+.meteor-ui .mt-agent-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.meteor-ui .mt-agent-card-head strong{font-size:14.5px;font-weight:650;color:var(--fg)}
+.meteor-ui .mt-agent-close{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--tone);color:var(--soft);flex:none}
+.meteor-ui .mt-agent-warn{margin:0;display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-fg);font-size:12px}
+.meteor-ui .mt-agent-wf-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.meteor-ui .mt-agent-wf-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:7px 10px;border-radius:10px;background:var(--tone);font-size:12.5px}
+.meteor-ui .mt-agent-wf-row.is-excluded{opacity:.52}
+.meteor-ui .mt-agent-wf-check{display:inline-flex;align-items:center;gap:7px;cursor:pointer;min-width:0}
+.meteor-ui .mt-agent-wf-check input{width:15px;height:15px;accent-color:var(--solid)}
+.meteor-ui .mt-agent-flag{font-style:normal;padding:1px 6px;border-radius:6px;background:var(--warn-bg);color:var(--warn-fg);font-size:11px}
+.meteor-ui .mt-agent-wf-diff{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-variant-numeric:tabular-nums}
+.meteor-ui .mt-agent-wf-diff del{color:var(--dim)}
+.meteor-ui .mt-agent-wf-diff b{color:var(--blue);font-weight:620}
+.meteor-ui .mt-agent-card-foot{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:4px}
+.meteor-ui .mt-agent-answer{white-space:pre-line;font-size:13.5px;line-height:1.6;color:var(--fg)}

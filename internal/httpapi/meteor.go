@@ -39,18 +39,26 @@ type meteorCandidate struct {
 	ReadOnly  bool   `json:"readOnly,omitempty"`
 }
 
+type meteorLocationContext struct {
+	RecentCities []string `json:"recentCities,omitempty"`
+	FrequentArea string   `json:"frequentArea,omitempty"`
+	SavedPlaces  []string `json:"savedPlaces,omitempty"`
+}
+
 type meteorInput struct {
-	Connection       string            `json:"connection,omitempty"`
-	Text             string            `json:"text"`
-	Projects         []string          `json:"projects"`
-	PersonalProjects []string          `json:"personalProjects,omitempty"`
-	AutoClassify     bool              `json:"autoClassify"`
-	DefaultMinutes   *int              `json:"defaultMinutes"`
-	DefaultUrgent    bool              `json:"defaultUrgent"`
-	Consent          bool              `json:"consent"`
-	Zone             string            `json:"zone,omitempty"`
-	SelectedDay      string            `json:"selectedDay,omitempty"`
-	Candidates       []meteorCandidate `json:"candidates,omitempty"`
+	Connection       string                 `json:"connection,omitempty"`
+	Text             string                 `json:"text"`
+	Projects         []string               `json:"projects"`
+	PersonalProjects []string               `json:"personalProjects,omitempty"`
+	AutoClassify     bool                   `json:"autoClassify"`
+	AutoLocation     bool                   `json:"autoLocation,omitempty"`
+	LocationContext  *meteorLocationContext `json:"locationContext,omitempty"`
+	DefaultMinutes   *int                   `json:"defaultMinutes"`
+	DefaultUrgent    bool                   `json:"defaultUrgent"`
+	Consent          bool                   `json:"consent"`
+	Zone             string                 `json:"zone,omitempty"`
+	SelectedDay      string                 `json:"selectedDay,omitempty"`
+	Candidates       []meteorCandidate      `json:"candidates,omitempty"`
 }
 
 type meteorRelative struct {
@@ -65,6 +73,8 @@ type meteorTask struct {
 	Project         string          `json:"project"`
 	TargetProject   string          `json:"targetProject,omitempty"`
 	WaitGroup       string          `json:"waitGroup,omitempty"`
+	Location        string          `json:"location,omitempty"`
+	LocationHint    string          `json:"locationHint,omitempty"`
 	Due             string          `json:"due"`
 	Deadline        string          `json:"deadline,omitempty"`
 	ReminderMinutes *int            `json:"reminderMinutes"`
@@ -89,6 +99,8 @@ func (s *Server) registerMeteor(mux *routes) {
 	}
 	s.meteor = p
 	s.registerMeteorConnections(mux)
+	s.registerMeteorMaps(mux)
+	s.registerMeteorCalendarAgent(mux)
 	capture := ownerOnly("use smart capture")
 	if s.meteorLinks.provider != nil {
 		capture = signedIn
@@ -224,6 +236,7 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 	if !meteorString(in.Text, 2000) || len(in.Projects) > 32 || len(in.PersonalProjects) > 32 || !meteorLead(in.DefaultMinutes) ||
 		slices.ContainsFunc(in.Projects, func(name string) bool { return !meteorString(name, 48) }) ||
 		slices.ContainsFunc(in.PersonalProjects, func(name string) bool { return !meteorString(name, 64) }) ||
+		!validateMeteorLocationContext(in.LocationContext) ||
 		!validateMeteorCandidates(in.Candidates) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "check your text, category names, candidates and reminder settings")
 		return
@@ -284,6 +297,19 @@ func meteorDueValid(s string) bool {
 	return err == nil && len(s) == 16
 }
 
+func validateMeteorLocationContext(ctx *meteorLocationContext) bool {
+	if ctx == nil {
+		return true
+	}
+	if len(ctx.RecentCities) > 8 || len(ctx.SavedPlaces) > 24 || utf8.RuneCountInString(ctx.FrequentArea) > 64 {
+		return false
+	}
+	if slices.ContainsFunc(ctx.RecentCities, func(s string) bool { return !meteorString(s, 48) }) {
+		return false
+	}
+	return !slices.ContainsFunc(ctx.SavedPlaces, func(s string) bool { return !meteorString(s, 80) })
+}
+
 func validateMeteorCandidates(list []meteorCandidate) bool {
 	if len(list) > 5 {
 		return false
@@ -334,7 +360,8 @@ const meteorPrompt = `你是中文事项提取器。用户提供的是待处理�
 reminderMinutes 是提前分钟数，提前半小时为 30，当时提醒为 0，不提醒或没有日期为 null。有具体时刻且没有指定提前量时沿用 defaultMinutes；纯日期默认不提醒。几分钟后提醒和明确说到点提醒均为 0。用户要求提醒、闹钟或叫我但未设置默认提前量，则为 0。urgent 默认为 defaultUrgent，要求闹钟、响铃、叫醒、叫我或强提醒为 true，普通提醒或勿响铃为 false。没有提醒时 urgent 为 false。
 若输入含 candidates（最多 5 条本机候选，以 c1–c5 编号），可为每条任务附加可选字段：relation 仅允许 "new"、"duplicate"、"update"、"related" 或 "conflict"，candidateRef 指向对应 c1–c5，reason 用一句中文说明依据。必须把不同动作分开（例如预约与赴约、报销与核对到账、准备PPT与彩排、开会与发纪要属于 related 而不是 duplicate）；仅在明确改期、改地点或补充原事项时输出 update，只读候选不得输出 update。
 若原文有相对时间、前置等待或固定外部截止，可附带可选字段：relative 为 {"targetRef":"batch:0或c1","offsetDays":-2,"workdays":false}，waitingFor 为外部等待条件（如"导师确认"），fixedDate 为 true 表示外部固定截止不跟随改期，blockedByRefs 为前置任务编号数组。没有时省略这些字段。
-若输入含 personalProjects（用户的个人私有项目列表），仅当事项明显属于其中某个项目时才输出 targetProject（原样匹配列表中的名称），不强行归入项目；无匹配时省略或为空。若事项没有具体安排日期（due 为空），可根据紧急和重要程度输出可选 waitGroup（仅允许 "urgent_important"、"not_urgent_important"、"urgent_not_important"、"not_urgent_not_important" 之一），未明确提及紧急或重要程度时默认为 "not_urgent_not_important"。`
+若输入含 personalProjects（用户的个人私有项目列表），仅当事项明显属于其中某个项目时才输出 targetProject（原样匹配列表中的名称），不强行归入项目；无匹配时省略或为空。若事项没有具体安排日期（due 为空），可根据紧急和重要程度输出可选 waitGroup（仅允许 "urgent_important"、"not_urgent_important"、"urgent_not_important"、"not_urgent_not_important" 之一），未明确提及紧急或重要程度时默认为 "not_urgent_not_important"。
+若 autoLocation 为 true 且原文提及具体地点、场馆、校区、楼栋、门店或城市，提取可选 location（地点名称，如"万达广场"或"武汉大学行政楼"，标题仍保持通顺简洁）；若同时存在重名地点且输入提供 locationContext（recentCities 为近期行程城市，frequentArea 为常驻活跃区域，savedPlaces 为常用地点），优先结合近期行程城市再结合常驻区域输出可选 locationHint（推断的所属城市或区县，如"武汉"或"成都郫都区"）；未提及地点时省略 location 与 locationHint。`
 
 var (
 	errMeteor              = errors.New("invalid capture response")
@@ -424,6 +451,16 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 		}
 		if !slices.Contains(in.PersonalProjects, t.TargetProject) {
 			t.TargetProject = ""
+		}
+		if !in.AutoLocation {
+			t.Location = ""
+			t.LocationHint = ""
+		} else {
+			t.Location = trimRunes(t.Location, 120)
+			t.LocationHint = trimRunes(t.LocationHint, 64)
+			if t.Location == "" {
+				t.LocationHint = ""
+			}
 		}
 		switch t.WaitGroup {
 		case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":

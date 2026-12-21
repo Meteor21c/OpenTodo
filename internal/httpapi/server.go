@@ -53,6 +53,7 @@ const sessionCookie = "opentodo_session"
 type Server struct {
 	meteor      *meteorParser
 	meteorLinks *meteorConnections
+	meteorMaps  *meteorMapsStore
 	// clock is the request path's time source (clock.go): time.Now unless WithClock.
 	clock   func() time.Time
 	cfg     config.Config

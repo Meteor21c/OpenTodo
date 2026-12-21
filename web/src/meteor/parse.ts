@@ -2,6 +2,8 @@ import { ApiError, request } from '../lib/api'
 import { instantToLocalDue } from '../lib/dates'
 import { encryptionSnapshot } from '../lib/e2ee'
 import { computeRelativeDate, extractLinkHints } from '../lib/meteorLinks'
+import { extractLocalLocation } from '../lib/meteorLocations'
+import type { TaskLocation } from '../lib/types'
 import {
   DEFAULT_WAIT_GROUP,
   guessLocalWaitGroup,
@@ -49,6 +51,14 @@ export interface CaptureTask {
   targetProject?: string
   /** Optional Waitlist quadrant or custom category id for undated tasks (defaults to green). */
   waitGroup?: string
+  /** Optional detected or user-entered location query before explicit confirmation. */
+  locationQuery?: string
+  /** Optional region/city disambiguation hint from context or AI. */
+  locationHint?: string
+  /** User-confirmed concrete TaskLocation written on save. */
+  resolvedLocation?: TaskLocation | null
+  /** Location confirmation state: 'pending' requires explicit user confirmation before save. */
+  locationState?: 'pending' | 'confirmed' | 'off'
   /** Shared-project collaborative urgent push flag chosen at creation/review. */
   collabUrgentPush?: boolean
   urgent: boolean
@@ -77,6 +87,10 @@ export function validDraft(value: unknown): value is CaptureTask {
     (t.reminderScope === undefined || t.reminderScope === 'device' || t.reminderScope === 'sync') &&
     (t.targetProject === undefined || typeof t.targetProject === 'string') &&
     (t.waitGroup === undefined || typeof t.waitGroup === 'string') &&
+    ((t as { location?: unknown }).location === undefined || typeof (t as { location?: unknown }).location === 'string') &&
+    (t.locationQuery === undefined || typeof t.locationQuery === 'string') &&
+    (t.locationHint === undefined || typeof t.locationHint === 'string') &&
+    (t.locationState === undefined || t.locationState === 'pending' || t.locationState === 'confirmed' || t.locationState === 'off') &&
     (t.collabUrgentPush === undefined || typeof t.collabUrgentPush === 'boolean') &&
     (t.projectId === undefined || typeof t.projectId === 'string') && (t.assigneeId === undefined || typeof t.assigneeId === 'string') &&
     (t.shared === undefined || typeof t.shared === 'boolean') && (t.zone === undefined || typeof t.zone === 'string') &&
@@ -94,6 +108,14 @@ export interface CaptureOptions {
   /** Optional personal non-shared project names that capture may suggest without forcing. */
   personalProjects?: string[]
   autoClassify: boolean
+  /** Whether smart capture should automatically extract locations for explicit user confirmation. */
+  autoLocation?: boolean
+  /** Sanitized recent trip & frequent area hints for homonym disambiguation. */
+  locationContext?: {
+    recentCities?: string[]
+    frequentArea?: string
+    savedPlaces?: string[]
+  }
   defaultMinutes: number | null
   defaultUrgent: boolean
   useAI: boolean
@@ -307,6 +329,9 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
   if (without || !due || (reminderMinutes !== null && !(reminderMinutes >= 0 && reminderMinutes <= 525600))) reminderMinutes = null
   const finalTitle = clean(title) || clean(raw)
   const targetProject = matchPersonalProject(raw, options.personalProjects)
+  const detectedLoc = options.autoLocation === true
+    ? extractLocalLocation(raw, options.locationContext?.savedPlaces)
+    : null
   return {
     ...(options.zone ? { zone: options.zone } : {}),
     ...(deadline ? { deadline } : {}),
@@ -314,7 +339,12 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
     notes: clean(note.join('，')),
     project: classify(raw, options),
     ...(targetProject ? { targetProject } : {}),
-    ...(!due ? { waitGroup: guessLocalWaitGroup(raw) } : {}),
+    ...(!due && !deadline ? { waitGroup: guessLocalWaitGroup(raw) } : {}),
+    ...(detectedLoc ? {
+      locationQuery: detectedLoc.location,
+      ...(detectedLoc.locationHint ? { locationHint: detectedLoc.locationHint } : {}),
+      locationState: 'pending' as const,
+    } : {}),
     due,
     reminderMinutes,
     urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent),
@@ -412,14 +442,18 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   const candidates = options.candidates?.slice(0, 5)
   try {
     interface ServerTask extends CaptureTask {
+      location?: string
       relation?: CaptureTask['aiRelation']
       candidateRef?: string
       reason?: string
     }
+    const autoLocation = options.autoLocation === true
     const payload: Record<string, unknown> = {
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
       zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
     }
+    if (autoLocation) payload.autoLocation = true
+    if (autoLocation && options.locationContext) payload.locationContext = options.locationContext
     if (personalProjects.length) payload.personalProjects = personalProjects
     if (candidates?.length) payload.candidates = candidates
     const data = await request<{ tasks: ServerTask[] }>('POST', '/api/meteor/parse', payload, false, { signal, timeoutMs: 38_000 })
@@ -427,14 +461,21 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
     if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 20 && data.tasks.every(validDraft)) {
       // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
       const tasks = data.tasks.map(({
-        title, notes, project, targetProject, waitGroup, due, deadline, reminderMinutes, urgent,
+        title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, reminderMinutes, urgent,
         relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
       }) => {
         const finalDue = due || (!deadline && !waitingFor && options.selectedDay) || ''
+        const locQuery = autoLocation && typeof location === 'string' ? location.trim().slice(0, 120) : ''
+        const locHint = autoLocation && typeof locationHint === 'string' ? locationHint.trim().slice(0, 64) : ''
         return {
           title, notes, project: projects.includes(project) ? project : '',
           ...(targetProject && personalProjects.includes(targetProject) ? { targetProject } : {}),
           ...(!finalDue ? { waitGroup: isBuiltinWaitGroup(waitGroup) ? waitGroup : DEFAULT_WAIT_GROUP } : {}),
+          ...(locQuery ? {
+            locationQuery: locQuery,
+            ...(locHint ? { locationHint: locHint } : {}),
+            locationState: 'pending' as const,
+          } : {}),
           due: finalDue,
           zone: options.zone, deadline, reminderMinutes, urgent,
           ...(waitingFor ? { waitingFor } : {}),

@@ -2,7 +2,7 @@
 // quadrants (defaulting undated tasks to green "不紧急且不重要"), synced custom
 // categories, inline search & multi-filter, scheduling to Calendar/Today,
 // confirmed delete, right-side completion, and left-side multi-select batch bar.
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { composing } from '../../lib/composeKey'
 import { addDaysISO, logicalToday, viewerZone } from '../../lib/dates'
 import { useLiveTasks } from '../../lib/liveTasks'
@@ -10,12 +10,12 @@ import { useLabels, useMembershipMap, useProjectsLoaded } from '../../lib/localD
 import { categoryColor, compactDate } from '../../lib/meteorAgenda'
 import { useMeteorPrefs, type MeteorSchedulePrefs, type MeteorWaitColor } from '../../lib/meteorPrefs'
 import { useAllReminders } from '../../lib/meteorReminders'
-import { focusMeteorInput } from '../../lib/meteorRequest'
 import { requestConfirmDelete } from '../../lib/meteorTaskActions'
 import {
   addWaitCategory,
   allWaitCategories,
   CUSTOM_WAIT_COLOR_CHOICES,
+  DEFAULT_WAIT_GROUP,
   isWaitlistTask,
   removeWaitCategory,
   resolveWaitGroupId,
@@ -23,14 +23,144 @@ import {
   setTaskWaitGroup,
   type WaitCategoryOption,
 } from '../../lib/meteorWaitlist'
+import { createTask } from '../../lib/ops'
+import { isReusable } from '../../lib/reusable'
 import { canEditTask } from '../../lib/sharing'
-import type { Due, Label, Project, Task } from '../../lib/types'
-import { Button, Dialog, DialogFooter, ErrorText, Icon, Input, PageBody, PageHeader, Select } from '../../ui'
+import type { Due, Label, Membership, Project, Task } from '../../lib/types'
+import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, Input, PageBody, PageHeader, Select, Textarea } from '../../ui'
 import { act } from '../actionError'
 import { showBulkToast } from '../bulk/toastStore'
 import { openTaskPanel } from '../panel'
 import { completeWithUndo, deleteWithUndo } from '../undoable'
-import { actionDialogCopy, waitlistCopy } from './waitlistCopy'
+import { waitlistCreateCopy } from './r25Copy'
+import { actionDialogCopy, captureExtraCopy, waitlistCopy } from './waitlistCopy'
+
+function NewWaitlistTaskDialog({
+  categories,
+  initialGroup,
+  projects,
+  memberships,
+  labels,
+  onClose,
+}: {
+  categories: WaitCategoryOption[]
+  initialGroup: string
+  projects: Project[]
+  memberships: Map<string, Membership>
+  labels: Label[]
+  onClose: () => void
+}) {
+  const [title, setTitle] = useState('')
+  const [notes, setNotes] = useState('')
+  const [waitGroup, setWaitGroup] = useState(() =>
+    initialGroup !== 'all' && categories.some((c) => c.id === initialGroup) ? initialGroup : DEFAULT_WAIT_GROUP,
+  )
+  const [projectId, setProjectId] = useState('')
+  const [labelId, setLabelId] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const writableProjects = useMemo(
+    () => projects.filter((p) => !p.archived && !p.deleted_at && !isReusable(p) && canEditTask({ project_id: p.id }, memberships)),
+    [projects, memberships],
+  )
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault()
+    if (!title.trim() || busy) return
+    setBusy(true)
+    try {
+      await createTask({
+        title: title.trim(),
+        description: notes.trim(),
+        due: null,
+        wait_group: waitGroup,
+        project_id: projectId || null,
+        labels: labelId ? [labelId] : [],
+      })
+      showBulkToast(waitlistCreateCopy.createdToast, null)
+      onClose()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={waitlistCreateCopy.dialogTitle} size="sm" testId="meteor-waitlist-new-dialog" onClose={() => { if (!busy) onClose() }}>
+      <form className="space-y-3.5" onSubmit={(e) => void handleSubmit(e)}>
+        <Field label={waitlistCreateCopy.titleLabel}>
+          <Input
+            data-autofocus
+            required
+            maxLength={400}
+            value={title}
+            placeholder={waitlistCreateCopy.titlePlaceholder}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </Field>
+
+        <div className="space-y-1.5">
+          <span className="block text-meta font-medium text-default">{waitlistCreateCopy.categoryLabel}</span>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={waitlistCreateCopy.categoryLabel}>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                role="radio"
+                aria-checked={waitGroup === cat.id}
+                data-wait-color={cat.color}
+                className={'mt-wait-pill is-compact' + (waitGroup === cat.id ? ' is-active' : '')}
+                onClick={() => setWaitGroup(cat.id)}
+              >
+                <i className="mt-wait-dot" aria-hidden="true" />
+                <span>{cat.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <Field label={waitlistCreateCopy.notesLabel}>
+          <Textarea
+            rows={2}
+            maxLength={2000}
+            value={notes}
+            placeholder={waitlistCreateCopy.notesPlaceholder}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field label={waitlistCreateCopy.projectLabel}>
+            <Select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+              <option value="">{captureExtraCopy.projectNone}</option>
+              {writableProjects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {memberships.has(p.id) ? '共享 · ' : ''}{p.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label={waitlistCreateCopy.labelFieldLabel}>
+            <Select value={labelId} onChange={(e) => setLabelId(e.target.value)}>
+              <option value="">{waitlistCopy.allLabels}</option>
+              {labels.map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
+            {actionDialogCopy.cancel}
+          </Button>
+          <Button type="submit" variant="primary" busy={busy} disabled={!title.trim()}>
+            {waitlistCreateCopy.createConfirm}
+          </Button>
+        </DialogFooter>
+      </form>
+    </Dialog>
+  )
+}
 
 function WaitCategoryDialog({
   prefs,
@@ -411,6 +541,35 @@ function WaitlistBatchBar({
   )
 }
 
+function WaitlistCategoryTabs({
+  activeGroup,
+  totalCount,
+  categories,
+  counts,
+  onSelect,
+}: {
+  activeGroup: string
+  totalCount: number
+  categories: WaitCategoryOption[]
+  counts: ReadonlyMap<string, number>
+  onSelect: (id: string) => void
+}) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label={waitlistCopy.title}>
+      <button type="button" role="tab" aria-selected={activeGroup === 'all'}
+        className={'mt-wait-pill' + (activeGroup === 'all' ? ' is-active' : '')} onClick={() => onSelect('all')}>
+        <span>{waitlistCopy.allTab}</span><b>{totalCount}</b>
+      </button>
+      {categories.map((cat) => (
+        <button key={cat.id} type="button" role="tab" aria-selected={activeGroup === cat.id} data-wait-color={cat.color}
+          className={'mt-wait-pill' + (activeGroup === cat.id ? ' is-active' : '')} onClick={() => onSelect(cat.id)}>
+          <i className="mt-wait-dot" aria-hidden="true" /><span>{cat.name}</span><b>{counts.get(cat.id) ?? 0}</b>
+        </button>
+      ))}
+    </div>
+  )
+}
+
 export default function WaitlistView() {
   const prefs = useMeteorPrefs()
   const allTasks = useLiveTasks()
@@ -428,6 +587,7 @@ export default function WaitlistView() {
   const [onlyReminder, setOnlyReminder] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(() => new Set())
   const [showManageCats, setShowManageCats] = useState(false)
+  const [showCreate, setShowCreate] = useState(false)
   const [scheduleIds, setScheduleIds] = useState<string[] | null>(null)
   const [confirmBatchDelete, setConfirmBatchDelete] = useState(false)
   const [batchBusy, setBatchBusy] = useState(false)
@@ -529,9 +689,14 @@ export default function WaitlistView() {
         meta={waitlistTasks.length}
         help="inbox"
         actions={(
-          <Button size="sm" variant="secondary" icon="sliders-horizontal" onClick={() => setShowManageCats(true)}>
-            {waitlistCopy.addCategory}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="primary" icon="plus" data-testid="meteor-waitlist-new-btn" onClick={() => setShowCreate(true)}>
+              {waitlistCreateCopy.newBtn}
+            </Button>
+            <Button size="sm" variant="secondary" icon="sliders-horizontal" onClick={() => setShowManageCats(true)}>
+              {waitlistCopy.addCategory}
+            </Button>
+          </div>
         )}
       />
 
@@ -539,33 +704,13 @@ export default function WaitlistView() {
         {waitlistCopy.description}
       </p>
 
-      <div className="mb-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label={waitlistCopy.title}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeGroup === 'all'}
-          className={'mt-wait-pill' + (activeGroup === 'all' ? ' is-active' : '')}
-          onClick={() => setActiveGroup('all')}
-        >
-          <span>{waitlistCopy.allTab}</span>
-          <b>{waitlistTasks.length}</b>
-        </button>
-        {categories.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            role="tab"
-            aria-selected={activeGroup === cat.id}
-            data-wait-color={cat.color}
-            className={'mt-wait-pill' + (activeGroup === cat.id ? ' is-active' : '')}
-            onClick={() => setActiveGroup(cat.id)}
-          >
-            <i className="mt-wait-dot" aria-hidden="true" />
-            <span>{cat.name}</span>
-            <b>{counts.get(cat.id) ?? 0}</b>
-          </button>
-        ))}
-      </div>
+      <WaitlistCategoryTabs
+        activeGroup={activeGroup}
+        totalCount={waitlistTasks.length}
+        categories={categories}
+        counts={counts}
+        onSelect={setActiveGroup}
+      />
 
       <WaitlistFilterBar
         query={query} labelFilter={labelFilter} projectFilter={projectFilter}
@@ -591,8 +736,8 @@ export default function WaitlistView() {
           <p className="text-body font-medium text-default">
             {hasFilters || activeGroup !== 'all' ? waitlistCopy.emptyFiltered : waitlistCopy.emptyTitle}
           </p>
-          <Button variant="secondary" size="sm" icon="plus" onClick={focusMeteorInput}>
-            {waitlistCopy.emptyAction}
+          <Button variant="primary" size="sm" icon="plus" onClick={() => setShowCreate(true)}>
+            {waitlistCreateCopy.newBtn}
           </Button>
         </div>
       ) : (
@@ -627,6 +772,16 @@ export default function WaitlistView() {
         </ul>
       )}
 
+      {showCreate && (
+        <NewWaitlistTaskDialog
+          categories={categories}
+          initialGroup={activeGroup}
+          projects={projects ?? []}
+          memberships={memberships}
+          labels={labels}
+          onClose={() => setShowCreate(false)}
+        />
+      )}
       {showManageCats && (
         <WaitCategoryDialog prefs={prefs} categories={categories} onClose={() => setShowManageCats(false)} />
       )}

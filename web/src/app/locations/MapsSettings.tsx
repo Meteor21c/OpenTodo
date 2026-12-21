@@ -2,10 +2,12 @@
 // server-wide switch and providers in Settings → Server, read-only where an
 // OPENTODO_MAPS* variable sets them, and each user's own switch in Settings →
 // General (synced as user_prefs.maps).
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { api, isNetworkError, type MapsSetting } from '../../lib/api'
 import { useFeature } from '../../lib/features'
+import { lazy } from '../../lib/lazy'
 import { refreshMapsAvailable, setMapsPref, useMapsPref } from '../../lib/locations'
+import { isMeteorBuild } from '../../lib/meteorLocations'
 import { cardCopy } from '../../lib/settingsCopy'
 import { Button, Field, Input, Notice, SettingsSection, Switch } from '../../ui'
 import { t } from '../../lib/i18n'
@@ -69,6 +71,8 @@ export function MapsServerPanel() {
   )
 }
 
+const MeteorMapsConfigCard = lazy(() => import('../meteor/MeteorMapsConfigCard'))
+
 /** Settings → General → Maps: this user's switch, synced to every device. */
 export function MapsUserSection() {
   const on = useMapsPref()
@@ -77,8 +81,13 @@ export function MapsUserSection() {
   if (!allowed) return null
   return (
     <SettingsSection {...cardCopy('maps-user')} id="maps">
-      <div className="py-3.5">
+      <div className="space-y-4 py-3.5">
         <Switch label={t('Show maps and address search')} checked={on} onChange={(on) => act(setMapsPref(on))} />
+        {isMeteorBuild() && (
+          <Suspense fallback={null}>
+            <MeteorMapsConfigCard />
+          </Suspense>
+        )}
       </div>
     </SettingsSection>
   )

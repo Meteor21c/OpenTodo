@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { viewerZone } from '../../lib/dates'
 import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
-import { resolveCaptureReminder } from '../../lib/meteorCapture'
+import { resolveCaptureReminder, type CaptureWriteScope } from '../../lib/meteorCapture'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import { allWaitCategories, resolveWaitGroupId } from '../../lib/meteorWaitlist'
 import { visibleProjects } from '../../lib/projects'
@@ -24,6 +24,7 @@ import type { CaptureTask } from '../../meteor/parse'
 import { Icon } from '../../ui'
 import { showBulkToast } from '../bulk/toastStore'
 import { navigate } from '../router'
+import { scopedAiCopy } from './r25Copy'
 import release from './release.json'
 import { collabLabels, deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
 import { captureExtraCopy } from './waitlistCopy'
@@ -38,9 +39,86 @@ export function resolveInitialReminderAt(task: CaptureTask, now: number): string
   return defaultCaptureReminderAt(now, task.zone || viewerZone())
 }
 
+function DraftProjectAndWaitRow({
+  task,
+  busy,
+  projectLocked,
+  collabOnly,
+  availableProjects,
+  memberships,
+  waitCategories,
+  activeWaitGroup,
+  onChange,
+}: {
+  task: CaptureTask
+  busy: boolean
+  projectLocked: boolean
+  collabOnly: boolean
+  availableProjects: { id: string; name: string }[]
+  memberships: Map<string, unknown> | null | undefined
+  waitCategories: ReturnType<typeof allWaitCategories>
+  activeWaitGroup: string
+  onChange: (patch: Partial<CaptureTask>) => void
+}) {
+  if (availableProjects.length === 0 && !task.projectId && !collabOnly && !!task.due) return null
+  return (
+    <div className="mt-rem-extra">
+      {(availableProjects.length > 0 || !!task.projectId || collabOnly) && (
+        <div className="mt-rem-proj" data-testid="meteor-draft-project">
+          <Icon name={task.shared || collabOnly ? 'users' : 'folder'} size={13} />
+          <select
+            disabled={busy || projectLocked}
+            aria-label={captureExtraCopy.projectSelectAria}
+            value={task.projectId ?? ''}
+            onChange={(e) => {
+              const id = e.target.value
+              const isShared = !!id && !!memberships?.has(id)
+              onChange({
+                projectId: id || undefined,
+                shared: isShared,
+                assigneeId: undefined,
+                ...(!isShared ? { collabUrgentPush: false } : {}),
+              })
+            }}
+          >
+            {!projectLocked && <option value="">{collabOnly ? scopedAiCopy.collabChooseProjectOption : captureExtraCopy.projectNone}</option>}
+            {availableProjects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {memberships?.has(p.id) ? '共享 · ' : ''}{p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      {!task.due && (
+        <div className="mt-rem-wait" data-testid="meteor-draft-waitgroup" role="group" aria-label={captureExtraCopy.waitGroupAria}>
+          {waitCategories.map((cat) => {
+            const chosen = activeWaitGroup === cat.id
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                disabled={busy}
+                aria-pressed={chosen}
+                data-wait-color={cat.color}
+                className={'mt-wait-pill is-compact' + (chosen ? ' is-active' : '')}
+                onClick={() => onChange({ waitGroup: cat.id })}
+              >
+                <i className="mt-wait-dot" aria-hidden="true" />
+                <span>{cat.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export default function DraftReminderBar({
   task,
   userId,
+  writeScope,
   now,
   busy,
   onChange,
@@ -49,6 +127,7 @@ export default function DraftReminderBar({
 }: {
   task: CaptureTask
   userId: string
+  writeScope?: CaptureWriteScope
   now: number
   busy: boolean
   onChange: (patch: Partial<CaptureTask>) => void
@@ -59,8 +138,15 @@ export default function DraftReminderBar({
   const projects = useProjectsLoaded()
   const memberships = useMembershipMapOrLoading()
   const availableProjects = projects && memberships
-    ? visibleProjects(projects).filter((p) => !isReusable(p) && canEditTask({ project_id: p.id }, memberships))
+    ? visibleProjects(projects).filter((p) => {
+      if (isReusable(p) || !canEditTask({ project_id: p.id }, memberships)) return false
+      if (writeScope?.kind === 'project') return p.id === writeScope.projectId
+      if (writeScope?.kind === 'collab') return memberships.has(p.id)
+      return true
+    })
     : []
+  const projectLocked = writeScope?.kind === 'project'
+  const collabOnly = writeScope?.kind === 'collab'
   const waitCategories = allWaitCategories(prefs)
   const activeWaitGroup = resolveWaitGroupId(task.waitGroup, prefs)
   const [enabling, setEnabling] = useState(false)
@@ -121,58 +207,17 @@ export default function DraftReminderBar({
 
   return (
     <div className="mt-rem-bar" data-testid="meteor-draft-reminder">
-      {(availableProjects.length > 0 || !!task.projectId || !task.due) && (
-        <div className="mt-rem-extra">
-          {(availableProjects.length > 0 || !!task.projectId) && (
-            <div className="mt-rem-proj" data-testid="meteor-draft-project">
-              <Icon name={task.shared ? 'users' : 'folder'} size={13} />
-              <select
-                disabled={busy}
-                aria-label={captureExtraCopy.projectSelectAria}
-                value={task.projectId ?? ''}
-                onChange={(e) => {
-                  const id = e.target.value
-                  const isShared = !!id && !!memberships?.has(id)
-                  onChange({
-                    projectId: id || undefined,
-                    shared: isShared,
-                    assigneeId: undefined,
-                    ...(!isShared ? { collabUrgentPush: false } : {}),
-                  })
-                }}
-              >
-                <option value="">{captureExtraCopy.projectNone}</option>
-                {availableProjects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {memberships?.has(p.id) ? '共享 · ' : ''}{p.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          {!task.due && (
-            <div className="mt-rem-wait" data-testid="meteor-draft-waitgroup" role="group" aria-label={captureExtraCopy.waitGroupAria}>
-              {waitCategories.map((cat) => {
-                const chosen = activeWaitGroup === cat.id
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={chosen}
-                    data-wait-color={cat.color}
-                    className={'mt-wait-pill is-compact' + (chosen ? ' is-active' : '')}
-                    onClick={() => onChange({ waitGroup: cat.id })}
-                  >
-                    <i className="mt-wait-dot" aria-hidden="true" />
-                    <span>{cat.name}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      )}
+      <DraftProjectAndWaitRow
+        task={task}
+        busy={busy}
+        projectLocked={projectLocked}
+        collabOnly={collabOnly}
+        availableProjects={availableProjects}
+        memberships={memberships}
+        waitCategories={waitCategories}
+        activeWaitGroup={activeWaitGroup}
+        onChange={onChange}
+      />
       <div className="mt-rem-row">
         <div className="mt-rem-seg" role="group" aria-label={inlineHints.reminderModeAria}>
           <button type="button" disabled={busy} aria-pressed={mode === 'none'} onClick={() => pickMode('none')}>

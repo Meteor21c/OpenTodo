@@ -47,6 +47,8 @@ export interface MeteorSchedulePrefs {
   devices: Record<string, MeteorDeviceRecord>
   /** Synced user-defined Waitlist categories (meteor-waitlist-trash-ux). */
   waitCategories: MeteorWaitCategory[]
+  /** Automatically detect locations during smart capture (meteor-locations-scoped-ai-calendar-agent). */
+  autoLocation: boolean
 }
 
 export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
@@ -57,6 +59,7 @@ export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
   muted: {},
   devices: {},
   waitCategories: [],
+  autoLocation: true,
 }
 
 const MAX_RULES = 50
@@ -163,15 +166,17 @@ export function readMeteorPrefs(row?: Pick<UserPrefs, 'meteor_prefs'> | null): M
       muted,
       devices: cleanDevices(parsed.devices),
       waitCategories: cleanWaitCategories(parsed.waitCategories),
+      autoLocation: parsed.autoLocation !== false,
     }
   } catch {
     return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {}, waitCategories: [] }
   }
 }
 
-export type MeteorSchedulePrefsInput = Omit<MeteorSchedulePrefs, 'devices' | 'waitCategories'> & {
+export type MeteorSchedulePrefsInput = Omit<MeteorSchedulePrefs, 'devices' | 'waitCategories' | 'autoLocation'> & {
   devices?: Record<string, MeteorDeviceRecord>
   waitCategories?: MeteorWaitCategory[]
+  autoLocation?: boolean
 }
 
 export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
@@ -183,6 +188,7 @@ export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
     muted: {},
     devices: cleanDevices(prefs.devices ?? {}),
     waitCategories: cleanWaitCategories(prefs.waitCategories ?? []),
+    autoLocation: prefs.autoLocation !== false,
   }
   for (const [k, v] of Object.entries(prefs.categoryRules)) {
     const key = k.trim().slice(0, 32)
@@ -201,7 +207,8 @@ export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
     Object.keys(clean.categoryRules).length === 0 &&
     Object.keys(clean.muted).length === 0 &&
     Object.keys(clean.devices).length === 0 &&
-    clean.waitCategories.length === 0
+    clean.waitCategories.length === 0 &&
+    clean.autoLocation === DEFAULT_METEOR_PREFS.autoLocation
   ) {
     return ''
   }

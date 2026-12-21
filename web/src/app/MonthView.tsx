@@ -3,8 +3,10 @@
 // Moving a task, by drag onto a day or with the arrows, is one due edit that keeps
 // its time and zone; `q` adds a task due on the focused day. Works offline. A device
 // may stack 2, 3 or 6 months (year-view D1); a phone always shows one. Loads on first use.
-import { use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { lazy } from '../lib/lazy'
 import { Button, EmptyState, Icon, MenuItem, MenuSeparator, PageBody, Popover, useMediaQuery } from '../ui'
+import { useMeteorPresentation } from './meteor/presentation'
 import { YearMonthJump } from './datetime/YearMonthJump'
 import { calendarTasks, eventsByDay, nudgeDue, type DayEvents, type EventBlock } from '../lib/calendar'
 import { MONTHS_SHOWN, monthsShown, rememberCalendarMode } from '../lib/calendarMode'
@@ -106,7 +108,21 @@ function MonthsShownItems({ count }: { count: number }) {
   </>
 }
 
+const MeteorCalendarView = lazy(() => import('./meteor/MeteorCalendarView'))
+
 export function MonthView({ date }: { date?: string }) {
+  const { meteor } = useMeteorPresentation()
+  if (meteor) {
+    return (
+      <Suspense fallback={null}>
+        <MeteorCalendarView date={date} />
+      </Suspense>
+    )
+  }
+  return <StandardMonthView date={date} />
+}
+
+function StandardMonthView({ date }: { date?: string }) {
   const today = useToday()
   const anchor = date ?? today
   const month = anchor.slice(0, 7)

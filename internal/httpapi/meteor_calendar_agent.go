@@ -1,0 +1,481 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/OpenTodoApp/opentodo/internal/auth"
+)
+
+type meteorCalendarTask struct {
+	Ref       string `json:"ref"`
+	Title     string `json:"title"`
+	Due       string `json:"due,omitempty"`
+	Deadline  string `json:"deadline,omitempty"`
+	Project   string `json:"project,omitempty"`
+	Category  string `json:"category,omitempty"`
+	Location  string `json:"location,omitempty"`
+	Notes     string `json:"notes,omitempty"`
+	Recurring bool   `json:"recurring,omitempty"`
+	Shared    bool   `json:"shared,omitempty"`
+	ReadOnly  bool   `json:"readOnly,omitempty"`
+}
+
+type meteorWritableProject struct {
+	Name   string `json:"name"`
+	Shared bool   `json:"shared,omitempty"`
+}
+
+type meteorCalendarAgentInput struct {
+	Connection       string                  `json:"connection,omitempty"`
+	Text             string                  `json:"text"`
+	Consent          bool                    `json:"consent"`
+	Zone             string                  `json:"zone,omitempty"`
+	SelectedDays     []string                `json:"selectedDays,omitempty"`
+	ViewFrom         string                  `json:"viewFrom,omitempty"`
+	ViewTo           string                  `json:"viewTo,omitempty"`
+	Tasks            []meteorCalendarTask    `json:"tasks,omitempty"`
+	WritableProjects []meteorWritableProject `json:"writableProjects,omitempty"`
+	Categories       []string                `json:"categories,omitempty"`
+	AutoLocation     bool                    `json:"autoLocation,omitempty"`
+	LocationContext  *meteorLocationContext  `json:"locationContext,omitempty"`
+}
+
+type meteorAgentClarify struct {
+	Question      string   `json:"question"`
+	SuggestedDays []string `json:"suggestedDays,omitempty"`
+	DraftTitle    string   `json:"draftTitle,omitempty"`
+}
+
+type meteorAgentOp struct {
+	Kind       string   `json:"kind"`
+	TargetRefs []string `json:"targetRefs"`
+	Project    string   `json:"project,omitempty"`
+	ClearProj  bool     `json:"clearProject,omitempty"`
+	Labels     []string `json:"labels,omitempty"`
+	Due        string   `json:"due,omitempty"`
+	ShiftDays  int      `json:"shiftDays,omitempty"`
+	WaitGroup  string   `json:"waitGroup,omitempty"`
+}
+
+type meteorCalendarAgentResponse struct {
+	Mode       string              `json:"mode"`
+	Reply      string              `json:"reply,omitempty"`
+	Clarify    *meteorAgentClarify `json:"clarify,omitempty"`
+	Operations []meteorAgentOp     `json:"operations,omitempty"`
+	Creates    []meteorTask        `json:"creates,omitempty"`
+}
+
+func (s *Server) registerMeteorCalendarAgent(mux *routes) {
+	policy := ownerOnly("use calendar agent")
+	if s.meteorLinks != nil && s.meteorLinks.provider != nil {
+		policy = signedIn
+	}
+	mux.handle("POST /api/meteor/calendar-agent", policy.FullTokens().DemoDenied(), s.handleMeteorCalendarAgent)
+}
+
+func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	ctx, p := r.Context(), s.meteor
+	if sessionFrom(ctx) == nil && tokenFrom(ctx).Scope != auth.ScopeApp {
+		writeError(w, http.StatusForbidden, "session_required", "sign in to use calendar agent")
+		return
+	}
+	uid := userFrom(ctx).ID
+	g, personal := s.personalMeteor(uid)
+	if s.meteorLinks.provider != nil && g == nil {
+		writeError(w, http.StatusConflict, "connection_required", "check your personal Meteor connection")
+		return
+	}
+	if !personal && userFrom(ctx).Role != auth.RoleOwner {
+		writeError(w, http.StatusForbidden, "forbidden", "connect your own account to use calendar agent")
+		return
+	}
+	if personal && g == nil || !personal && p.limit == nil {
+		writeError(w, http.StatusConflict, "assistant_disabled", "calendar agent provider is unavailable")
+		return
+	}
+	encrypted, err := s.keys().Enabled(ctx, uid)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	if encrypted {
+		writeError(w, http.StatusConflict, "encryption_enabled", "use local calendar actions on encrypted accounts")
+		return
+	}
+	var in meteorCalendarAgentInput
+	if err := readJSONLimit(r, &in, 48<<10); err != nil {
+		badBody(w, err)
+		return
+	}
+	if !in.Consent {
+		writeError(w, http.StatusForbidden, "consent_required", "allow model processing before requesting suggestions")
+		return
+	}
+	if g != nil && in.Connection != g.ID || g == nil && in.Connection != "" {
+		writeError(w, http.StatusConflict, "provider_changed", "check your AI connection")
+		return
+	}
+	in.Connection = ""
+	if in.Zone == "" {
+		in.Zone = "Asia/Shanghai"
+	}
+	if !meteorString(in.Zone, 64) || in.Zone == "Local" {
+		writeError(w, http.StatusBadRequest, "invalid_input", "invalid time zone")
+		return
+	}
+	if _, err := time.LoadLocation(in.Zone); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_input", "unknown time zone")
+		return
+	}
+	in.Text = strings.TrimSpace(in.Text)
+	if !validateCalendarAgentInput(in) {
+		writeError(w, http.StatusBadRequest, "invalid_input", "invalid calendar agent payload")
+		return
+	}
+	if g != nil {
+		release, err := s.assistant.Acquire(uid)
+		if err != nil {
+			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another request is in progress")
+			return
+		}
+		defer release()
+		p = &meteorParser{endpoint: s.meteorLinks.provider.issuer + "/v1/chat/completions", model: g.Model, key: g.Token, client: s.meteorClient(uid, g), limit: s.meteorLinks.parseLimit}
+	} else {
+		select {
+		case p.busy <- struct{}{}:
+			defer func() { <-p.busy }()
+		default:
+			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another request is in progress")
+			return
+		}
+	}
+	if !p.limit.allow(uid) {
+		refuseLimited(w, p.limit, uid, "too many calendar agent requests")
+		return
+	}
+	out, err := p.runCalendarAgent(ctx, in, s.now())
+	if err != nil {
+		switch {
+		case g != nil && errors.Is(err, errMeteorAuthorization):
+			writeError(w, http.StatusBadGateway, "connection_rejected", "check your personal Meteor connection")
+		case errors.Is(err, errMeteorForbidden):
+			writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
+		case errors.Is(err, errMeteorLimited):
+			writeError(w, http.StatusBadGateway, "provider_limited", "model request limited, try again later")
+		default:
+			writeError(w, http.StatusBadGateway, "upstream_failed", "could not process calendar agent request")
+		}
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
+	if !meteorString(in.Text, 1500) || len(in.SelectedDays) > 45 || len(in.Tasks) > 40 || len(in.WritableProjects) > 32 || len(in.Categories) > 32 {
+		return false
+	}
+	for _, d := range in.SelectedDays {
+		if _, err := time.Parse(time.DateOnly, d); err != nil {
+			return false
+		}
+	}
+	if in.ViewFrom != "" {
+		if _, err := time.Parse(time.DateOnly, in.ViewFrom); err != nil {
+			return false
+		}
+	}
+	if in.ViewTo != "" {
+		if _, err := time.Parse(time.DateOnly, in.ViewTo); err != nil {
+			return false
+		}
+	}
+	for _, wp := range in.WritableProjects {
+		if !meteorString(wp.Name, 64) {
+			return false
+		}
+	}
+	if slices.ContainsFunc(in.Categories, func(c string) bool { return !meteorString(c, 48) }) {
+		return false
+	}
+	if !validateMeteorLocationContext(in.LocationContext) {
+		return false
+	}
+	seen := make(map[string]bool, len(in.Tasks))
+	for _, tk := range in.Tasks {
+		if !validAgentTaskRef(tk.Ref) || seen[tk.Ref] {
+			return false
+		}
+		seen[tk.Ref] = true
+		if !meteorString(tk.Title, 200) || utf8.RuneCountInString(tk.Project) > 64 || utf8.RuneCountInString(tk.Category) > 48 ||
+			utf8.RuneCountInString(tk.Location) > 120 || utf8.RuneCountInString(tk.Notes) > 240 {
+			return false
+		}
+		if !meteorDueValid(tk.Due) {
+			return false
+		}
+		if tk.Deadline != "" {
+			if _, err := time.Parse(time.DateOnly, tk.Deadline); err != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func validAgentTaskRef(ref string) bool {
+	if len(ref) < 2 || len(ref) > 3 || ref[0] != 't' {
+		return false
+	}
+	n, err := strconv.Atoi(ref[1:])
+	return err == nil && n >= 1 && n <= 40
+}
+
+const meteorCalendarAgentPrompt = `你是流星日程的日历管理 Agent。仅输出一个 JSON 对象，严禁输出长篇闲聊或 Markdown 代码块外的文字。
+根据用户意图从以下四种 mode 中选一：
+1) "workflow"（批量管理已选/指定事项，例如归入项目、共享到协作项目、修改/添加分类标签、统一改期或顺延天数、移回待安排、删除）：
+   不需要多余解释，reply 留空或仅写 20 字内摘要，输出 operations 数组。每个元素格式：
+   {"kind":"set_project|add_labels|set_labels|reschedule|shift_days|move_waitlist|delete","targetRefs":["t1","t2"],"project":"项目名","clearProject":false,"labels":["科研"],"due":"2026-12-25或2026-12-25T15:00","shiftDays":1,"waitGroup":"not_urgent_not_important"}
+   规则：targetRefs 仅能引用输入 tasks 中的 ref 且不得修改 readOnly 为 true 的任务；project 必须原样匹配 writableProjects 中的名称（若移出项目则设 clearProject:true）；waitGroup 仅允许 "urgent_important"、"not_urgent_important"、"urgent_not_important"、"not_urgent_not_important"。
+2) "answer"（询问某天/本周需要准备什么、日程概览或功能使用帮助）：
+   输出精炼要点列表到 reply（用换行与"• "分点，总字数控制在 220 字以内）。若事项带有 location（地点）或跨城/外出信息，结合地点提醒路途预留、携带材料与衔接注意事项；若问本周准备事项，结合输入日程按优先级与时间归纳。
+3) "create"（用户明确要在日历新增事项，且日期明确：如只选中了 1 天 selectedDays=[D] 则未写日期时默认归入 D；或用户在文本中明确给出了具体日期）：
+   输出 creates 数组：[{"title":"开组会","notes":"","project":"分类标签","targetProject":"可选项目名","due":"2026-12-25T15:00","location":"可选地点","locationHint":"可选城市"}]。
+4) "clarify"（用户想新增或改期，但同时选中了多天且未指明具体哪一天，或时间/对象表达含糊无法唯一确定）：
+   输出 {"mode":"clarify","clarify":{"question":"一句简短追问，如：当前选中了多天，请选择要安排在哪一天或补充具体时间","suggestedDays":["2026-12-24","2026-12-25"],"draftTitle":"提取出的事项标题"}}。`
+
+func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAgentInput, now time.Time) (meteorCalendarAgentResponse, error) {
+	var empty meteorCalendarAgentResponse
+	zone, err := time.LoadLocation(in.Zone)
+	if err != nil {
+		return empty, errMeteor
+	}
+	local := now.In(zone)
+	days := make([]string, 14)
+	for i := range days {
+		day := local.AddDate(0, 0, i)
+		days[i] = day.Format(time.DateOnly) + "周" + string([]rune("日一二三四五六")[day.Weekday()])
+	}
+	payload, _ := json.Marshal(in)
+	raw, err := json.Marshal(map[string]any{
+		"model": p.model,
+		"messages": []map[string]string{
+			{"role": "system", "content": fmt.Sprintf("%s\n当前时区 %s，当地时间 %s。近两周日历 %s", meteorCalendarAgentPrompt, in.Zone, local.Format("2006-01-02 15:04"), strings.Join(days, " "))},
+			{"role": "user", "content": string(payload)},
+		},
+		"max_tokens": 2200,
+		"stream":     false,
+	})
+	if err != nil {
+		return empty, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, bytes.NewReader(raw))
+	if err != nil {
+		return empty, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+p.key)
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return empty, err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return empty, errMeteorAuthorization
+	case http.StatusForbidden:
+		return empty, errMeteorForbidden
+	case http.StatusTooManyRequests:
+		return empty, errMeteorLimited
+	default:
+		return empty, errMeteor
+	}
+	body, err := readLimited(resp.Body, 128<<10)
+	if err != nil {
+		return empty, err
+	}
+	var result struct {
+		Choices []struct {
+			Message struct{ Content string }
+		}
+	}
+	if json.Unmarshal(body, &result) != nil || len(result.Choices) == 0 {
+		return empty, errMeteor
+	}
+	content := strings.TrimSpace(result.Choices[0].Message.Content)
+	if strings.HasPrefix(content, "```") && strings.HasSuffix(content, "```") {
+		content = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(content, "```"), "```"), "json"))
+	}
+	var out meteorCalendarAgentResponse
+	if err := json.Unmarshal([]byte(content), &out); err != nil {
+		return empty, errMeteor
+	}
+	sanitized, err := sanitizeCalendarAgentResponse(out, in)
+	if err != nil {
+		return empty, err
+	}
+	clean, _ := json.Marshal(sanitized)
+	if bytes.Contains(clean, []byte(p.key)) {
+		return empty, errMeteor
+	}
+	return sanitized, nil
+}
+
+func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCalendarAgentInput) (meteorCalendarAgentResponse, error) {
+	var empty meteorCalendarAgentResponse
+	out.Reply = trimRunes(out.Reply, 1200)
+	taskByRef := make(map[string]meteorCalendarTask, len(in.Tasks))
+	for _, tk := range in.Tasks {
+		taskByRef[tk.Ref] = tk
+	}
+	writableProj := make(map[string]bool, len(in.WritableProjects))
+	for _, wp := range in.WritableProjects {
+		writableProj[wp.Name] = true
+	}
+
+	switch out.Mode {
+	case "answer":
+		if out.Reply == "" {
+			return empty, errMeteor
+		}
+		return meteorCalendarAgentResponse{Mode: "answer", Reply: out.Reply}, nil
+
+	case "clarify":
+		if out.Clarify == nil || !meteorString(out.Clarify.Question, 240) {
+			return empty, errMeteor
+		}
+		days := make([]string, 0, min(len(out.Clarify.SuggestedDays), 14))
+		for _, d := range out.Clarify.SuggestedDays {
+			if _, err := time.Parse(time.DateOnly, d); err == nil && len(days) < 14 {
+				days = append(days, d)
+			}
+		}
+		return meteorCalendarAgentResponse{
+			Mode:  "clarify",
+			Reply: out.Reply,
+			Clarify: &meteorAgentClarify{
+				Question:      trimRunes(out.Clarify.Question, 240),
+				SuggestedDays: days,
+				DraftTitle:    trimRunes(out.Clarify.DraftTitle, 200),
+			},
+		}, nil
+
+	case "workflow":
+		if len(out.Operations) == 0 || len(out.Operations) > 12 {
+			return empty, errMeteor
+		}
+		ops := make([]meteorAgentOp, 0, len(out.Operations))
+		for _, op := range out.Operations {
+			refs := make([]string, 0, len(op.TargetRefs))
+			seen := map[string]bool{}
+			for _, ref := range op.TargetRefs {
+				tk, ok := taskByRef[ref]
+				if !ok || tk.ReadOnly || seen[ref] {
+					continue
+				}
+				seen[ref] = true
+				refs = append(refs, ref)
+			}
+			if len(refs) == 0 {
+				continue
+			}
+			cleanOp := meteorAgentOp{Kind: op.Kind, TargetRefs: refs}
+			switch op.Kind {
+			case "set_project":
+				if op.ClearProj || op.Project == "" {
+					cleanOp.ClearProj = true
+				} else if writableProj[op.Project] {
+					cleanOp.Project = op.Project
+				} else {
+					continue
+				}
+			case "add_labels", "set_labels":
+				lbls := make([]string, 0, min(len(op.Labels), 8))
+				for _, l := range op.Labels {
+					l = trimRunes(l, 48)
+					if l != "" && len(lbls) < 8 {
+						lbls = append(lbls, l)
+					}
+				}
+				if len(lbls) == 0 && op.Kind == "add_labels" {
+					continue
+				}
+				cleanOp.Labels = lbls
+			case "reschedule":
+				if op.Due == "" || !meteorDueValid(op.Due) {
+					continue
+				}
+				cleanOp.Due = op.Due
+			case "shift_days":
+				if op.ShiftDays == 0 || op.ShiftDays < -365 || op.ShiftDays > 365 {
+					continue
+				}
+				cleanOp.ShiftDays = op.ShiftDays
+			case "move_waitlist":
+				switch op.WaitGroup {
+				case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":
+					cleanOp.WaitGroup = op.WaitGroup
+				default:
+					cleanOp.WaitGroup = "not_urgent_not_important"
+				}
+			case "delete":
+			default:
+				continue
+			}
+			ops = append(ops, cleanOp)
+		}
+		if len(ops) == 0 {
+			return empty, errMeteor
+		}
+		return meteorCalendarAgentResponse{Mode: "workflow", Reply: trimRunes(out.Reply, 120), Operations: ops}, nil
+
+	case "create":
+		if len(out.Creates) == 0 || len(out.Creates) > 10 {
+			return empty, errMeteor
+		}
+		creates := make([]meteorTask, 0, len(out.Creates))
+		for _, c := range out.Creates {
+			c.Title = strings.TrimSpace(c.Title)
+			if !meteorString(c.Title, 400) || utf8.RuneCountInString(c.Notes) > 2000 || !meteorDueValid(c.Due) {
+				return empty, errMeteor
+			}
+			if !slices.Contains(in.Categories, c.Project) {
+				c.Project = ""
+			}
+			if !writableProj[c.TargetProject] {
+				c.TargetProject = ""
+			}
+			if !in.AutoLocation {
+				c.Location, c.LocationHint = "", ""
+			} else {
+				c.Location = trimRunes(c.Location, 120)
+				c.LocationHint = trimRunes(c.LocationHint, 64)
+			}
+			if c.Due == "" && len(in.SelectedDays) == 1 {
+				c.Due = in.SelectedDays[0]
+			}
+			creates = append(creates, meteorTask{
+				Title:         c.Title,
+				Notes:         c.Notes,
+				Project:       c.Project,
+				TargetProject: c.TargetProject,
+				Due:           c.Due,
+				Location:      c.Location,
+				LocationHint:  c.LocationHint,
+			})
+		}
+		return meteorCalendarAgentResponse{Mode: "create", Reply: trimRunes(out.Reply, 120), Creates: creates}, nil
+	}
+	return empty, errMeteor
+}

@@ -3,9 +3,10 @@
 // (OpenSpec change meteor-dedup-links-tracking).
 import { localDueOf } from './dates'
 import { PREFIX } from './crypto'
+import { isTaskWritableInScope, type CaptureWriteScope } from './meteorCapture'
 import { computeReschedulePreview, hasLinkedDependents, type ReschedulePreview } from './meteorLinks'
 import type { WeekendPolicy } from './meteorPrefs'
-import { canEditTask, scopeOf } from './sharing'
+import { scopeOf } from './sharing'
 import type { Due, Membership, Task } from './types'
 import type { CaptureCandidate, CaptureTask } from '../meteor/parse'
 
@@ -269,9 +270,10 @@ export interface MatchContext {
   zone: string
   targetTaskId?: string
   weekendDefault?: WeekendPolicy
+  writeScope?: CaptureWriteScope
 }
 
-function toSnapshot(task: Task, zone: string, memberships: Map<string, Membership>, score: number, reason: string): MatchSnapshot {
+function toSnapshot(task: Task, zone: string, memberships: Map<string, Membership>, score: number, reason: string, writeScope?: CaptureWriteScope): MatchSnapshot {
   return {
     id: task.id,
     title: plainText(task.title),
@@ -282,7 +284,7 @@ function toSnapshot(task: Task, zone: string, memberships: Map<string, Membershi
     projectId: task.project_id,
     labels: task.labels,
     recurring: !!task.recurrence && !task.series_id,
-    readOnly: !canEditTask(task, memberships),
+    readOnly: !isTaskWritableInScope(task, memberships, writeScope),
     completed: !!task.completed_at,
     waitingFor: plainText(task.waiting_for),
     scheduleLink: task.schedule_link ?? '',
@@ -396,6 +398,7 @@ export function shortlistCandidatesForAI(
   zone: string,
   targetTaskId?: string,
   selectedDay?: string,
+  writeScope?: CaptureWriteScope,
 ): { candidates: CaptureCandidate[]; refToTaskId: Map<string, string> } {
   const scored: { task: Task; score: number }[] = []
   const cleanedRaw = stripRescheduleBoilerplate(rawText) || rawText
@@ -431,7 +434,7 @@ export function shortlistCandidatesForAI(
       ...(category ? { category: category.slice(0, 48) } : {}),
       ...(notes ? { notes } : {}),
       ...(task.recurrence && !task.series_id ? { recurring: true } : {}),
-      ...(!canEditTask(task, memberships) ? { readOnly: true } : {}),
+      ...(!isTaskWritableInScope(task, memberships, writeScope) ? { readOnly: true } : {}),
     })
   })
   return { candidates, refToTaskId }
@@ -446,7 +449,7 @@ export function analyzeDraftBatch(
   ctx: MatchContext,
   refToTaskId?: ReadonlyMap<string, string>,
 ): ReviewedDraft[] {
-  const { rawText, tasks, memberships, labelNames, zone, targetTaskId, weekendDefault } = ctx
+  const { rawText, tasks, memberships, labelNames, zone, targetTaskId, weekendDefault, writeScope } = ctx
   const liveOpen = tasks.filter(t => !t.deleted_at && !t.skipped && !t.completed_at && !!plainText(t.title))
   const byId = new Map(tasks.map(t => [t.id, t]))
   const clauses = rawText.split(/[\n。；;！？!?]+/).map(s => s.trim()).filter(Boolean)
@@ -478,7 +481,7 @@ export function analyzeDraftBatch(
 
     // 2. Deterministic target (explicitly selected task by user).
     if (explicitTarget && !explicitTarget.deleted_at && i === 0) {
-      const snap = toSnapshot(explicitTarget, zone, memberships, 1, '已点选正在补充的事项')
+      const snap = toSnapshot(explicitTarget, zone, memberships, 1, '已点选正在补充的事项', writeScope)
       if (isRepeat) {
         out.push({
           id, task: { ...draft, relatedTaskIds: [...new Set([...(draft.relatedTaskIds ?? []), explicitTarget.id])] },
@@ -522,12 +525,12 @@ export function analyzeDraftBatch(
       const res = scorePair(draft, rawClause, existing, zone, labelNames)
       const reason = res.reasonParts.join(' · ') || '已有事项'
       if (res.sameTime && res.textScore < 0.34 && !timeConflict) {
-        timeConflict = toSnapshot(existing, zone, memberships, res.score, '同一时段已有安排')
+        timeConflict = toSnapshot(existing, zone, memberships, res.score, '同一时段已有安排', writeScope)
       }
       if (res.score >= 0.36) {
         ranked.push({
           task: existing,
-          snap: toSnapshot(existing, zone, memberships, res.score, reason),
+          snap: toSnapshot(existing, zone, memberships, res.score, reason, writeScope),
           textScore: res.textScore,
           sameDay: res.sameDay,
           sameTime: res.sameTime,
@@ -549,7 +552,7 @@ export function analyzeDraftBatch(
       ? aiMatch
       : top?.task
     const chosenEntry = chosenTask ? ranked.find(r => r.task.id === chosenTask.id) : undefined
-    const chosenSnap = chosenEntry?.snap ?? (chosenTask ? toSnapshot(chosenTask, zone, memberships, 0.72, draft.aiReason || '语义相近') : undefined)
+    const chosenSnap = chosenEntry?.snap ?? (chosenTask ? toSnapshot(chosenTask, zone, memberships, 0.72, draft.aiReason || '语义相近', writeScope) : undefined)
     const candidateSnaps = ranked.slice(0, 4).map(r => r.snap)
     if (chosenSnap && !candidateSnaps.some(c => c.id === chosenSnap.id)) candidateSnaps.unshift(chosenSnap)
 

@@ -10,6 +10,7 @@ import {
   createPlace, formatCoordinates, locationFromPlace, locationLabel, makeLocation, MAX_NAME, openInMapsHref, parseCoordinates,
   reverseAddress, searchAddress, setTaskLocation, useLivePlaces, useMapsOn, useShownLocation,
 } from '../../lib/locations'
+import { isMeteorBuild, meteorMapsExternalHref, reverseMeteorPlace, searchMeteorPlaces } from '../../lib/meteorLocations'
 import type { Geo, Place, Task, TaskLocation } from '../../lib/types'
 import { Button, coarsePointer, ComboboxPanel, Icon, Input, type AsyncSource } from '../../ui'
 import { t } from '../../lib/i18n'
@@ -76,13 +77,16 @@ export function LocationEditor({ task, onClose }: { task: Task; onClose: () => v
       : [nameItem(q)].filter((item): item is Item => item !== null)
     setPrefix(head)
     setMessage('')
-    if (!coords && q.trim().length >= 3 && mapsOn) {
+    const minLen = isMeteorBuild() ? 2 : 3
+    if (!coords && q.trim().length >= minLen && mapsOn) {
       if (offline()) setMessage(t('Address search needs a connection.'))
       else {
         try {
           await new Promise((r) => setTimeout(r, 180))
           if (signal.aborted) return { items: placeItems }
-          const results = await searchAddress(q.trim())
+          const results = isMeteorBuild()
+            ? (await searchMeteorPlaces(q.trim(), { signal })).results
+            : await searchAddress(q.trim())
           if (!signal.aborted) {
             const found: Item[] = results.map((r, i) => ({ kind: 'result', key: `result:${i}:${r.lat},${r.lon}`, label: r.name || r.address, secondary: r.name ? r.address : '', result: r }))
             setPrefix([...head, ...found])
@@ -107,7 +111,11 @@ export function LocationEditor({ task, onClose }: { task: Task; onClose: () => v
   /** A point from the browser or the map: with maps on, its nearest address fills name and address. */
   const fromPoint = async (geo: Geo) => {
     let named: MapResult | null = null
-    if (mapsOn && !offline()) named = await reverseAddress(geo.lat, geo.lon).catch(() => null)
+    if (mapsOn && !offline()) {
+      named = isMeteorBuild()
+        ? await reverseMeteorPlace(geo.lat, geo.lon).catch(() => null)
+        : await reverseAddress(geo.lat, geo.lon).catch(() => null)
+    }
     write(makeLocation({ name: named?.name, address: named?.address, lat: geo.lat, lon: geo.lon }))
   }
 
@@ -143,7 +151,7 @@ export function LocationEditor({ task, onClose }: { task: Task; onClose: () => v
           {hasPoint && (shown.name || shown.address) && <p className="text-meta tabular-nums text-faint">{formatCoordinates(shown.lat!, shown.lon!)}</p>}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             {hasPoint && (
-              <a href={openInMapsHref(shown.lat!, shown.lon!, coarsePointer())} target="_blank" rel="noreferrer noopener"
+              <a href={isMeteorBuild() ? meteorMapsExternalHref(shown.lat!, shown.lon!, coarsePointer(), shown.name) : openInMapsHref(shown.lat!, shown.lon!, coarsePointer())} target="_blank" rel="noreferrer noopener"
                 className="inline-flex items-center gap-1 text-meta text-accent hover:underline" data-open-in-maps>
                 <Icon name="external-link" size="xs" />{t('Open in maps')}
               </a>

@@ -6,13 +6,15 @@
 // circles (locations-map D1–D5). Elsewhere the list stands alone under a map strip and a
 // row opens the location's open tasks. Places are created here or with "Save for reuse"
 // in a task's location editor; edit, move up and down and delete are in each row's menu.
-import { type ChangeEvent, type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { type ChangeEvent, type FormEvent, type KeyboardEvent, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { composing } from '../../lib/composeKey'
+import { lazy } from '../../lib/lazy'
 import { useOpenTasks } from '../../lib/liveTasks'
 import {
   createPlace, deletePlace, formatCoordinates, geoOf, linkedPlaceId, parseCoordinates, placeEncrypted, placeManaged, reorderPlaces, reverseAddress,
   round6, updatePlace, useLocationReminders, useMapsOn,
 } from '../../lib/locations'
+import { isMeteorBuild, reverseMeteorPlace } from '../../lib/meteorLocations'
 import type { Geo, Place } from '../../lib/types'
 import { Button, EmptyState, Input, PageBody, PageHeader, Field, ActionMenu, useConfirm, useMediaQuery, type ActionGroup } from '../../ui'
 import { t } from '../../lib/i18n'
@@ -21,6 +23,8 @@ import { navigate } from '../router'
 import { hasWebGL, LocationMap } from './LocationMap'
 import type { MapCircle, MapPoint } from './MapView'
 import { usePlaces } from './LocationEditor'
+
+const MeteorMapsConfigCard = lazy(() => import('../meteor/MeteorMapsConfigCard'))
 
 /** The two-pane layout's width (locations-map D1). */
 const SPLIT_QUERY = '(min-width: 64rem)'
@@ -78,7 +82,8 @@ function PlaceForm({ place, at, onAt, onDone, onCreated }: {
     if (filled.current.address) { setAddress(''); filled.current.address = false }
     if (filled.current.name) { setName(''); filled.current.name = false }
     if (!online()) return
-    void reverseAddress(asked.lat, asked.lon).then((r) => {
+    const lookup = isMeteorBuild() ? reverseMeteorPlace(asked.lat, asked.lon) : reverseAddress(asked.lat, asked.lon)
+    void lookup.then((r) => {
       if (!r || !current.current || !sameGeo(current.current, asked)) return
       if (!typed.current.address && r.address) { setAddress(r.address); filled.current.address = true }
       // A place's own name (a café, a station), not a street the address line already reads.
@@ -297,8 +302,14 @@ export function PlacesView() {
     <PageHeader title={t('Locations')} meta={places.length} help="locations"
       actions={<Button variant="primary" size="sm" icon="plus" onClick={startAdding}>{t('New location')}</Button>} />
   )
+  const meteor = isMeteorBuild()
   const list = (
     <>
+      {meteor && (
+        <Suspense fallback={null}>
+          <MeteorMapsConfigCard compact />
+        </Suspense>
+      )}
       {adding && <PlaceForm at={picked} onAt={split ? setTypedAt : undefined} onDone={stopAdding} onCreated={split ? select : undefined} />}
       {places.length > 0 && (
         <ul className="space-y-0.5" aria-label={t('Locations')}>
@@ -332,6 +343,11 @@ export function PlacesView() {
   return (
     <PageBody width="form" data-places-page data-places-layout="list">
       {header}
+      {meteor && (
+        <Suspense fallback={null}>
+          <MeteorMapsConfigCard compact />
+        </Suspense>
+      )}
       {adding && <PlaceForm onDone={stopAdding} />}
       {points.length > 0 && !offlineAtLoad && (
         <LocationMap label={t('Map of your locations')} points={points} circles={circles}

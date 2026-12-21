@@ -9,7 +9,10 @@ import { useEffect, useRef, useState } from 'react'
 import { Map as MapLibre, Marker, setWorkerUrl, type GeoJSONSource, type StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { CHINA_DEFAULT_CENTER, CHINA_DEFAULT_ZOOM, isMeteorBuild } from '../../lib/meteorLocations'
 import type { Geo } from '../../lib/types'
+import { Button } from '../../ui'
+import { mapsCopy } from '../meteor/r25Copy'
 import { throughFilter } from './mapColour'
 
 setWorkerUrl(workerUrl)
@@ -112,6 +115,10 @@ export default function MapView({ points, onPick, label, onUnavailable, classNam
   handlers.current = { onPick, onSelect, onMove }
   const [ready, setReady] = useState(false)
   const [styled, setStyled] = useState(false)
+  const [loaded, setLoaded] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const meteor = isMeteorBuild()
   // Pins without ids (a task's preview, the editor, the assistant) reframe when they move.
   // Pins with ids (the Locations page) frame the map once, the first time there are any:
   // adding, deleting or dragging one never jumps the view back (locations-map D2).
@@ -122,15 +129,22 @@ export default function MapView({ points, onPick, label, onUnavailable, classNam
 
   useEffect(() => {
     let live = true
+    let tileErrors = 0
+    setLoaded(false)
+    setLoadFailed(false)
+    setReady(false)
+    setStyled(false)
     void (async () => {
       try {
         const res = await fetch(styleUrl, { credentials })
         if (!res.ok) throw new Error(`style ${res.status}`)
         const style = absolute(await res.json()) as StyleSpecification
         if (!live || !box.current) return
+        const fallbackCenter = meteor ? CHINA_DEFAULT_CENTER : ([0, 20] as [number, number])
+        const fallbackZoom = meteor ? CHINA_DEFAULT_ZOOM : 1
         const m = new MapLibre({
           container: box.current, style, attributionControl: { compact: true },
-          center: points[0] ? [points[0].lon, points[0].lat] : [0, 20], zoom: points[0] ? 15 : 1,
+          center: points[0] ? [points[0].lon, points[0].lat] : fallbackCenter, zoom: points[0] ? 15 : fallbackZoom,
           // Keyboard: the map container is focusable and pans with the arrows (MapLibre default).
         })
         m.on('click', (e) => {
@@ -138,16 +152,25 @@ export default function MapView({ points, onPick, label, onUnavailable, classNam
           if ((e.originalEvent.target as Element | null)?.closest?.('.maplibregl-marker')) return
           handlers.current.onPick?.({ lat: e.lngLat.lat, lon: e.lngLat.lng })
         })
-        m.on('error', () => undefined) // a missing tile is not a broken map
+        m.on('error', () => {
+          tileErrors++
+          if (meteor && tileErrors >= 4 && live) setLoadFailed(true)
+        })
         // MapLibre opens the compact attribution until the first interaction, covering a small
         // map; start it closed, its "i" button still opens it.
-        m.once('load', () => box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'))
+        m.once('load', () => {
+          box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
+          if (live) { setLoaded(true); setLoadFailed(false) }
+        })
         // Circles can be added once the style is parsed, before every tile and glyph has arrived.
         m.once('style.load', () => { if (live) setStyled(true) })
         map.current = m
         setReady(true)
       } catch {
-        if (live) onUnavailable?.()
+        if (live) {
+          if (meteor) setLoadFailed(true)
+          else onUnavailable?.()
+        }
       }
     })()
     return () => {
@@ -155,8 +178,8 @@ export default function MapView({ points, onPick, label, onUnavailable, classNam
       map.current?.remove()
       map.current = null
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the map is created once; pins follow below
-  }, [])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the map is created once per retry attempt; pins follow below
+  }, [attempt])
 
   // Pins: rebuilt when a pin, the selection or the drag ability changes (a handful of DOM nodes).
   useEffect(() => {
@@ -259,5 +282,25 @@ export default function MapView({ points, onPick, label, onUnavailable, classNam
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `circleKey` stands for the circles
   }, [circleKey, styled, theme])
 
-  return <div ref={box} role="region" aria-label={label} tabIndex={0} className={`ui-map ${className ?? ''}`} data-map />
+  if (!meteor) {
+    return <div ref={box} role="region" aria-label={label} tabIndex={0} className={`ui-map ${className ?? ''}`} data-map />
+  }
+  return (
+    <div className={`relative ${className ?? ''}`}>
+      <div ref={box} role="region" aria-label={label} tabIndex={0} className="ui-map h-full w-full" data-map />
+      {!loaded && !loadFailed && (
+        <div className="pointer-events-none absolute inset-s-3 top-3 z-raised rounded-chip border border-soft bg-surface px-2.5 py-1 text-meta text-muted shadow-1" role="status" data-map-loading>
+          {mapsCopy.loadingMap}
+        </div>
+      )}
+      {loadFailed && (
+        <div className="absolute inset-x-3 top-3 z-raised flex flex-wrap items-center justify-between gap-2 rounded-control border border-default bg-surface px-3 py-2 text-meta text-default shadow-2" role="alert" data-map-retry>
+          <span>{mapsCopy.slowOrFailed}</span>
+          <Button size="sm" variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
+            {mapsCopy.retryMap}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
 }
