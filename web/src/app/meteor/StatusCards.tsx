@@ -6,6 +6,8 @@ import type { User } from '../../lib/types'
 import { Icon } from '../../ui'
 import type { Route } from '../router'
 import * as words from './messages'
+import * as smart from './smartMessages'
+import { SchedulePrefsSheet } from './SchedulePrefsSheet'
 import { useCaptureAccess } from './useCaptureAccess'
 
 const ConnectionCard = lazy(() => import('./ConnectionCard'))
@@ -13,6 +15,7 @@ const ConnectionCard = lazy(() => import('./ConnectionCard'))
 // Reading the cards never asks for permission, schedules a reminder or sends a test.
 export function StatusCards({ user, visit }: { user: User; visit: (route: Route) => void }) {
   const [expanded, setExpanded] = useState(false)
+  const [showPrefs, setShowPrefs] = useState(false)
   const [notify, setNotify] = useState('正在检查…')
   const online = useOnline()
   const { available, label, privacy, choose, choice } = useCaptureAccess(user)
@@ -50,7 +53,11 @@ export function StatusCards({ user, visit }: { user: User; visit: (route: Route)
       <p className="mt-note">{privacy}</p>
       {available && <button className="mt-option" role="switch" aria-checked={choice === 'ai'}
         onClick={() => choose(choice === 'ai' ? 'local' : 'ai')}>{words.useAI}<span className="mt-switch" /></button>}
+      <button type="button" className="mt-option" onClick={() => setShowPrefs(true)}>
+        <Icon name="sliders-horizontal" size={17} />{smart.trackingPrefsTitle}<Icon name="chevron-right" size={16} />
+      </button>
       <p className="mt-note">{words.entryHint}</p>
     </div>}
+    {showPrefs && <SchedulePrefsSheet userId={user.id} onClose={() => setShowPrefs(false)} />}
   </>
 }

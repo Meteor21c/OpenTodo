@@ -313,6 +313,7 @@
       "requester",
       "rotation",
       "sample",
+      "schedule_link",
       "section_id",
       "sector",
       "series_id",
@@ -323,6 +324,7 @@
       "start_time",
       "tiny",
       "title",
+      "waiting_for",
       "workspace_id"
     ],
     "theme": [
@@ -393,6 +395,7 @@
       "inbox_sort_dir",
       "language",
       "maps",
+      "meteor_prefs",
       "method_mode",
       "notes_per_day",
       "objectives",
@@ -559,7 +562,8 @@
       "notes_doc",
       "origin",
       "requester",
-      "title"
+      "title",
+      "waiting_for"
     ],
     "time_entry": [
       "note"
@@ -567,6 +571,7 @@
     "user_prefs": [
       "app_link_schemes",
       "billing_snippets",
+      "meteor_prefs",
       "priority_name_1",
       "priority_name_2",
       "priority_name_3",

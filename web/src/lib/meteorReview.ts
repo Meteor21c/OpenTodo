@@ -4,7 +4,15 @@ import { encryptionSnapshot } from './e2ee'
 import { createSignal } from './store'
 
 export type Editing = { index: number; task: CaptureTask } | null
-export type Destination = { day?: string; projectId?: string; assigneeId?: string; label?: string; shared?: boolean }
+export type Destination = {
+  day?: string
+  projectId?: string
+  assigneeId?: string
+  label?: string
+  shared?: boolean
+  targetTaskId?: string
+  targetTaskTitle?: string
+}
 type Review = {
   text: string
   destination: Destination
@@ -40,7 +48,7 @@ function restore(user: string, key: string) {
   const d = value.destination
   if (d && typeof d === 'object' && !Array.isArray(d) &&
     (d.day === undefined || (typeof d.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(d.day) && Number.isFinite(Date.parse(d.day)))) &&
-    [d.projectId, d.assigneeId, d.label].every(x => x === undefined || typeof x === 'string') &&
+    [d.projectId, d.assigneeId, d.label, d.targetTaskId, d.targetTaskTitle].every(x => x === undefined || typeof x === 'string') &&
     (d.shared === undefined || typeof d.shared === 'boolean')) out.destination = d
   const { preview, editing } = value
   if (preview && Array.isArray(preview.tasks) && preview.tasks.length && preview.tasks.every(validDraft) &&

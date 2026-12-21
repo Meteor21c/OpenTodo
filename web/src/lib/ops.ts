@@ -1067,8 +1067,8 @@ export async function planTaskParent(id: string, parentId: string | null): Promi
  * tombstones are new. `section_id` is deliberately absent: every copy lands in a
  * different project, and changing a task's project clears its section (board-view).
  */
-// blocked_by stays behind: blockers live in one sharing scope (task-dependencies D5).
-const COPY_FIELDS = ['title', 'description', 'notes_doc', 'priority', 'due', 'labels', 'estimate_minutes', 'deadline', 'start', 'evening', 'span', 'day_part', 'energy', 'sector', 'recurrence', 'series_id', 'assignee_id', 'completed_at', 'completed_by', 'position', 'created_at', 'origin'] as const
+// blocked_by and schedule_link task references stay behind: links live in one sharing scope (task-dependencies D5, meteor-dedup-links-tracking).
+const COPY_FIELDS = ['title', 'description', 'notes_doc', 'priority', 'due', 'labels', 'estimate_minutes', 'deadline', 'start', 'evening', 'span', 'day_part', 'energy', 'sector', 'recurrence', 'series_id', 'assignee_id', 'completed_at', 'completed_by', 'position', 'created_at', 'origin', 'waiting_for'] as const
 
 /**
  * Copy tasks into `projectId` under new ids, keeping parent links between copied
@@ -1098,6 +1098,15 @@ function copyTasks(
     if (typeof patch.sector !== 'string' || !patch.sector) delete patch.sector
     // The copy keeps where the task came from (task-origin); none needs no op.
     if (!patch.origin || typeof patch.origin !== 'object') delete patch.origin
+    // Waiting condition travels with the copy; empty needs no op.
+    if (typeof patch.waiting_for !== 'string' || !patch.waiting_for) delete patch.waiting_for
+    // Cross-scope copies drop task-id schedule links while preserving an external fixed-date lock.
+    if (typeof tk.schedule_link === 'string' && tk.schedule_link) {
+      try {
+        const parsed = JSON.parse(tk.schedule_link) as { fixed?: unknown }
+        if (parsed && parsed.fixed === true) patch.schedule_link = JSON.stringify({ fixed: true })
+      } catch { /* ignore malformed link */ }
+    }
     // Custom field values travel with the copy (custom-fields), one op each.
     if (tk.fields && Object.keys(tk.fields).length) patch.fields = { ...tk.fields }
     // The copy keeps who completed it (completed-date-filters D5); unknown stays null.

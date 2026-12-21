@@ -6,7 +6,10 @@ import { db, setMeta, useDatabase } from '../lib/db'
 import { CURRENT_WORKSPACE_KEY } from '../lib/workspaces'
 import { reviewKey } from '../lib/meteorReview'
 import { addDaysISO, logicalToday } from '../lib/dates'
+import { serializeScheduleLink } from '../lib/meteorLinks'
+import { readMeteorPrefs } from '../lib/meteorPrefs'
 import { createProject, createTask, resetDeviceId } from '../lib/ops'
+import { USER_PREFS_ID } from '../lib/userPrefs'
 import { createLabel } from '../lib/labels'
 import { meteorRequest } from '../lib/meteorRequest'
 import type { User } from '../lib/types'
@@ -526,5 +529,150 @@ describe('Chinese capture', () => {
     expect(dialog()!.textContent).toContain('09:00')
     expect(providerCalls).toHaveLength(0)
     await r.unmount()
+  })
+})
+
+describe('Meteor dedup, links & cross-day tracking', () => {
+  it('supplements an explicitly selected Today task with diff preview and zero duplicates', async () => {
+    const today = logicalToday()
+    const id = await createTask({ title: '实验室组会', due: { date: today, time: '15:00', tz: 'Asia/Shanghai' } })
+    const r = await shell()
+    try {
+      await waitFor(() => !!document.querySelector('[aria-label="补充事项 实验室组会"]'))
+      await click(document.querySelector('[aria-label="补充事项 实验室组会"]')!)
+      await waitFor(() => Boolean(document.querySelector('.mt-context')?.textContent?.includes('正在补充 · 实验室组会')))
+      await type(entry(), '加上备注：带上实验记录本')
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('[data-testid="meteor-diff-box"]'))
+      expect(dialog()!.textContent).toContain('更新原事项')
+      expect(dialog()!.textContent).toContain('带上实验记录本')
+      await click(action('确认保存 1 项'))
+      await waitFor(async () => (await db.tasks.get(id))?.description === '带上实验记录本' && !dialog())
+      expect(await db.tasks.count()).toBe(1)
+    } finally { await r.unmount() }
+  })
+
+  it('commits confirmed items in a partial batch while keeping an ambiguous card open for selection', async () => {
+    const today = logicalToday()
+    const m1 = await createTask({ title: '产品同步会议', due: { date: today, time: '10:00', tz: 'Asia/Shanghai' } })
+    const m2 = await createTask({ title: '产品评审会议', due: { date: today, time: '15:00', tz: 'Asia/Shanghai' } })
+    const r = await shell()
+    try {
+      await type(entry(), '产品会议改到明天下午四点。后天去医院体检。')
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('[data-testid="meteor-disambig"]'))
+      expect(action('先保存已确认的 1 项')).toBeTruthy()
+      await click(action('先保存已确认的 1 项'))
+      await waitFor(async () => (await db.tasks.toArray()).some(t => t.title.includes('体检')))
+      // Ambiguous card remains open for selection!
+      expect(dialog()?.querySelector('[data-testid="meteor-disambig"]')).toBeTruthy()
+      const pick = [...dialog()!.querySelectorAll<HTMLButtonElement>('.mt-pick-btn')].find(b => b.textContent?.includes('产品评审会议'))!
+      await click(pick)
+      await waitFor(() => !!action('确认保存 1 项'))
+      await click(action('确认保存 1 项'))
+      await waitFor(async () => (await db.tasks.get(m2))?.due?.date === addDaysISO(today, 1) && !dialog())
+      expect((await db.tasks.get(m1))?.due?.date).toBe(today)
+    } finally { await r.unmount() }
+  })
+
+  it('attaches bounded sanitized candidates when enabled and omits them when opted out', async () => {
+    const today = logicalToday()
+    await createTask({ title: '提交差旅费报销单', due: { date: today } })
+    connected = true
+    personalRevision = 'rev-cand'
+    const r = await shell('member')
+    try {
+      await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
+      await type(entry(), '把差旅费报了')
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(1)
+      const firstBody = JSON.parse(providerCalls[0])
+      expect(firstBody.candidates).toHaveLength(1)
+      expect(firstBody.candidates[0]).toMatchObject({ ref: 'c1', title: '提交差旅费报销单' })
+
+      // Opt out of candidate sharing on this device.
+      await click(action('编辑原文'))
+      await click(document.querySelector('[aria-label="录入选项"]')!)
+      await waitFor(() => !!document.querySelector('[data-meteor-sheet] details'))
+      const toggle = [...document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] [role="switch"]')]
+        .find(el => el.parentElement?.textContent?.includes('附带最多 5 条本地候选事项') || el.getAttribute('aria-label')?.includes('附带') || el.textContent?.includes('附带'))
+        ?? document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] [role="switch"]')[2]
+      expect(toggle).toBeTruthy()
+      await click(toggle!)
+      await click(document.querySelector('[data-meteor-sheet] [data-overlay-close]')!)
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(2)
+      expect(JSON.parse(providerCalls[1]).candidates).toBeUndefined()
+    } finally { await r.unmount() }
+  })
+
+  it('previews cascading reschedules from Today with weekend prompt, fixed lock, and waiting confirmation', async () => {
+    // Anchor on Friday 2026-12-25? Use logicalToday so it renders on Today, then shift to a Monday.
+    const today = logicalToday()
+    const defenseId = await createTask({ title: '毕业答辩', due: { date: today, time: '14:00', tz: 'Asia/Shanghai' } })
+    const rehearsalId = await createTask({ title: '答辩彩排', due: { date: addDaysISO(today, -2) } })
+    const fixedId = await createTask({ title: '提交学院材料', due: { date: addDaysISO(today, -1) }, deadline: addDaysISO(today, -1) })
+    const printId = await createTask({ title: '打印论文' })
+    await db.tasks.update(rehearsalId, { schedule_link: serializeScheduleLink({ anchor: defenseId, offset: -2 }, rehearsalId) })
+    await db.tasks.update(fixedId, { schedule_link: serializeScheduleLink({ fixed: true, related: [defenseId] }, fixedId) })
+    await db.tasks.update(printId, { waiting_for: '导师确认', schedule_link: serializeScheduleLink({ related: [defenseId] }, printId) })
+
+    const r = await shell()
+    try {
+      await waitFor(() => !!document.querySelector('[aria-label="联动改期 毕业答辩"]'))
+      await click(document.querySelector('[aria-label="联动改期 毕业答辩"]')!)
+      const sheet = () => document.querySelector<HTMLElement>('[data-testid="meteor-reschedule-sheet"]')
+      await waitFor(() => !!sheet())
+      expect(sheet()!.textContent).toContain('提交学院材料')
+      expect(sheet()!.textContent).toContain('固定截止 · 不移动')
+      expect(sheet()!.textContent).toContain('等待：导师确认')
+
+      // Shift by +3 days and check waiting confirmation checkbox.
+      const plus3 = [...sheet()!.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === '推迟 3 天')!
+      await click(plus3)
+      const waitBox = sheet()!.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+      await click(waitBox)
+      const applyBtn = [...sheet()!.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent?.startsWith('确认联动调整'))!
+      await click(applyBtn)
+      await waitFor(async () => (await db.tasks.get(defenseId))?.due?.date === addDaysISO(today, 3) && !sheet())
+      expect((await db.tasks.get(fixedId))?.due?.date).toBe(addDaysISO(today, -1))
+      expect((await db.tasks.get(printId))?.waiting_for).toBe('')
+    } finally { await r.unmount() }
+  })
+
+  it('surfaces Today proactive tracking cards and lets the user confirm replies and edit synced preferences', async () => {
+    const id = await createTask({ title: '论文定稿', deadline: addDaysISO(logicalToday(), 2) })
+    await db.tasks.update(id, { waiting_for: '导师回复' })
+
+    const r = await shell()
+    try {
+      await waitFor(() => !!document.querySelector('[data-testid="meteor-tracking-card"]'))
+      const card = document.querySelector<HTMLElement>('[data-testid="meteor-tracking-card"]')!
+      expect(card.textContent).toContain('论文定稿')
+      expect(card.textContent).toContain('导师回复')
+
+      // Open preferences sheet and add a custom category rule.
+      const prefsBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="meteor-tracking-section"] button')]
+        .find(b => b.textContent?.includes('安排偏好'))!
+      await click(prefsBtn)
+      const prefsSheet = () => document.querySelector<HTMLElement>('[data-testid="meteor-prefs-sheet"]')
+      await waitFor(() => !!prefsSheet())
+      const inputs = prefsSheet()!.querySelectorAll<HTMLInputElement>('input')
+      await type(inputs[0], '报销')
+      await type(inputs[1], '财务')
+      const addBtn = [...prefsSheet()!.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === '添加规则')!
+      await click(addBtn)
+      await waitFor(async () => readMeteorPrefs(await db.userPrefs.get(USER_PREFS_ID)).categoryRules['报销'] === '财务')
+      await click([...prefsSheet()!.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === '关闭')!)
+      await waitFor(() => !prefsSheet())
+
+      // Click "已收到回复" on the tracking card.
+      const replyBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="meteor-tracking-card"] button')]
+        .find(b => b.textContent === '已收到回复')!
+      await click(replyBtn)
+      await waitFor(async () => (await db.tasks.get(id))?.waiting_for === '')
+    } finally { await r.unmount() }
   })
 })

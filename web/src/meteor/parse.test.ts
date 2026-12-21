@@ -103,10 +103,26 @@ describe('Chinese capture', () => {
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ text: '明天下午三点开会', projects: [], autoClassify: false, defaultMinutes: 10, defaultUrgent: false, consent: true })
   })
 
-  it('never posts encrypted content, even on a stale selection', async () => {
+  it('never posts encrypted content or candidates, even on a stale selection', async () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
     publishEncryption({ enabled: true })
-    const r = await parse('明天开会', { useAI: true })
+    const r = await parse('明天开会', {
+      useAI: true,
+      candidates: [{ ref: 'c1', title: '已有会议' }],
+    })
     expect(r.source).toBe('local')
     expect(r.warning).toContain('加密')
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('splits intra-batch relative dates, waiting conditions and fixed deadlines locally', async () => {
+    const r = await parse('12月25日下午两点毕业答辩，提前两天彩排，答辩次日整理修改意见，等导师确认后打印论文，学院12月23日固定截止收材料')
+    expect(r.tasks.length).toBe(5)
+    expect(r.tasks[0]).toMatchObject({ due: '2026-12-25T14:00' })
+    expect(r.tasks[1]).toMatchObject({ due: '2026-12-23', relative: { targetRef: 'batch:0', offsetDays: -2 }, reminderMinutes: null })
+    expect(r.tasks[2]).toMatchObject({ due: '2026-12-26', relative: { targetRef: 'batch:0', offsetDays: 1 } })
+    expect(r.tasks[3]).toMatchObject({ waitingFor: '导师确认' })
+    expect(r.tasks[4]).toMatchObject({ fixedDate: true })
   })
 })

@@ -1,19 +1,24 @@
 // Chinese capture writes the same records as Quick Add. A category is a personal
 // label, never a project: a model must not choose who gets to see these tasks.
 import type { CaptureTask } from '../meteor/parse'
+import type { ProposedChange } from './assistantTypes'
+import { addDaysISO, dueFromView, isKnownZone } from './dates'
 import { db } from './db'
-import { isReusable } from './reusable'
-import { assignableIn, canEditTask, currentUserId, membershipMap } from './sharing'
-import { Partition, projectsIn, readWorkspaceState, workspaceIdFor } from './workspaces'
-import { addDaysISO, isKnownZone } from './dates'
 import { MAX_DEFAULT_OFFSET } from './defaultReminder'
+import { MAX_BLOCKED_BY, reaches } from './dependencies'
 import { readJSON, writeJSON } from './deviceStorage'
 import { uuid } from './ids'
 import { labelKey, LABEL_PALETTE } from './labels'
-import { planNewTasks, type Change, type NewTaskInput } from './ops'
-import type { Due } from './types'
+import { readScheduleLink, serializeScheduleLink, wouldAnchorCycle, type ScheduleLink } from './meteorLinks'
+import type { ReviewedDraft } from './meteorMatch'
+import { planNewTasks, type NewTaskInput } from './ops'
+import { isReusable } from './reusable'
+import { seriesDateRefusal } from './seriesDates'
+import { assignableIn, canEditTask, currentUserId, membershipMap, scopeOf } from './sharing'
+import type { Due, Membership, Task } from './types'
 import { applyBatch } from './undo'
 import { preferredPlacement } from './userPrefs'
+import { Partition, projectsIn, readWorkspaceState, workspaceIdFor } from './workspaces'
 
 const CAPTURE_ZONE = 'Asia/Shanghai'
 
@@ -25,6 +30,7 @@ export interface CapturePrefs {
 
 const defaults: CapturePrefs = { autoClassify: true, defaultMinutes: 10, defaultUrgent: false }
 const prefsKey = (user: string) => 'ot.meteorCapture.' + user
+const candidatePrefKey = (user: string) => 'ot.meteorCapture.candidates.' + user
 const validOffset = (n: number | null) => n === null || (Number.isInteger(n) && n >= 0 && n <= MAX_DEFAULT_OFFSET)
 
 export function capturePrefs(user: string): CapturePrefs {
@@ -38,6 +44,15 @@ export function capturePrefs(user: string): CapturePrefs {
 
 export function saveCapturePrefs(user: string, prefs: CapturePrefs): void {
   if (validOffset(prefs.defaultMinutes)) writeJSON(prefsKey(user), prefs)
+}
+
+/** Device preference for attaching up to 5 sanitized local candidates when AI capture is enabled. */
+export function shareCandidatesPref(user: string): boolean {
+  return readJSON(candidatePrefKey(user), true, v => typeof v === 'boolean' ? v : null)
+}
+
+export function saveShareCandidatesPref(user: string, enabled: boolean): void {
+  writeJSON(candidatePrefKey(user), enabled)
 }
 
 /** Old drafts predate viewer-zone support and use Shanghai civil time. */
@@ -63,6 +78,7 @@ export function captureError(t: CaptureTask): string {
 }
 
 export class DestinationChanged extends Error {}
+export class TargetChanged extends Error {}
 
 /** Recheck the visible destination immediately before the batch. Archived,
  * transferred or newly shared projects require another explicit review. */
@@ -83,22 +99,236 @@ async function verifyDestinations(tasks: readonly CaptureTask[], expectedScope?:
   }
 }
 
+function sameDueValue(a: Due | null | undefined, b: Due | null | undefined): boolean {
+  return (a?.date ?? null) === (b?.date ?? null) && (a?.time ?? null) === (b?.time ?? null) && (a?.tz ?? null) === (b?.tz ?? null)
+}
+
 /** Plan label creation before applying one undoable, offline-capable batch. */
 export async function saveCapture(tasks: readonly CaptureTask[], expectedScope?: string) {
-  if (!tasks.length || tasks.some((t) => captureError(t))) throw new Error('请先检查每条事项。')
-  const labels: Change[] = []
-  // In All workspaces two different personal labels may share a name. Match
-  // within the actual destination, including a nested project's root.
+  const plan: ReviewedDraft[] = tasks.map((task, idx) => ({
+    id: 'raw-' + idx, task, relation: 'new', action: 'create', candidates: [], reason: '', diffs: [], noteMode: 'append',
+  }))
+  const res = await applyCapturePlan(plan, expectedScope)
+  return { ids: res.ids, label: res.label, undoId: res.undoId }
+}
+
+export interface CapturePlanResult {
+  ids: string[]
+  created: number
+  updated: number
+  cascaded: number
+  remaining: ReviewedDraft[]
+  label: string
+  undoId: string | null
+}
+
+type IndexedDraft = { idx: number; item: ReviewedDraft }
+type LabelResolver = (task: CaptureTask) => string[]
+
+async function planCaptureCreates(
+  readyCreates: readonly IndexedDraft[],
+  readyUpdates: readonly IndexedDraft[],
+  byId: ReadonlyMap<string, Task>,
+  memberships: Map<string, Membership>,
+  labelIds: LabelResolver,
+  now: number,
+  refToTaskId?: ReadonlyMap<string, string>,
+): Promise<{ createdIds: string[]; createChanges: ProposedChange[] }> {
+  if (!readyCreates.length) return { createdIds: [], createChanges: [] }
+  const inputs: NewTaskInput[] = readyCreates.map(({ item }) => {
+    const t = item.task
+    return {
+      title: t.title.trim(), description: t.notes.trim(), due: captureDue(t.due, t.zone),
+      deadline: t.deadline || null, project_id: t.projectId || null, assignee_id: t.assigneeId || null,
+      labels: labelIds(t), reminders: t.reminderMinutes === null ? [] : [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }],
+    }
+  })
+  const planned = await planNewTasks(inputs, await preferredPlacement())
+  const batchIdxToId = new Map<number, string>()
+  readyCreates.forEach(({ idx }, pos) => batchIdxToId.set(idx, planned.ids[pos]))
+  readyUpdates.forEach(({ idx, item }) => { if (item.matchedTaskId) batchIdxToId.set(idx, item.matchedTaskId) })
+
+  const urgent = new Set(planned.ids.filter((_, pos) => readyCreates[pos].item.task.urgent && readyCreates[pos].item.task.reminderMinutes !== null))
+  const newTaskMap = new Map<string, Task>(byId)
+  readyCreates.forEach(({ item }, pos) => {
+    const id = planned.ids[pos]
+    newTaskMap.set(id, {
+      id, title: item.task.title, description: item.task.notes, project_id: item.task.projectId ?? null,
+      parent_id: null, priority: 4, due: captureDue(item.task.due, item.task.zone), labels: [],
+      position: 0, created_at: now, completed_at: null, deleted_at: null, estimate_minutes: null,
+      recurrence: null, series_id: null, assignee_id: item.task.assigneeId ?? null, section_id: null,
+      ical_extra: null, blocked_by: [], schedule_link: '', waiting_for: item.task.waitingFor ?? '', _clock: {},
+    } as Task)
+  })
+
+  const resolveRef = (ref: string, selfScope: string): string | undefined => {
+    const targetId = ref.startsWith('batch:') ? batchIdxToId.get(Number(ref.slice(6))) : refToTaskId?.get(ref)
+    if (!targetId) return undefined
+    const target = newTaskMap.get(targetId)
+    return target && !target.deleted_at && scopeOf(target.project_id, memberships) === selfScope ? targetId : undefined
+  }
+
+  const createChanges: ProposedChange[] = []
+  for (const c of planned.changes) {
+    if (c.entity === 'reminder' && urgent.has(String(c.patch.task_id))) c.patch.urgent = true
+    if (c.entity === 'task') {
+      const pos = planned.ids.indexOf(c.entityId)
+      if (pos >= 0) {
+        const item = readyCreates[pos].item
+        const t = item.task
+        const selfScope = scopeOf(t.projectId ?? null, memberships)
+        if (t.waitingFor?.trim()) c.patch.waiting_for = t.waitingFor.trim().slice(0, 80)
+
+        const link: ScheduleLink = {}
+        if (t.fixedDate) link.fixed = true
+        if (t.relative) {
+          const anchorId = resolveRef(t.relative.targetRef, selfScope)
+          if (anchorId && anchorId !== c.entityId && !wouldAnchorCycle(c.entityId, anchorId, newTaskMap)) {
+            link.anchor = anchorId; link.offset = t.relative.offsetDays
+            if (t.relative.workdays) link.workdays = true
+          }
+        }
+        const relIds = new Set<string>()
+        for (const rid of t.relatedTaskIds ?? []) {
+          const target = newTaskMap.get(rid)
+          if (target && !target.deleted_at && rid !== c.entityId && scopeOf(target.project_id, memberships) === selfScope) relIds.add(rid)
+        }
+        if (item.action === 'related' && item.matchedTaskId && item.matchedTaskId !== c.entityId) {
+          const target = newTaskMap.get(item.matchedTaskId)
+          if (target && !target.deleted_at && scopeOf(target.project_id, memberships) === selfScope) relIds.add(item.matchedTaskId)
+        }
+        if ((link.fixed || t.waitingFor?.trim()) && !link.anchor && !relIds.size) {
+          const milestonePos = readyCreates.findIndex((x, p) => p !== pos && x.item.task.due && !x.item.task.fixedDate)
+          if (milestonePos >= 0 && scopeOf(readyCreates[milestonePos].item.task.projectId ?? null, memberships) === selfScope) {
+            relIds.add(planned.ids[milestonePos])
+          }
+        }
+        if (relIds.size) link.related = [...relIds]
+        const serializedLink = serializeScheduleLink(link, c.entityId)
+        if (serializedLink) { c.patch.schedule_link = serializedLink; newTaskMap.get(c.entityId)!.schedule_link = serializedLink }
+
+        if (t.blockedByRefs?.length) {
+          const validBlockers: string[] = []
+          for (const ref of t.blockedByRefs) {
+            const bid = resolveRef(ref, selfScope)
+            if (bid && bid !== c.entityId && !validBlockers.includes(bid) && validBlockers.length < MAX_BLOCKED_BY && !reaches(bid, c.entityId, newTaskMap)) {
+              validBlockers.push(bid)
+            }
+          }
+          if (validBlockers.length) { c.patch.blocked_by = validBlockers; newTaskMap.get(c.entityId)!.blocked_by = validBlockers }
+        }
+      }
+    }
+    createChanges.push({ ...c, create: true })
+  }
+  return { createdIds: planned.ids, createChanges }
+}
+
+async function planCaptureUpdates(
+  readyUpdates: readonly IndexedDraft[],
+  byId: ReadonlyMap<string, Task>,
+  memberships: Map<string, Membership>,
+  labelIds: LabelResolver,
+): Promise<{ updateChanges: ProposedChange[]; cascaded: number }> {
+  const updateChanges: ProposedChange[] = []
+  let cascaded = 0
+  const touchedTaskIds = new Set<string>()
+
+  for (const { item } of readyUpdates) {
+    const live = byId.get(item.matchedTaskId!)
+    const snap = item.matchedSnapshot
+    if (!live || live.deleted_at || live.completed_at || !canEditTask(live, memberships)) throw new TargetChanged()
+    if (snap && (live.title !== snap.title || live.description !== snap.description || !sameDueValue(live.due, snap.due))) throw new TargetChanged()
+
+    const t = item.task
+    const patch: Record<string, unknown> = {}
+    const nextDue = captureDue(t.due, t.zone)
+    if (nextDue && !sameDueValue(live.due, nextDue)) {
+      if (live.recurrence && !live.series_id && await seriesDateRefusal(live.id, nextDue)) throw new TargetChanged()
+      patch.due = nextDue
+    }
+    if (t.deadline && t.deadline !== (live.deadline ?? '')) patch.deadline = t.deadline
+    if (t.notes.trim() !== live.description.trim()) patch.description = t.notes.trim()
+    if (t.waitingFor !== undefined && t.waitingFor !== (live.waiting_for ?? '')) patch.waiting_for = t.waitingFor.trim().slice(0, 80)
+    if (t.project.trim()) {
+      const merged = [...new Set([...live.labels, ...labelIds(t)])]
+      if (merged.length !== live.labels.length) patch.labels = merged
+    }
+    if (t.fixedDate && !readScheduleLink(live).fixed) {
+      patch.schedule_link = serializeScheduleLink({ ...readScheduleLink(live), fixed: true }, live.id)
+    }
+    if (Object.keys(patch).length) {
+      updateChanges.push({ entity: 'task', entityId: live.id, patch })
+      touchedTaskIds.add(live.id)
+    }
+
+    if (item.reschedulePreview) {
+      for (const row of item.reschedulePreview.rows) {
+        if (row.taskId === live.id || touchedTaskIds.has(row.taskId)) continue
+        const dep = byId.get(row.taskId)
+        if (row.kind === 'move' && row.included && row.newDate) {
+          if (!dep || dep.deleted_at || dep.completed_at || !canEditTask(dep, memberships) || !sameDueValue(dep.due, row.storedDue)) continue
+          const effDate = row.weekendPrompt && row.shiftWeekendEarly ? row.weekendPrompt.prevWorkday : row.newDate
+          const depDue = dueFromView(dep.due, { date: effDate, ...(row.oldTime ? { time: row.oldTime } : {}) }, item.reschedulePreview.zone)
+          if (dep.recurrence && !dep.series_id && await seriesDateRefusal(dep.id, depDue)) continue
+          updateChanges.push({ entity: 'task', entityId: dep.id, patch: { due: depDue } })
+          touchedTaskIds.add(dep.id); cascaded++
+        } else if (row.kind === 'waiting' && row.clearWaiting) {
+          if (!dep || dep.deleted_at || dep.completed_at || !canEditTask(dep, memberships)) continue
+          if ((dep.waiting_for ?? '') !== row.storedWaiting || !dep.waiting_for) continue
+          updateChanges.push({ entity: 'task', entityId: dep.id, patch: { waiting_for: '' } })
+          touchedTaskIds.add(dep.id); cascaded++
+        }
+      }
+    }
+  }
+  return { updateChanges, cascaded }
+}
+
+/**
+ * Commit all ready reviewed items (creates, related creates, existing-task updates
+ * and optional cascaded reschedules) in ONE undoable batch while keeping unresolved
+ * items in the draft for follow-up. Re-checks permissions and live targets before writing.
+ */
+export async function applyCapturePlan(
+  items: readonly ReviewedDraft[],
+  expectedScope?: string,
+  refToTaskId?: ReadonlyMap<string, string>,
+): Promise<CapturePlanResult> {
+  const readyCreates: IndexedDraft[] = []
+  const readyUpdates: IndexedDraft[] = []
+  const remaining: ReviewedDraft[] = []
+
+  items.forEach((item, idx) => {
+    if (item.action === 'resolve') { remaining.push(item); return }
+    if (item.action === 'skip') return
+    if (item.action === 'update' && item.matchedTaskId) readyUpdates.push({ idx, item })
+    else readyCreates.push({ idx, item })
+  })
+
+  if (!readyCreates.length && !readyUpdates.length) {
+    return { ids: [], created: 0, updated: 0, cascaded: 0, remaining, label: '没有需要保存的改动', undoId: null }
+  }
+  const allTasksForCheck = [...readyCreates.map(x => x.item.task), ...readyUpdates.map(x => x.item.task)]
+  if (allTasksForCheck.some(captureError)) throw new Error('请先检查每条事项。')
+  await verifyDestinations(allTasksForCheck, expectedScope)
+
   const state = await readWorkspaceState()
+  const memberships = await membershipMap()
+  const byId = new Map<string, Task>((await db.tasks.toArray()).map(t => [t.id, t]))
+
+  const labels: ProposedChange[] = []
   const partition = new Partition(state.defaultId, state.list.map(w => w.id),
-    tasks.some(t => t.projectId) ? await db.projects.toArray() : [])
+    allTasksForCheck.some(t => t.projectId) ? await db.projects.toArray() : [])
   const keyFor = (id: string, name: string) => JSON.stringify([id, labelKey(name)])
   const cache = new Map<string, string>()
-  if (tasks.some(t => t.project)) for (const label of await db.labels.toArray()) {
-    if (!label.deleted_at) cache.set(keyFor(partition.own(label.workspace_id), label.name), label.id)
+  if (allTasksForCheck.some(t => t.project)) {
+    for (const label of await db.labels.toArray()) {
+      if (!label.deleted_at) cache.set(keyFor(partition.own(label.workspace_id), label.name), label.id)
+    }
   }
   const now = Date.now()
-  function labelIds(task: CaptureTask) {
+  const labelIds: LabelResolver = (task) => {
     const name = task.project.trim()
     if (!name) return []
     const space = task.projectId ? partition.project(task.projectId) : state.current
@@ -108,31 +338,28 @@ export async function saveCapture(tasks: readonly CaptureTask[], expectedScope?:
       id = uuid()
       const workspaceId = workspaceIdFor(space, state.list)
       const color = LABEL_PALETTE[labels.length % LABEL_PALETTE.length]
-      labels.push({ entity: 'label', entityId: id, patch: {
-        name, color, created_at: now, position: now + labels.length, deleted_at: null, ...(workspaceId ? { workspace_id: workspaceId } : {}),
-      } })
+      labels.push({
+        entity: 'label', entityId: id, create: true,
+        patch: { name, color, created_at: now, position: now + labels.length, deleted_at: null, ...(workspaceId ? { workspace_id: workspaceId } : {}) },
+      })
     }
     cache.set(key, id)
     return [id]
   }
-  const inputs: NewTaskInput[] = []
-  for (const t of tasks) {
-    inputs.push({
-      title: t.title.trim(), description: t.notes.trim(), due: captureDue(t.due, t.zone),
-      deadline: t.deadline || null, project_id: t.projectId || null, assignee_id: t.assigneeId || null,
-      labels: labelIds(t),
-      reminders: t.reminderMinutes === null ? [] : [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }],
-    })
+
+  const { createdIds, createChanges } = await planCaptureCreates(readyCreates, readyUpdates, byId, memberships, labelIds, now, refToTaskId)
+  const { updateChanges, cascaded } = await planCaptureUpdates(readyUpdates, byId, memberships, labelIds)
+  const allChanges: ProposedChange[] = [...labels, ...createChanges, ...updateChanges]
+  if (!allChanges.length) {
+    return { ids: createdIds, created: 0, updated: 0, cascaded: 0, remaining, label: '事项无变动', undoId: null }
   }
-  const { ids, changes } = await planNewTasks(inputs, await preferredPlacement())
-  await verifyDestinations(tasks, expectedScope)
-  const urgent = new Set(ids.filter((_, i) => tasks[i].urgent && tasks[i].reminderMinutes !== null))
-  for (const c of changes) {
-    if (c.entity === 'reminder' && urgent.has(String(c.patch.task_id))) c.patch.urgent = true
-  }
-  const label = '已添加 ' + tasks.length + ' 条事项'
-  const entry = await applyBatch([...labels, ...changes].map((c) => ({ ...c, create: true })), {
-    source: 'bulk', label, remindersReviewed: true,
-  })
-  return { ids, label, undoId: entry?.id ?? null }
+
+  const parts: string[] = []
+  if (readyCreates.length) parts.push('添加 ' + readyCreates.length + ' 条')
+  if (readyUpdates.length) parts.push('更新 ' + readyUpdates.length + ' 条')
+  if (cascaded) parts.push('联动调整 ' + cascaded + ' 条')
+  const label = '已' + parts.join('，') + '事项'
+
+  const entry = await applyBatch(allChanges, { source: 'bulk', label, remindersReviewed: readyUpdates.length === 0 })
+  return { ids: createdIds, created: readyCreates.length, updated: readyUpdates.length, cascaded, remaining, label, undoId: entry?.id ?? null }
 }

@@ -71,6 +71,7 @@
 .mt-desktop .mt-blank{margin:clamp(20px,5vh,60px) auto 5px}
 @media(min-width:48rem){
   [data-meteor-sheet][data-placement=bottom]{margin:auto;max-width:min(420px,94vw);border-radius:26px;max-height:calc(100dvh - 42px)}
+  [data-meteor-sheet][data-testid=meteor-reschedule-sheet][data-placement=bottom]{max-width:min(500px,94vw)}
   [data-meteor-sheet]>div:first-child::before{display:none}
 }
 

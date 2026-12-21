@@ -1242,6 +1242,10 @@
             "description": "A start guide sample task (moments-and-onboarding D3): excluded from Statistics, the Loop pulse and the digest. Not content; additive.",
             "type": "boolean"
           },
+          "schedule_link": {
+            "description": "Relative schedule link, fixed-date lock and non-blocking related ids (OpenSpec change meteor-dedup-links-tracking): compact JSON holding only same-scope task ids, signed day offset, workday/weekend enums and fixed flag. Never user-written text, so not content; malformed reads as empty; additive.",
+            "type": "string"
+          },
           "section_id": {
             "description": "Section of the task's project or null (OpenSpec change board-view); additive. A reference to a deleted, foreign or unknown section is a display rule on clients (\"No section\"), never rejected on the sync path.",
             "type": [
@@ -1301,6 +1305,10 @@
             "type": "boolean"
           },
           "title": {
+            "type": "string"
+          },
+          "waiting_for": {
+            "description": "External waiting condition such as \"导师确认\" (meteor-dedup-links-tracking): user-written text, so content (encrypted for E2EE accounts); additive.",
             "type": "string"
           },
           "workspace_id": {
@@ -47229,6 +47237,9 @@
                   "sample": {
                     "type": "boolean"
                   },
+                  "schedule_link": {
+                    "type": "string"
+                  },
                   "section_id": {
                     "type": [
                       "string",
@@ -47284,6 +47295,9 @@
                     "type": "boolean"
                   },
                   "title": {
+                    "type": "string"
+                  },
+                  "waiting_for": {
                     "type": "string"
                   },
                   "workspace_id": {
@@ -47765,6 +47779,9 @@
                   "sample": {
                     "type": "boolean"
                   },
+                  "schedule_link": {
+                    "type": "string"
+                  },
                   "section_id": {
                     "type": [
                       "string",
@@ -47820,6 +47837,9 @@
                     "type": "boolean"
                   },
                   "title": {
+                    "type": "string"
+                  },
+                  "waiting_for": {
                     "type": "string"
                   },
                   "workspace_id": {

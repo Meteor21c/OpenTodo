@@ -188,3 +188,82 @@ func TestMeteorDrafts(t *testing.T) {
 		t.Fatalf("provider calls = %d", hits.Load())
 	}
 }
+
+func TestMeteorCandidatesValidationAndSanitization(t *testing.T) {
+	e := meteorEnv(t)
+	p := e.server.meteor
+	client := &outbound{}
+	p.client = &http.Client{Transport: client}
+	bad := func(cands any) {
+		t.Helper()
+		resp, out := e.do("POST", meteorPath, map[string]any{"text": "改到下周", "consent": true, "candidates": cands})
+		e.mustStatus(resp, 400, out)
+		if client.n.Load() != 0 {
+			t.Fatal("invalid candidates reached provider")
+		}
+	}
+	bad([]map[string]any{
+		{"ref": "c1", "title": "a"}, {"ref": "c2", "title": "b"}, {"ref": "c3", "title": "c"},
+		{"ref": "c4", "title": "d"}, {"ref": "c5", "title": "e"}, {"ref": "c6", "title": "f"},
+	})
+	bad([]map[string]any{{"ref": "bad-id", "title": "a"}})
+	bad([]map[string]any{{"ref": "c1", "title": "a"}, {"ref": "c1", "title": "b"}})
+	bad([]map[string]any{{"ref": "c1", "title": ""}})
+	bad([]map[string]any{{"ref": "c1", "title": "a", "due": "2026-02-30"}})
+	bad([]map[string]any{{"ref": "c1", "title": "a", "notes": strings.Repeat("字", 201)}})
+
+	mock := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var reqBody struct {
+			Messages []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil || len(reqBody.Messages) < 2 {
+			t.Errorf("invalid provider request body")
+			return
+		}
+		userContent := reqBody.Messages[1].Content
+		if !strings.Contains(userContent, `"ref":"c1"`) || !strings.Contains(userContent, `"readOnly":true`) {
+			t.Errorf("candidates missing from provider user content: %s", userContent)
+		}
+		data := `{"tasks":[
+			{"title":"答辩改期","due":"2026-12-28T14:00","relation":"update","candidateRef":"c1","reason":"同场答辩改期"},
+			{"title":"彩排","due":"2026-12-26","relation":"related","candidateRef":"c1","relative":{"targetRef":"batch:0","offsetDays":-2,"workdays":false},"blockedByRefs":["batch:0","c9","batch:1","batch:0"]},
+			{"title":"只读项更新尝试","due":"2026-12-29","relation":"update","candidateRef":"c2","waitingFor":"导师确认","fixedDate":true,"relative":{"targetRef":"c9","offsetDays":5}},
+			{"title":"无效引用","due":"2026-12-30","relation":"duplicate","candidateRef":"c5"}
+		]}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": data}}}})
+	}))
+	t.Cleanup(mock.Close)
+	p.endpoint, p.client = mock.URL+"/v1/chat/completions", mock.Client()
+
+	resp, out := e.do("POST", meteorPath, map[string]any{
+		"text":    "毕业答辩改到28号，提前两天彩排，导师确认后打印",
+		"consent": true,
+		"candidates": []map[string]any{
+			{"ref": "c1", "title": "毕业答辩", "due": "2026-12-25T14:00"},
+			{"ref": "c2", "title": "学院材料截止", "deadline": "2026-12-23", "readOnly": true},
+		},
+	})
+	e.mustStatus(resp, 200, out)
+	tasks := out["tasks"].([]any)
+	t0 := tasks[0].(map[string]any)
+	t1 := tasks[1].(map[string]any)
+	t2 := tasks[2].(map[string]any)
+	t3 := tasks[3].(map[string]any)
+	if t0["relation"] != "update" || t0["candidateRef"] != "c1" {
+		t.Fatalf("t0 = %v", t0)
+	}
+	if rel := t1["relative"].(map[string]any); rel["targetRef"] != "batch:0" || rel["offsetDays"] != float64(-2) {
+		t.Fatalf("t1 relative = %v", rel)
+	}
+	if refs := t1["blockedByRefs"].([]any); len(refs) != 1 || refs[0] != "batch:0" {
+		t.Fatalf("t1 blockedByRefs = %v", refs)
+	}
+	if t2["relation"] != "related" || t2["waitingFor"] != "导师确认" || t2["fixedDate"] != true || t2["relative"] != nil {
+		t.Fatalf("read-only update must downgrade and invalid relative dropped: %v", t2)
+	}
+	if t3["relation"] != nil || t3["candidateRef"] != nil {
+		t.Fatalf("unknown candidateRef must clear relation: %v", t3)
+	}
+}

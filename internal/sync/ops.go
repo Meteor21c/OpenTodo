@@ -241,6 +241,14 @@ var Schema = map[string]map[string]Field{
 		// Who opened the request (desk-forms D1): one whole value {name, email},
 		// or null. Set when a form creates the request; user text, so content.
 		"requester": {Kind: kRequester, Default: `null`, Content: true},
+		// Relative schedule link, fixed-date lock and non-blocking related ids
+		// (OpenSpec change meteor-dedup-links-tracking): compact JSON holding only
+		// same-scope task ids, signed day offset, workday/weekend enums and fixed flag.
+		// Never user-written text, so not content; malformed reads as empty; additive.
+		"schedule_link": {Kind: kString, Default: `""`},
+		// External waiting condition such as "导师确认" (meteor-dedup-links-tracking):
+		// user-written text, so content (encrypted for E2EE accounts); additive.
+		"waiting_for": {Kind: kString, Default: `""`, Content: true},
 	},
 	// section: a named, ordered container inside one project (OpenSpec change
 	// board-view). It lives in the sharing scope of its project like a task does;
@@ -1063,6 +1071,10 @@ var Schema = map[string]map[string]Field{
 		"billing_snippets": {Kind: kString, Default: `""`, Content: true},
 		// Unlinked mentions (issue #2246): "off" hides the folded line below Linked references.
 		"unlinked_mentions": {Kind: kString, Default: `""`},
+		// Personal Meteor scheduling and tracking preferences (meteor-dedup-links-tracking):
+		// JSON storing weekend default, deferral threshold, deadline lead days, confirmed
+		// category keyword rules and per-task mute signatures. User terms inside, so content; additive.
+		"meteor_prefs": {Kind: kString, Default: `""`, Content: true},
 	},
 	// objective: one quarterly or weekly objective (OpenSpec change
 	// plan-objectives, design D1). Personal like place: it resolves to the

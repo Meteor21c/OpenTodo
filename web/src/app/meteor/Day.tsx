@@ -1,4 +1,5 @@
 import * as words from './messages'
+import * as smart from './smartMessages'
 import { useMemo, useRef, useState, type CSSProperties, type TouchEvent } from 'react'
 import { openAssistantWith, useAssistantStatus } from '../../lib/assistantStatus'
 import { addDaysISO } from '../../lib/dates'
@@ -10,18 +11,31 @@ import {
   categoryColor, compactDate, dayIndex, daySummary, fireLabel, monthDays, moveMonth, nextReminders,
   horizon, relativeDay, useAgendaReminders, weekDays, weekNames, type AgendaRow,
 } from '../../lib/meteorAgenda'
-import { focusMeteorInput, meteorSelection } from '../../lib/meteorRequest'
+import { hasLinkedDependents, readScheduleLink } from '../../lib/meteorLinks'
+import { useMeteorPrefs } from '../../lib/meteorPrefs'
+import { focusMeteorInput, meteorSelection, meteorTarget } from '../../lib/meteorRequest'
+import {
+  computeTrackingItems,
+  confirmWaitingReply,
+  createFollowUpTask,
+  markTaskWaiting,
+  snoozeTrackingAlert,
+  useDueDeferralCounts,
+} from '../../lib/meteorTracking'
 import { useOnline } from '../../lib/online'
 import { canEditTask } from '../../lib/sharing'
 import { useMinuteNow } from '../../lib/timeEntries'
-import type { Reminder, User } from '../../lib/types'
+import type { Reminder, Task, User } from '../../lib/types'
 import { Icon } from '../../ui'
 import { act } from '../actionError'
+import { showBulkToast } from '../bulk/toastStore'
 import { openTaskPanel } from '../panel'
 import { navigate } from '../router'
 import { completeWithUndo, setDueWithUndo } from '../undoable'
 import { useLook, meteorStyle, Orb, PhoneSheet } from './Elements'
 import { Masthead } from './Masthead'
+import { ReschedulePreviewSheet } from './ReschedulePreview'
+import { SchedulePrefsSheet } from './SchedulePrefsSheet'
 import './desktop.css'
 
 type Props = { user: User; onMenu: () => void; onSearch: () => void; desktop: boolean }
@@ -62,14 +76,36 @@ function Dates({ day, today, marked, month, choose, desktop }: {
   </>
 }
 
-function Row({ row, label, editable, reminder, zone, showDate, place, planToday }: {
+function Row({
+  row,
+  label,
+  editable,
+  reminder,
+  zone,
+  showDate,
+  place,
+  planToday,
+  linked,
+  onSupplement,
+  onReschedule,
+}: {
   planToday?: string
   place: ReturnType<typeof shownLocation>
-  row: AgendaRow; label: string; editable: boolean; reminder?: Reminder; zone: string; showDate: boolean
+  row: AgendaRow
+  label: string
+  editable: boolean
+  reminder?: Reminder
+  zone: string
+  showDate: boolean
+  linked: boolean
+  onSupplement?: (task: Task) => void
+  onReschedule?: (task: Task) => void
 }) {
   const { task, date, time, late, deadline } = row
   const done = !!task.completed_at
   const dayText = date && (late || showDate) ? compactDate(date) : ''
+  const link = readScheduleLink(task)
+  const waitingText = (task.waiting_for ?? '').trim()
   return <div className={'mt-row' + (done ? ' is-done' : '')} style={{ '--category': categoryColor(label) } as CSSProperties}>
     <button className="mt-item" onClick={() => openTaskPanel(task.id)}>
       <span className={'mt-time' + (late ? ' mt-late' : '')}>
@@ -85,12 +121,24 @@ function Row({ row, label, editable, reminder, zone, showDate, place, planToday 
           {reminder && <>{label && <em>·</em>}<span className={'mt-mini' + (reminder.urgent ? ' mt-urgent' : '')}>
             <Icon name={reminder.urgent ? 'alarm-clock' : 'bell'} size={13} />{fireLabel(reminder, date, zone)}
           </span></>}
+          {link.fixed && <span className="mt-mini mt-due-label"><Icon name="lock" size={12} />{smart.fixedTag}</span>}
+          {waitingText && <span className="mt-mini"><Icon name="hourglass" size={12} />{smart.waitingTag(waitingText)}</span>}
           {place && !place.encrypted && <span className="mt-mini mt-place"><Icon name="map-pin" size={13} /><span>{locationLabel(place)}</span></span>}
           {!editable && <span>只读</span>}
         </span>
       </span>
     </button>
     {planToday && editable && !task.due && !task.start && <button className="mt-plan" onClick={() => act(setDueWithUndo(task.id, { date: planToday }))}>{words.planToday}</button>}
+    {!done && editable && linked && onReschedule && (
+      <button type="button" className="mt-row-act" aria-label={smart.rescheduleAria(task.title)} onClick={() => onReschedule(task)}>
+        <Icon name="waypoints" size={15} />
+      </button>
+    )}
+    {!done && editable && onSupplement && (
+      <button type="button" className="mt-row-act" aria-label={smart.supplementAria(task.title)} onClick={() => onSupplement(task)}>
+        <Icon name="message-circle" size={15} />
+      </button>
+    )}
     <button className="mt-toggle" aria-label={(done ? '恢复 ' : '完成 ') + task.title} aria-pressed={done}
       disabled={!editable} onClick={() => act(completeWithUndo(task.id, !done))}>
       <span>{done && <Icon name="check" size={15} />}</span>
@@ -99,16 +147,20 @@ function Row({ row, label, editable, reminder, zone, showDate, place, planToday 
 }
 
 export default function Day({ user, desktop, onMenu, onSearch }: Props) {
-  const { today, day, zone, selected, open, done, marked, personal, memberships, loaded } = useAgenda(user.id)
+  const { today, day, zone, selected, open, done, marked, visible, personal, memberships, loaded } = useAgenda(user.id)
   const [month, setMonth] = useState(false)
   const [brief, setBrief] = useState(false)
   const [completedFor, setCompletedFor] = useState<typeof selected | null>(null)
   const [limit, setLimit] = useState(60)
+  const [rescheduleAnchor, setRescheduleAnchor] = useState<Task | null>(null)
+  const [showPrefs, setShowPrefs] = useState(false)
   const completed = completedFor === selected
   const home = useRef<HTMLDivElement>(null)
   useAgendaPanel(desktop)
   const theme = useLook(), places = usePlaceRows(), labels = useLabels()
   const now = useMinuteNow(true), assistant = useAssistantStatus(), online = useOnline()
+  const meteorPrefs = useMeteorPrefs()
+  const deferrals = useDueDeferralCounts(now)
   const placeMap = useMemo(() => new Map(places.map(p => [p.id, p])), [places])
   const labelNames = useMemo(() => new Map(labels.map(l => [l.id, l.name])), [labels])
   const { upcoming, deadlines } = useMemo(() => horizon(personal, today, zone), [personal, today, zone])
@@ -121,6 +173,21 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
   const hello = hour < 6 ? '夜深了' : hour < 12 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好'
   const greeting = day === today ? hello + (user.name ? '，' + user.name : '') : compactDate(day) + '的安排'
   const ahead = day === today && !completed && loaded
+  const tracking = useMemo(
+    () => ahead && memberships
+      ? computeTrackingItems({
+          tasks: personal,
+          allTasks: visible,
+          memberships,
+          deferrals,
+          prefs: meteorPrefs,
+          today,
+          now,
+          zone,
+        })
+      : [],
+    [ahead, memberships, personal, visible, deferrals, meteorPrefs, today, now, zone],
+  )
   const count = upcoming.length + deadlines.length
   const summary = !loaded ? words.loadingAgenda : !open.length && day === today && count ?
     '今天没有待办，未来七天有 ' + count + ' 项安排。' + (deadlines.length ? '其中 ' + deadlines.length + ' 项临近截止。' : '') :
@@ -133,10 +200,19 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
     const scroll = home.current?.closest('[data-main-scroller]')
     if (scroll) scroll.scrollTop = 0
   }
+  function handleSupplement(task: Task) {
+    meteorTarget.set({ id: task.id, title: task.title })
+    focusMeteorInput()
+  }
   function row(item: AgendaRow, plan = false) {
+    const editable = !!memberships && canEditTask(item.task, memberships)
+    const linked = !!memberships && hasLinkedDependents(item.task.id, visible, memberships)
     return <Row key={item.task.id} row={item} zone={zone} planToday={plan ? today : undefined}
       place={shownLocation(item.task, placeMap)} showDate={item.date !== day} reminder={completed ? undefined : next.get(item.task.id)}
-      editable={!!memberships && canEditTask(item.task, memberships)}
+      editable={editable}
+      linked={linked}
+      onSupplement={handleSupplement}
+      onReschedule={setRescheduleAnchor}
       label={item.task.labels.map(id => labelNames.get(id)).filter(Boolean).join(' / ')} />
   }
   return <div ref={home} className={'meteor-ui mt-page' + (desktop ? ' mt-desktop' : '')}
@@ -165,6 +241,69 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
         <div className="mt-rows">{rows.slice(0, limit).map(item => row(item))}
           {rows.length > limit && <button className="mt-link" onClick={() => setLimit(limit + 60)}>{words.showMore}</button>}</div>}
     </section>
+    {ahead && tracking.length > 0 && (
+      <section className="mt-schedules mt-tracking" data-testid="meteor-tracking-section">
+        <div className="mt-section-top">
+          <strong>{smart.trackingTitle} <small>{tracking.length}</small></strong>
+          <button type="button" className="mt-view-completed" onClick={() => setShowPrefs(true)}>
+            <Icon name="sliders-horizontal" size={14} />{smart.trackingPrefs}<Icon name="chevron-right" size={13} />
+          </button>
+        </div>
+        <div className="mt-track-list">
+          {tracking.map(item => (
+            <div key={item.task.id} className={'mt-track-card is-' + item.primary} data-testid="meteor-tracking-card" data-tracking-kind={item.primary}>
+              <div className="mt-track-top">
+                <button type="button" className="mt-track-title" onClick={() => openTaskPanel(item.task.id)}>
+                  <strong>{item.task.title}</strong>
+                  <span className="mt-track-badges">
+                    {item.kinds.map(k => (
+                      <span key={k} className={'mt-rel-badge is-' + (k === 'unblocked' ? 'ok' : k === 'waiting' ? 'blue' : 'warn')}>
+                        {smart.trackingKinds[k]}
+                      </span>
+                    ))}
+                  </span>
+                </button>
+              </div>
+              <p className="mt-track-detail">{item.detail}</p>
+              <div className="mt-chip-row mt-track-actions">
+                {item.editable && item.task.due?.date !== today && (
+                  <button type="button" className="mt-chip" onClick={() => act(setDueWithUndo(item.task.id, { date: today }))}>
+                    {words.planToday}
+                  </button>
+                )}
+                {item.editable && item.waitingText && (
+                  <button type="button" className="mt-chip" onClick={() => act(confirmWaitingReply(item.task).then(r => showBulkToast(r.label, r.undoId)))}>
+                    {smart.trackingClearWaiting}
+                  </button>
+                )}
+                {item.editable && (item.kinds.includes('waiting') || item.kinds.includes('deadline_risk')) && (
+                  <button type="button" className="mt-chip" onClick={() => act(createFollowUpTask(item.task, today).then(r => showBulkToast(r.label, r.undoId)))}>
+                    {smart.trackingFollowUp}
+                  </button>
+                )}
+                {item.editable && (item.kinds.includes('repeated_deferral') || item.kinds.includes('unblocked')) && (
+                  <button type="button" className="mt-chip" onClick={() => handleSupplement(item.task)}>
+                    {smart.trackingBreakDown}
+                  </button>
+                )}
+                {item.editable && !item.waitingText && item.kinds.includes('repeated_deferral') && (
+                  <button type="button" className="mt-chip" onClick={() => act(markTaskWaiting(item.task, smart.trackingDefaultWaiting).then(r => showBulkToast(r.label, r.undoId)))}>
+                    {smart.trackingMarkWaiting}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mt-chip"
+                  onClick={() => act(snoozeTrackingAlert(meteorPrefs, item.task.id, today, item.sig).then(() => showBulkToast(smart.trackingSnoozed, null)))}
+                >
+                  {smart.trackingKeepWaiting}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
     {ahead && later.map(({ entries, title }) => {
       return entries.length > 0 && <section className="mt-schedules mt-ahead" key={title}>
         <div className="mt-section-top"><strong>{title} <small>{entries.length}</small></strong>
@@ -186,5 +325,17 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
       {open.length > 12 && <button className="mt-link" onClick={() => setBrief(false)}>{words.showCount(open.length)}</button>}
       {day === today && assistant?.available && online && <p className="mt-note">{words.briefHint}</p>}
     </PhoneSheet>}
+    {rescheduleAnchor && memberships && (
+      <ReschedulePreviewSheet
+        anchor={rescheduleAnchor}
+        tasks={visible}
+        memberships={memberships}
+        today={today}
+        zone={zone}
+        weekendDefault={meteorPrefs.weekendDefault}
+        onClose={() => setRescheduleAnchor(null)}
+      />
+    )}
+    {showPrefs && <SchedulePrefsSheet userId={user.id} tasks={visible} onClose={() => setShowPrefs(false)} />}
   </div>
 }

@@ -1,0 +1,124 @@
+// Personal Meteor scheduling and proactive tracking preferences, synced through
+// additive user_prefs.meteor_prefs (encrypted for E2EE accounts, personal scope only).
+import { useMemo } from 'react'
+import { useUserPrefsRow } from './localData'
+import { mutate } from './ops'
+import type { UserPrefs } from './types'
+import { USER_PREFS_ID } from './userPrefs'
+
+export type WeekendPolicy = 'ask' | 'prev' | 'keep'
+
+export interface TrackingMute {
+  /** Hide until this local YYYY-MM-DD (inclusive), unless state signature changes. */
+  until: string
+  /** Deterministic state signature when muted so new changes resurface immediately. */
+  sig: string
+}
+
+export interface MeteorSchedulePrefs {
+  weekendDefault: WeekendPolicy
+  deferThreshold: number
+  deadlineLeadDays: number
+  /** Keyword -> personal category label name, viewable/editable/deletable by user. */
+  categoryRules: Record<string, string>
+  /** Task ID -> mute record. */
+  muted: Record<string, TrackingMute>
+}
+
+export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
+  weekendDefault: 'ask',
+  deferThreshold: 3,
+  deadlineLeadDays: 3,
+  categoryRules: {},
+  muted: {},
+}
+
+const MAX_RULES = 50
+const MAX_MUTES = 100
+const ISO_DAY = /^\d{4}-\d\d-\d\d$/
+
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback
+}
+
+function validWeekend(value: unknown): WeekendPolicy {
+  return value === 'prev' || value === 'keep' || value === 'ask' ? value : 'ask'
+}
+
+export function readMeteorPrefs(row?: Pick<UserPrefs, 'meteor_prefs'> | null): MeteorSchedulePrefs {
+  const raw = row?.meteor_prefs
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {} }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Partial<MeteorSchedulePrefs> | null
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {} }
+    }
+    const categoryRules: Record<string, string> = {}
+    if (parsed.categoryRules && typeof parsed.categoryRules === 'object' && !Array.isArray(parsed.categoryRules)) {
+      for (const [k, v] of Object.entries(parsed.categoryRules)) {
+        const key = k.trim().slice(0, 32)
+        const val = typeof v === 'string' ? v.trim().slice(0, 48) : ''
+        if (key && val && Object.keys(categoryRules).length < MAX_RULES) categoryRules[key] = val
+      }
+    }
+    const muted: Record<string, TrackingMute> = {}
+    if (parsed.muted && typeof parsed.muted === 'object' && !Array.isArray(parsed.muted)) {
+      for (const [id, entry] of Object.entries(parsed.muted)) {
+        if (!id || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+        const until = typeof entry.until === 'string' && ISO_DAY.test(entry.until) ? entry.until : ''
+        const sig = typeof entry.sig === 'string' ? entry.sig.slice(0, 120) : ''
+        if (until && sig && Object.keys(muted).length < MAX_MUTES) muted[id] = { until, sig }
+      }
+    }
+    return {
+      weekendDefault: validWeekend(parsed.weekendDefault),
+      deferThreshold: clampInt(parsed.deferThreshold, DEFAULT_METEOR_PREFS.deferThreshold, 2, 10),
+      deadlineLeadDays: clampInt(parsed.deadlineLeadDays, DEFAULT_METEOR_PREFS.deadlineLeadDays, 1, 14),
+      categoryRules,
+      muted,
+    }
+  } catch {
+    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {} }
+  }
+}
+
+export function serializeMeteorPrefs(prefs: MeteorSchedulePrefs): string {
+  const clean: MeteorSchedulePrefs = {
+    weekendDefault: validWeekend(prefs.weekendDefault),
+    deferThreshold: clampInt(prefs.deferThreshold, DEFAULT_METEOR_PREFS.deferThreshold, 2, 10),
+    deadlineLeadDays: clampInt(prefs.deadlineLeadDays, DEFAULT_METEOR_PREFS.deadlineLeadDays, 1, 14),
+    categoryRules: {},
+    muted: {},
+  }
+  for (const [k, v] of Object.entries(prefs.categoryRules)) {
+    const key = k.trim().slice(0, 32)
+    const val = v.trim().slice(0, 48)
+    if (key && val && Object.keys(clean.categoryRules).length < MAX_RULES) clean.categoryRules[key] = val
+  }
+  for (const [id, m] of Object.entries(prefs.muted)) {
+    if (id && ISO_DAY.test(m.until) && m.sig && Object.keys(clean.muted).length < MAX_MUTES) {
+      clean.muted[id] = { until: m.until, sig: m.sig.slice(0, 120) }
+    }
+  }
+  if (
+    clean.weekendDefault === DEFAULT_METEOR_PREFS.weekendDefault &&
+    clean.deferThreshold === DEFAULT_METEOR_PREFS.deferThreshold &&
+    clean.deadlineLeadDays === DEFAULT_METEOR_PREFS.deadlineLeadDays &&
+    Object.keys(clean.categoryRules).length === 0 &&
+    Object.keys(clean.muted).length === 0
+  ) {
+    return ''
+  }
+  return JSON.stringify(clean)
+}
+
+export async function writeMeteorPrefs(next: MeteorSchedulePrefs): Promise<void> {
+  await mutate('user_prefs', USER_PREFS_ID, { meteor_prefs: serializeMeteorPrefs(next) })
+}
+
+export function useMeteorPrefs(): MeteorSchedulePrefs {
+  const row = useUserPrefsRow()
+  return useMemo(() => readMeteorPrefs(row), [row])
+}

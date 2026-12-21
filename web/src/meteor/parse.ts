@@ -1,6 +1,24 @@
 import { ApiError, request } from '../lib/api'
 import { instantToLocalDue } from '../lib/dates'
 import { encryptionSnapshot } from '../lib/e2ee'
+import { computeRelativeDate, extractLinkHints } from '../lib/meteorLinks'
+
+export interface CaptureCandidate {
+  ref: string
+  title: string
+  due?: string
+  deadline?: string
+  category?: string
+  notes?: string
+  recurring?: boolean
+  readOnly?: boolean
+}
+
+export interface CaptureRelativeHint {
+  targetRef: string
+  offsetDays: number
+  workdays?: boolean
+}
 
 export interface CaptureTask {
   title: string
@@ -18,6 +36,20 @@ export interface CaptureTask {
   /** Minutes BEFORE the due time. Null disables reminders. */
   reminderMinutes: number | null
   urgent: boolean
+  /** Optional waiting condition text such as "导师确认". */
+  waitingFor?: string
+  /** External fixed schedule/deadline lock that does not follow cascade shifts. */
+  fixedDate?: boolean
+  /** Relative offset rule referencing an existing candidate ("c1") or batch item ("batch:0"). */
+  relative?: CaptureRelativeHint
+  /** Explicit blocker refs ("c1" or "batch:0") resolved to same-scope task IDs on save. */
+  blockedByRefs?: string[]
+  /** Non-blocking related existing task IDs resolved locally on device. */
+  relatedTaskIds?: string[]
+  /** Optional relation hints returned by AI over shortlisted candidates. */
+  aiRelation?: 'new' | 'duplicate' | 'update' | 'related' | 'conflict'
+  aiCandidateRef?: string
+  aiReason?: string
 }
 
 export function validDraft(value: unknown): value is CaptureTask {
@@ -26,7 +58,12 @@ export function validDraft(value: unknown): value is CaptureTask {
     typeof t.due === 'string' && (t.deadline === undefined || typeof t.deadline === 'string') &&
     (t.reminderMinutes === null || Number.isInteger(t.reminderMinutes)) && typeof t.urgent === 'boolean' &&
     (t.projectId === undefined || typeof t.projectId === 'string') && (t.assigneeId === undefined || typeof t.assigneeId === 'string') &&
-    (t.shared === undefined || typeof t.shared === 'boolean') && (t.zone === undefined || typeof t.zone === 'string')
+    (t.shared === undefined || typeof t.shared === 'boolean') && (t.zone === undefined || typeof t.zone === 'string') &&
+    (t.waitingFor === undefined || typeof t.waitingFor === 'string') &&
+    (t.fixedDate === undefined || typeof t.fixedDate === 'boolean') &&
+    (t.relative === undefined || (typeof t.relative === 'object' && !!t.relative && typeof t.relative.targetRef === 'string' && Number.isInteger(t.relative.offsetDays))) &&
+    (t.blockedByRefs === undefined || (Array.isArray(t.blockedByRefs) && t.blockedByRefs.every(x => typeof x === 'string'))) &&
+    (t.relatedTaskIds === undefined || (Array.isArray(t.relatedTaskIds) && t.relatedTaskIds.every(x => typeof x === 'string')))
 }
 
 export interface CaptureOptions {
@@ -39,6 +76,8 @@ export interface CaptureOptions {
   useAI: boolean
   zone?: string
   selectedDay?: string
+  candidates?: CaptureCandidate[]
+  categoryRules?: Record<string, string>
   signal?: AbortSignal
 }
 
@@ -58,6 +97,7 @@ const clock = new RegExp('(凌晨|清晨|早上|早晨|上午|中午|下午|傍�
 const relative = /大后天|今天|今日|明天|明日|后天|今晚|明晚|今早|明早/
 const weekday = /(下下|下|本|这)?(?:个)?(?:周|星期|礼拜)([一二三四五六日天末1-7])/
 const calendar = /(?:(\d{4})[年./-])?(\d{1,2})[月./-](\d{1,2})[日号]?/
+const dayOfMonth = /(?:^|[^\d年./-])(\d{1,2})[日号](?!\d)/
 const hasSchedule = /^(?:大后天|今天|今日|明天|明日|后天|今晚|明晚|今早|明早|(?:下下|下|本|这)?个?(?:周|星期|礼拜)|凌晨|早上|上午|中午|下午|傍晚|晚上|[零一二两三四五六七八九十]{1,3}[时点]|\d{1,2}[:：点时月]|\d{4}[年./-])/
 const urgentWords = /(?:强提醒|紧急提醒|响铃|闹钟|叫醒我|叫我)/
 const clean = (s: string) => s.replace(/^[，,、\s。；;：:!！]+|[，,、\s。；;：:!！]+$/g, '').trim()
@@ -119,6 +159,27 @@ function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selecte
     when += (delta + weeks * 7) * dayMs
     rest = rest.replace(week[0], '')
     hasDate = true
+  } else {
+    const dom = s.match(dayOfMonth)
+    if (dom) {
+      const d = Number(dom[1])
+      if (d >= 1 && d <= 31) {
+        let year = now.getUTCFullYear()
+        let month = now.getUTCMonth()
+        if (d < now.getUTCDate()) {
+          month += 1
+          if (month > 11) { month = 0; year += 1 }
+        }
+        const candidate = Date.UTC(year, month, d)
+        const check = new Date(candidate)
+        if (check.getUTCMonth() === month && check.getUTCDate() === d) {
+          when = candidate
+          const token = dom[1] + (dom[0].endsWith('日') ? '日' : '号')
+          rest = rest.replace(token, '')
+          hasDate = true
+        }
+      }
+    }
   }
   const time = rest.match(clock)
   let suffix = ''
@@ -155,6 +216,14 @@ const categoryRules: [string, RegExp][] = [
 function classify(text: string, options: CaptureOptions): string {
   if (!options.autoClassify) return ''
   const available = options.projects.filter(Boolean)
+  if (options.categoryRules) {
+    const lower = text.toLowerCase()
+    const custom = Object.entries(options.categoryRules)
+      .filter(([k, v]) => k && v && available.includes(v))
+      .sort(([a], [b]) => b.length - a.length)
+      .find(([k]) => lower.includes(k.toLowerCase()))
+    if (custom) return custom[1]
+  }
   const exact = [...available].sort((a, b) => b.length - a.length).find(p => text.includes(p))
   return exact ?? categoryRules.find(([name, rule]) => available.includes(name) && rule.test(text))?.[0] ?? (available.includes('其他') ? '其他' : '')
 }
@@ -172,24 +241,37 @@ function splitDeadline(text: string, now: Date) {
 }
 
 function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask {
+  const hints = extractLinkHints(raw)
   const without = /不(?:用|要|需|需要)?提醒|无需提醒|取消提醒/.test(raw)
   const normal = /普通提醒|不(?:用|要)?(?:响铃|闹钟)|勿响铃/.test(raw)
   const alarm = urgentWords.test(raw)
-  const lead = raw.match(before)
+  const isRelativeDayOnly = !!hints.relative && !/提醒|闹钟|响铃|叫醒|叫我/.test(raw)
+  const lead = isRelativeDayOnly ? null : raw.match(before)
   let reminderMinutes = options.defaultMinutes
   if (lead) reminderMinutes = minutes(lead)
-  else if (later.test(raw) || /准时|到时|到点|正点/.test(raw) || ((alarm || raw.includes('提醒')) && reminderMinutes === null)) reminderMinutes = 0
+  else if ((!hints.relative && later.test(raw)) || /准时|到时|到点|正点/.test(raw) || ((alarm || raw.includes('提醒')) && reminderMinutes === null)) reminderMinutes = 0
   const main = lead ? raw.replace(lead[0], '') : raw
   const [subject, ...note] = main.split(/(?:[，,\s]*备注(?:是|为)?[：:\s]*)/)
   const split = splitDeadline(subject, now)
-  const parsed = parseDate(split.subject, now, options)
+  const parsed = hints.relative ? { rest: split.subject, due: '' } : parseDate(split.subject, now, options)
   const rest = parsed.rest
-  const due = parsed.due || (!split.deadline && options.selectedDay) || ''
+  const due = parsed.due || (!split.deadline && !hints.relative && options.selectedDay) || ''
   const deadline = split.deadline
   if (due.length === 10 && !lead) reminderMinutes = alarm || raw.includes('提醒') ? 0 : null
   let title = clean(rest)
     .replace(/(?:设置|设个|设为|设|用)?(?:不要|不用|不需要|无需|不需|取消|不|勿|普通|紧急|强|到时|到点|准时|正点)?(?:闹钟|提醒|响铃|叫醒我|叫我)(?:一下)?(?:我)?/g, '')
     .replace(/^(?:请|帮我|我要|记得|记一下|安排|给我|让我|需要|要|把)+/, '')
+  if (hints.relative) {
+    title = title
+      .replace(/(?:提前|前)\s*[0-9零〇一二两三四五六七八九十]+\s*(?:个)?(?:工作日|天)(?:前)?/, '')
+      .replace(/(?:后|之后)\s*[0-9零〇一二两三四五六七八九十]+\s*(?:个)?(?:工作日|天)/, '')
+      .replace(/[0-9零〇一二两三四五六七八九十]+\s*(?:个)?(?:工作日|天)(?:之)?后/, '')
+      .replace(/(?:前一天|前一日|次日|后一天|第二天|翌日)/, '')
+  }
+  if (hints.waitingFor) {
+    const stripped = title.replace(/^(?:等(?:到)?\s*)?[^，,。；;]{2,40}?(?:确认|批准|通过|盖章|签字|回复|审核|同意|完成|结束)(?:之)?后\s*(?:再|才|就|去|开始)?/, '')
+    if (clean(stripped)) title = stripped
+  }
   if (deadline && due) title = title.replace(/[，,]\s*开始(?:写|做|准备|处理|安排)?(?=[，,]|$)/, '')
   title = clean(title)
   if (/[，,]/.test(title) && /[，,]\s*(?:提前|提醒|闹钟|叫我)/.test(raw)) {
@@ -200,7 +282,26 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
     }
   }
   if (without || !due || (reminderMinutes !== null && !(reminderMinutes >= 0 && reminderMinutes <= 525600))) reminderMinutes = null
-  return { ...(options.zone ? { zone: options.zone } : {}), ...(deadline ? { deadline } : {}), title: clean(title) || clean(raw), notes: clean(note.join('，')), project: classify(raw, options), due, reminderMinutes, urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent) }
+  const finalTitle = clean(title) || clean(raw)
+  return {
+    ...(options.zone ? { zone: options.zone } : {}),
+    ...(deadline ? { deadline } : {}),
+    title: finalTitle,
+    notes: clean(note.join('，')),
+    project: classify(raw, options),
+    due,
+    reminderMinutes,
+    urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent),
+    ...(hints.waitingFor ? { waitingFor: hints.waitingFor } : {}),
+    ...(hints.fixedDate ? { fixedDate: true } : {}),
+  }
+}
+
+const isReminderClause = /^(?:提前\s*[0-9零〇一二两三四五六七八九十半个]+\s*(?:分钟|分|小时|钟头|刻钟|天)\s*(?:用|设|开|发|给|以|帮|请|叫|响|闹|提)|备注|无需提醒|不用提醒|设为闹钟|到点提醒)/
+const isLinkedSubClause = (clause: string): boolean => {
+  if (isReminderClause.test(clause)) return false
+  const h = extractLinkHints(clause)
+  return !!h.relative || !!h.waitingFor || h.fixedDate
 }
 
 function localCapture(options: CaptureOptions, warning?: string): CaptureResult {
@@ -217,7 +318,8 @@ function localCapture(options: CaptureOptions, warning?: string): CaptureResult 
       if (!current) continue
       const continues = (hardDate.test(part) && /开始|着手/.test(current)) ||
         (hardDate.test(current) && (current.endsWith('截止') || current.startsWith('截止')))
-      if (part && !continues && hasSchedule.test(current) && !/^(?:备注|提醒|记得|请|帮我|给我)$/.test(part) &&
+      const startsNew = !continues && (hasSchedule.test(current) || isLinkedSubClause(current))
+      if (part && startsNew && !/^(?:备注|提醒|记得|请|帮我|给我)$/.test(part) &&
         clean(parseDate(part, now).rest)) {
         pieces.push(part)
         part = ''
@@ -225,10 +327,34 @@ function localCapture(options: CaptureOptions, warning?: string): CaptureResult 
       part += (part ? '，' : '') + current
     }
     if (!part) continue
-    if (pieces.length && /^(?:提前|备注|无需提醒|不用提醒|设为闹钟|到点提醒)/.test(part)) pieces[pieces.length - 1] += '，' + part
+    if (pieces.length && isReminderClause.test(part)) pieces[pieces.length - 1] += '，' + part
     else pieces.push(part)
   }
-  return { tasks: pieces.map(raw => localTask(raw, now, options)), source: 'local', warning }
+  const tasks = pieces.map(raw => localTask(raw, now, options))
+  // Resolve intra-batch relative offsets (e.g. "12月25日答辩，提前两天彩排，答辩次日整理修改意见").
+  for (let i = 0; i < tasks.length; i++) {
+    const hints = extractLinkHints(pieces[i])
+    if (!hints.relative) continue
+    let anchorIdx = -1
+    if (hints.relative.anchorHint) {
+      anchorIdx = tasks.findIndex((t, idx) => idx !== i && t.due && (t.title.includes(hints.relative!.anchorHint) || hints.relative!.anchorHint.includes(t.title)))
+    }
+    if (anchorIdx < 0 && i > 0) {
+      for (let j = i - 1; j >= 0; j--) {
+        if (tasks[j].due && !tasks[j].fixedDate) { anchorIdx = j; break }
+      }
+    }
+    if (anchorIdx >= 0) {
+      const anchorDue = tasks[anchorIdx].due
+      const computed = computeRelativeDate(anchorDue.slice(0, 10), hints.relative.offsetDays, hints.relative.workdays)
+      tasks[i] = {
+        ...tasks[i],
+        due: tasks[i].due && tasks[i].due !== (options.selectedDay ?? '') ? tasks[i].due : computed.date,
+        relative: { targetRef: 'batch:' + anchorIdx, offsetDays: hints.relative.offsetDays, ...(hints.relative.workdays ? { workdays: true } : {}) },
+      }
+    }
+  }
+  return { tasks, source: 'local', warning }
 }
 
 const errorHints: Record<string, string> = {
@@ -256,18 +382,45 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   if (options.text.length > 2000) return localCapture(options, '输入超过 2000 字，已使用本地解析。')
   const { text, autoClassify, defaultMinutes, defaultUrgent, signal } = options
   const projects = autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
+  const candidates = options.candidates?.slice(0, 5)
   try {
-    const data = await request<{ tasks: CaptureTask[] }>('POST', '/api/meteor/parse', {
+    interface ServerTask extends CaptureTask {
+      relation?: CaptureTask['aiRelation']
+      candidateRef?: string
+      reason?: string
+    }
+    const payload: Record<string, unknown> = {
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
       zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
-    }, false, { signal, timeoutMs: 38_000 })
+    }
+    if (candidates?.length) payload.candidates = candidates
+    const data = await request<{ tasks: ServerTask[] }>('POST', '/api/meteor/parse', payload, false, { signal, timeoutMs: 38_000 })
     signal?.throwIfAborted()
     if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 20 && data.tasks.every(validDraft)) {
       // Whitelist model fields. A network response cannot select a shared project or a person.
-      const tasks = data.tasks.map(({ title, notes, project, due, deadline, reminderMinutes, urgent }) => ({
-        title, notes, project: projects.includes(project) ? project : '', due: due || (!deadline && options.selectedDay) || '',
+      const tasks = data.tasks.map(({
+        title, notes, project, due, deadline, reminderMinutes, urgent,
+        relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
+      }) => ({
+        title, notes, project: projects.includes(project) ? project : '',
+        due: due || (!deadline && !waitingFor && options.selectedDay) || '',
         zone: options.zone, deadline, reminderMinutes, urgent,
+        ...(waitingFor ? { waitingFor } : {}),
+        ...(fixedDate ? { fixedDate: true } : {}),
+        ...(relative ? { relative } : {}),
+        ...(blockedByRefs?.length ? { blockedByRefs } : {}),
+        ...(relation ? { aiRelation: relation } : {}),
+        ...(candidateRef ? { aiCandidateRef: candidateRef } : {}),
+        ...(reason ? { aiReason: reason } : {}),
       }))
+      for (let i = 0; i < tasks.length; i++) {
+        const rel = tasks[i].relative
+        if (rel && !tasks[i].due && rel.targetRef.startsWith('batch:')) {
+          const idx = Number(rel.targetRef.slice(6))
+          const anchorDue = tasks[idx]?.due
+          if (anchorDue) tasks[i].due = computeRelativeDate(anchorDue.slice(0, 10), rel.offsetDays, !!rel.workdays).date
+        }
+      }
       return { source: 'ai', tasks }
     }
   } catch (err) {

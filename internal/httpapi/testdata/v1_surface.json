@@ -2741,6 +2741,7 @@
         "requester": "requester",
         "rotation": "id_list",
         "sample": "bool",
+        "schedule_link": "string",
         "section_id": "nullable_string",
         "sector": "sector",
         "series_id": "nullable_string",
@@ -2751,6 +2752,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "waiting_for": "string",
         "workspace_id": "nullable_string"
       },
       "themes": {
@@ -2824,6 +2826,7 @@
         "inbox_sort_dir": "string",
         "language": "string",
         "maps": "string",
+        "meteor_prefs": "string",
         "method_mode": "string",
         "notes_per_day": "number",
         "objectives": "string",
@@ -4037,6 +4040,7 @@
       "requester": "requester",
       "rotation": "id_list",
       "sample": "bool",
+      "schedule_link": "string",
       "section_id": "nullable_string",
       "sector": "sector",
       "series_id": "nullable_string",
@@ -4047,6 +4051,7 @@
       "start_time": "nullable_clock",
       "tiny": "bool",
       "title": "string",
+      "waiting_for": "string",
       "workspace_id": "nullable_string"
     },
     "theme": {
@@ -4117,6 +4122,7 @@
       "inbox_sort_dir": "string",
       "language": "string",
       "maps": "string",
+      "meteor_prefs": "string",
       "method_mode": "string",
       "notes_per_day": "number",
       "objectives": "string",
@@ -7636,6 +7642,7 @@
         "tasks[].requester": "requester",
         "tasks[].rotation": "id_list",
         "tasks[].sample": "bool",
+        "tasks[].schedule_link": "string",
         "tasks[].section_id": "nullable_string",
         "tasks[].sector": "sector",
         "tasks[].series_id": "nullable_string",
@@ -7646,6 +7653,7 @@
         "tasks[].start_time": "nullable_clock",
         "tasks[].tiny": "bool",
         "tasks[].title": "string",
+        "tasks[].waiting_for": "string",
         "tasks[].workspace_id": "nullable_string"
       }
     },
@@ -7700,6 +7708,7 @@
         "requester": "requester",
         "rotation": "id_list",
         "sample": "bool",
+        "schedule_link": "string",
         "section_id": "nullable_string",
         "sector": "sector",
         "series_id": "nullable_string",
@@ -7710,6 +7719,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
     },
@@ -9074,6 +9084,7 @@
         "requester": "requester?",
         "rotation": "id_list?",
         "sample": "bool?",
+        "schedule_link": "string?",
         "section_id": "nullable_string?",
         "sector": "sector?",
         "series_id": "nullable_string?",
@@ -9084,6 +9095,7 @@
         "start_time": "nullable_clock?",
         "tiny": "bool?",
         "title": "string?",
+        "waiting_for": "string?",
         "workspace_id": "nullable_string?"
       },
       "response": {
@@ -9135,6 +9147,7 @@
         "requester": "requester",
         "rotation": "id_list",
         "sample": "bool",
+        "schedule_link": "string",
         "section_id": "nullable_string",
         "sector": "sector",
         "series_id": "nullable_string",
@@ -9145,6 +9158,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
     },
@@ -12466,6 +12480,7 @@
         "requester": "requester?",
         "rotation": "id_list?",
         "sample": "bool?",
+        "schedule_link": "string?",
         "section_id": "nullable_string?",
         "sector": "sector?",
         "series_id": "nullable_string?",
@@ -12476,6 +12491,7 @@
         "start_time": "nullable_clock?",
         "tiny": "bool?",
         "title": "string?",
+        "waiting_for": "string?",
         "workspace_id": "nullable_string?"
       },
       "response": {
@@ -12527,6 +12543,7 @@
         "requester": "requester",
         "rotation": "id_list",
         "sample": "bool",
+        "schedule_link": "string",
         "section_id": "nullable_string",
         "sector": "sector",
         "series_id": "nullable_string",
@@ -12537,6 +12554,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
     },
