@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/OpenTodoApp/opentodo/internal/poll"
 )
@@ -25,6 +26,17 @@ type Worker struct {
 
 	slotsOnce sync.Once
 	slots     chan struct{}
+}
+
+// SetClock replaces the worker's, store's and fetcher's clock (tests).
+func (w *Worker) SetClock(now func() time.Time) {
+	w.Base.SetClock(now)
+	if w.Store != nil {
+		w.Store.now = now
+	}
+	if w.Fetcher != nil {
+		w.Fetcher.now = now
+	}
 }
 
 // acquire waits for one of the InFlight slots, or for ctx to end.

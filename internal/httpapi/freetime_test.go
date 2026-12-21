@@ -15,6 +15,8 @@ import (
 // meeting takes time, and an MCP request without a token is refused.
 func TestFindFreeTimeCountsCalendarEvents(t *testing.T) {
 	e := ownerEnv(t)
+	// The day before the meeting, so both the subscription window and Monday are anchored to 2026-10-18.
+	e.now.Freeze(time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC))
 	feedsOn(t, e)
 	yes := true
 	if err := e.hooks.SeedAllowPrivate(context.Background(), &yes); err != nil {
@@ -27,8 +29,6 @@ func TestFindFreeTimeCountsCalendarEvents(t *testing.T) {
 	e.enableMCP(true)
 	read := e.token("read")
 	c := e.bearerClient()
-	// The day before the meeting, so the whole of Monday is ahead.
-	e.now.Freeze(time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC))
 
 	// Team sync is 10:00-11:00 in Berlin on Monday 2026-10-19.
 	res := c.mcpTool(read, "find_free_time", map[string]any{"from": "2026-10-19", "min_minutes": 60, "day_start_hour": 8, "day_end_hour": 18, "timezone": "Europe/Berlin"})

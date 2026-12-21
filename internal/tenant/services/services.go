@@ -250,6 +250,9 @@ func Build(ctx context.Context, cfg config.Config, db, reader *sql.DB, o Options
 	// Calendar subscriptions (calendar-feeds) and issue connections
 	// (issue-import), fetched under the webhooks' private-network policy.
 	s.Calendar = &calfeed.Worker{Store: calfeed.NewStore(db), Fetcher: calfeed.NewFetcher(s.Hooks.AllowPrivate, o.Version), Base: poll.Base{Log: log}}
+	if o.Now != nil {
+		s.Calendar.SetClock(o.Now)
+	}
 	s.Issues = issues.NewWorker(db, cfg.DataDir, s.Sync, s.Hooks.AllowPrivate, o.Version, log)
 	if o.Now != nil {
 		s.Issues.SetClock(o.Now)

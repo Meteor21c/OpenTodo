@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/OpenTodoApp/opentodo/internal/config"
 )
@@ -52,6 +53,8 @@ func TestCalendarFeedsSwitch(t *testing.T) {
 
 func TestCalendarFeedsSubscriptionsAndEvents(t *testing.T) {
 	e := ownerEnv(t)
+	m, _ := e.member("m@example.com", "198.51.100.21")
+	e.now.Freeze(time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC))
 	feedsOn(t, e)
 	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, icsBody) }))
 	defer src.Close()
@@ -95,7 +98,6 @@ func TestCalendarFeedsSubscriptionsAndEvents(t *testing.T) {
 		t.Fatalf("100 days = %d %v", resp.StatusCode, out)
 	}
 	// Another account cannot see or touch it.
-	m, _ := e.member("m@example.com", "198.51.100.21")
 	resp, _ = m.do("PATCH", "/api/v1/calendar-feeds/subscriptions/"+id, map[string]any{"name": "x"})
 	if resp.StatusCode != 404 {
 		t.Fatalf("foreign patch = %d", resp.StatusCode)

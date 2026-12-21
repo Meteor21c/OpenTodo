@@ -26,6 +26,7 @@ type sharedCalendar struct {
 // her Private shared with nobody, and a workspace only she is in.
 func newSharedCalendar(t *testing.T) *sharedCalendar {
 	se := newShareEnv(t)
+	se.alice.now.Freeze(time.Date(2026, 10, 18, 12, 0, 0, 0, time.UTC))
 	feedsOn(t, se.alice)
 	yes := true
 	if err := se.alice.hooks.SeedAllowPrivate(context.Background(), &yes); err != nil {
