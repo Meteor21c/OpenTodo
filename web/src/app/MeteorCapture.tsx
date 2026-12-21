@@ -48,7 +48,7 @@ import {
   type ReminderMode,
   type ReminderScope,
 } from '../lib/meteorReminders'
-import { focusMeteorInput, meteorRequest, meteorSelection, meteorTarget } from '../lib/meteorRequest'
+import { focusMeteorInput, meteorPrefill, meteorRequest, meteorSelection, meteorTarget } from '../lib/meteorRequest'
 import { createReview, type Destination } from '../lib/meteorReview'
 import { visibleProjects } from '../lib/projects'
 import { isReusable } from '../lib/reusable'
@@ -520,6 +520,40 @@ async function executeSaveCapturePlan({
   }
 }
 
+function useCaptureBusEffects(opts: {
+  inline: boolean
+  active: boolean
+  hasDraft: boolean
+  text: string
+  target: Destination
+  contextKey: string
+  capture: ReturnType<typeof createReview>
+  setPending: (next: { key: string; value: Destination } | null) => void
+}) {
+  const { inline, active, hasDraft, text, target, contextKey, capture, setPending } = opts
+  const requestedTarget = meteorTarget.use()
+  const prefill = meteorPrefill.use()
+  useEffect(() => {
+    if (inline && window.meteorDesktop?.protocol === 1) {
+      void window.meteorDesktop.publish({ kind: 'draft', dirty: hasDraft }).catch(() => undefined)
+    }
+  }, [hasDraft, inline])
+  useEffect(() => {
+    if (!inline || !requestedTarget) return
+    const nextDest: Destination = { ...target, targetTaskId: requestedTarget.id, targetTaskTitle: requestedTarget.title }
+    if (text) capture.change({ destination: nextDest, error: '' })
+    else setPending({ key: contextKey, value: nextDest })
+    meteorTarget.set(null)
+    requestAnimationFrame(() => focusMeteorInput())
+  }, [inline, requestedTarget, text, target, contextKey, capture, setPending])
+  useEffect(() => {
+    if (!inline || !active || !prefill) return
+    capture.change({ text: prefill, preview: null, editing: null, minimised: false, error: '' })
+    meteorPrefill.set(null)
+    requestAnimationFrame(() => focusMeteorInput())
+  }, [inline, active, prefill, capture])
+}
+
 export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, route, manual, active = true }: {
   active?: boolean
   user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; route?: Route; manual?: () => void
@@ -534,11 +568,6 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const [reviewedState, setReviewedState] = useState<ReviewedState | null>(null)
   const busy = saving ? 'save' : parsing ? 'parse' : null
   const hasDraft = !!text.trim() || !!preview || !!busy
-  useEffect(() => {
-    if (inline && window.meteorDesktop?.protocol === 1) {
-      void window.meteorDesktop.publish({ kind: 'draft', dirty: hasDraft }).catch(() => undefined)
-    }
-  }, [hasDraft, inline])
   const request = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels(), allTasks = useLiveTasks(), places = useLivePlaces(), noteRows = useNoteRows()
@@ -546,7 +575,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const encrypted = enc.enabled || enc.recordMissing || !!enc.migration
   const access = useCaptureAccess(user)
   const { available: canAI, privacy, connection } = access
-  const selected = meteorSelection.use(), state = useWorkspaceState(), requestedTarget = meteorTarget.use()
+  const selected = meteorSelection.use(), state = useWorkspaceState()
   const defaultScope = inline && !state.all && state.current === state.defaultId ? state.defaultId : ''
   useLayoutEffect(() => { if (defaultScope) capture.resolveDefault(defaultScope) }, [capture, defaultScope])
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
@@ -588,15 +617,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     () => inferLocationContext(visibleTasks, places, noteRows, target.day),
     [visibleTasks, places, noteRows, target.day],
   )
-
-  useEffect(() => {
-    if (!inline || !requestedTarget) return
-    const nextDest: Destination = { ...target, targetTaskId: requestedTarget.id, targetTaskTitle: requestedTarget.title }
-    if (text) capture.change({ destination: nextDest, error: '' })
-    else setPending({ key: contextKey, value: nextDest })
-    meteorTarget.set(null)
-    requestAnimationFrame(() => focusMeteorInput())
-  }, [inline, requestedTarget, text, target, contextKey, capture])
+  useCaptureBusEffects({ inline, active, hasDraft, text, target, contextKey, capture, setPending })
 
   const targetName = target.projectId && projects?.find(p => p.id === target.projectId)?.name
   const person = target.projectId && memberships?.get(target.projectId)?.members.find(m => m.userId === target.assigneeId)

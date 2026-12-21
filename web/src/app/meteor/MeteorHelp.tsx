@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react'
+import { requestMeteorOnboarding } from '../../lib/meteorRequest'
 import { Button, Dialog, Icon, PageBody, PageHeader } from '../../ui'
 import { navigate } from '../router'
 import { helpCopy, METEOR_HELP_TOPICS, resolveMeteorTopic, searchMeteorHelp, type MeteorHelpTopic } from './helpContent'
+import { onboardingCopy } from './onboardingCopy'
 import { current } from './release'
 
 function TopicBody({ topic, onSelect }: { topic: MeteorHelpTopic; onSelect: (slug: string) => void }) {
@@ -43,9 +45,15 @@ export function MeteorHelpPanel({ screen, trigger, onClose }: { screen: string; 
   return (
     <Dialog placement="side" size="lg" title={topic.title} label={helpCopy.panelLabel(topic.title)} onClose={onClose} trigger={trigger}
       className="pb-[max(1.5rem,var(--safe-bottom))]" data-help-panel actions={
-        <Button variant="ghost" size="sm" className="touch-target mx-1 px-2 text-meta" onClick={() => { onClose(); navigate({ view: 'help', page: topic.slug }) }}>
-          {helpCopy.openFull}
-        </Button>
+        <>
+          <Button variant="ghost" size="sm" icon="sparkles" className="touch-target px-2 text-meta" data-testid="meteor-help-panel-replay"
+            onClick={() => { onClose(); requestMeteorOnboarding() }}>
+            {onboardingCopy.replayShortBtn}
+          </Button>
+          <Button variant="ghost" size="sm" className="touch-target mx-1 px-2 text-meta" onClick={() => { onClose(); navigate({ view: 'help', page: topic.slug }) }}>
+            {helpCopy.openFull}
+          </Button>
+        </>
       }>
       <TopicBody topic={topic} onSelect={setSlug} />
     </Dialog>
@@ -104,6 +112,18 @@ export function MeteorHelpView({ page: slug, q }: { page?: string; q?: string })
         </article>
       ) : (
         <div className="mt-6 space-y-6">
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-default bg-sunken/50 p-4" data-testid="meteor-help-onboarding-banner">
+            <div className="min-w-0 space-y-0.5">
+              <h2 className="flex items-center gap-1.5 text-body font-semibold text-strong">
+                <Icon name="sparkles" size="sm" />
+                <span>{onboardingCopy.helpBannerTitle}</span>
+              </h2>
+              <p className="text-meta text-muted">{onboardingCopy.helpBannerDesc}</p>
+            </div>
+            <Button variant="primary" size="sm" icon="sparkles" data-testid="meteor-help-replay-btn" onClick={() => requestMeteorOnboarding()}>
+              {onboardingCopy.replayBtn}
+            </Button>
+          </section>
           {groups.map(([group, items]) => (
             <section key={group} aria-labelledby={`meteor-help-grp-${group}`}>
               <h2 id={`meteor-help-grp-${group}`} className="mb-2 text-hint font-semibold text-muted">{group}</h2>

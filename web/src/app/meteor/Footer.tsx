@@ -17,6 +17,7 @@ const DesktopSession = lazy(() => import('./DesktopSession'))
 const ReminderSyncHost = lazy(() => import('./ReminderSyncHost'))
 const MeteorActionDialogs = lazy(() => import('./MeteorActionDialogs'))
 const CalendarAgentBar = lazy(() => import('./CalendarAgentBar'))
+const MeteorOnboardingTour = lazy(() => import('./MeteorOnboardingTour'))
 
 export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   route: Route; user: User; hideTabs: boolean; hideEntry: boolean; manual: () => void
@@ -60,6 +61,7 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
     {window.meteorDesktop?.protocol === 1 && <Suspense fallback={null}><DesktopSession user={user} /></Suspense>}
     <Suspense fallback={null}><ReminderSyncHost user={user} /></Suspense>
     <Suspense fallback={null}><MeteorActionDialogs /></Suspense>
+    <Suspense fallback={null}><MeteorOnboardingTour user={user} route={route} /></Suspense>
     {showCalendarAgent && (
       <Suspense fallback={null}>
         <CalendarAgentBar user={user} route={route} />

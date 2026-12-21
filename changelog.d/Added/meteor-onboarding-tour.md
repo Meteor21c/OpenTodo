@@ -1,0 +1,1 @@
+Add a per-device 5-step spotlight onboarding tour in Meteor covering Today, Calendar, Lists/Waitlist, and Collaboration with platform-adaptive guidance, instant skip, optional sample prefill, and Help replay.

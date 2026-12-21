@@ -7,7 +7,7 @@ import { useFeatures } from '../../lib/features'
 import { useHabitsEnabled } from '../../lib/habitPrefs'
 import { useLabels, useWorkspaceState } from '../../lib/localData'
 import { categoryColor, monthDays, moveMonth, weekNames } from '../../lib/meteorAgenda'
-import { meteorSelection } from '../../lib/meteorRequest'
+import { meteorSelection, requestMeteorOnboarding } from '../../lib/meteorRequest'
 import type { User } from '../../lib/types'
 import { inToday } from '../../lib/views'
 import { Icon, Tooltip, type IconName } from '../../ui'
@@ -26,6 +26,7 @@ import { StatusCards } from './StatusCards'
 import { useAgenda } from './useAgenda'
 import { YearMonthPicker } from './YearMonthPicker'
 import { pickYearMonth } from './yearMonthCopy'
+import { onboardingCopy } from './onboardingCopy'
 import { navCopy } from './waitlistCopy'
 import './desktop.css'
 
@@ -117,6 +118,7 @@ export default function DesktopNav({ user, route, folded, toggle, close, search,
   }
   const options: [IconName, string, () => void][] = panel === 'profile' ? [
     ['settings', '账号与设置', () => visit({ view: 'settings' })],
+    ['sparkles', onboardingCopy.replayShortBtn, () => requestMeteorOnboarding()],
     ['keyboard', '快捷键', onShortcuts], ['circle-help', '使用帮助', () => visit({ view: 'help' })],
     ['message-circle', '反馈问题', onFeedback],
   ] : tools.filter(([, , target]) => on(ROUTE_FEATURES[target.view]) && (target.view !== 'habits' || habits))

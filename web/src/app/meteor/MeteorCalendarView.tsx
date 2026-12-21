@@ -275,20 +275,25 @@ function MeteorCalendarToolbar({
   onStepRange: (dir: -1 | 1) => void
   onJumpToday: () => void
 }) {
+  const titleText =
+    scaleMode === 'year'
+      ? calendarUpgradeCopy.yearHeading(activeYear)
+      : calendarUpgradeCopy.yearMonthHeading(activeYear, Number(anchor.slice(5, 7)))
+  const zoomBtn = scaleMode === 'month' ? (
+    <button type="button" className="mt-cal-zoom-btn" data-testid="meteor-calendar-to-year-btn" onClick={() => onSwitchScale('year')}>
+      <Icon name="calendar-days" size={14} /><span>{calendarUpgradeCopy.backToYearBtn}</span>
+    </button>
+  ) : undefined
   return (
-    <header className="mt-cal-toolbar">
-      <div className="mt-cal-title-group">
-        <PageHeader
-          kind="day"
-          title={scaleMode === 'year' ? calendarUpgradeCopy.yearHeading(activeYear) : calendarUpgradeCopy.yearMonthHeading(activeYear, Number(anchor.slice(5, 7)))}
-          sticky={false}
-        />
-        {scaleMode === 'month' && (
-          <button type="button" className="mt-cal-zoom-btn" data-testid="meteor-calendar-to-year-btn" onClick={() => onSwitchScale('year')}>
-            <Icon name="calendar-days" size={14} /><span>{calendarUpgradeCopy.backToYearBtn}</span>
-          </button>
-        )}
-      </div>
+    <header className={'mt-cal-toolbar' + (desktop ? '' : ' is-phone')}>
+      {desktop ? (
+        <div className="mt-cal-title-group">
+          <PageHeader kind="day" title={titleText} sticky={false} />
+          {zoomBtn}
+        </div>
+      ) : (
+        <PageHeader title={titleText} sticky={false} barActions actions={zoomBtn} />
+      )}
 
       <div className="mt-cal-controls">
         <div className="mt-cal-nav-group" role="group" aria-label={calendarUpgradeCopy.title}>
