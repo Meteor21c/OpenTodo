@@ -2,6 +2,7 @@ import * as words from './messages'
 import { Suspense, useMemo, useState } from 'react'
 import { lazy } from '../../lib/lazy'
 import { AccentChoices, ModeChoices, setBackdrop } from './LookControls'
+import { setFavourite } from '../../lib/favourites'
 import { useFeatures } from '../../lib/features'
 import { useHabitsEnabled } from '../../lib/habitPrefs'
 import { useLabels, useWorkspaceState } from '../../lib/localData'
@@ -11,11 +12,13 @@ import type { User } from '../../lib/types'
 import { inToday } from '../../lib/views'
 import { Icon, Tooltip, type IconName } from '../../ui'
 import { NotificationBell } from '../NotificationBell'
+import { ProjectMark } from '../ProjectMark'
 import { RelayIndicator } from '../RelayIndicator'
 import { navigateFromSidebar, type Route } from '../router'
 import { ROUTE_FEATURES } from '../screens'
 import { SyncStatus } from '../SyncStatus'
 import { BreakPill, RunningPill, TrackingAnnouncer, useBreakShown, useRunning } from '../TrackingIndicator'
+import { useFavourites } from '../useFavourites'
 import { WorkspaceControl } from '../WorkspaceControl'
 import { useLook, meteorStyle, PhoneSheet } from './Elements'
 import { destinations, useDestinations } from './navigation'
@@ -23,6 +26,7 @@ import { StatusCards } from './StatusCards'
 import { useAgenda } from './useAgenda'
 import { YearMonthPicker } from './YearMonthPicker'
 import { pickYearMonth } from './yearMonthCopy'
+import { navCopy } from './waitlistCopy'
 import './desktop.css'
 
 const ReleaseCard = lazy(() => import('./ReleaseNotice').then(m => ({ default: m.ReleaseCard })))
@@ -73,27 +77,38 @@ const tools: [IconName, string, Route][] = [
   ['leaf', '习惯', { view: 'habits' }], ['flag', '目标', { view: 'goals' }],
   ['calendar-check', '回顾', { view: 'review' }], ['chart-column', '统计', { view: 'stats' }],
   ['map-pin', '地点', { view: 'places' }], ['zap', '自动化', { view: 'rules' }],
-  ['filter', '筛选', { view: 'filter' }], ['download', '导入数据', { view: 'import' }],
+  ['download', '导入数据', { view: 'import' }],
   ['settings', '自定义功能', { view: 'settings', section: 'features' }],
 ]
 
 export default function DesktopNav({ user, route, folded, toggle, close, search, onShortcuts, onFeedback, onAssistant }: Props) {
   const [panel, setPanel] = useState<'tools' | 'profile' | null>(null)
-  const { today, day, marked, personal } = useAgenda(user.id)
+  const { today, day, marked, personal, visible } = useAgenda(user.id)
   const { active, go } = useDestinations(route)
   const labels = useLabels(), { all } = useWorkspaceState()
+  const favourites = useFavourites()
+  const pinned = useMemo(
+    () => favourites.filter((f) => f.kind === 'project' || f.kind === 'label' || f.kind === 'note'),
+    [favourites],
+  )
   const theme = useLook(), on = useFeatures(), habits = useHabitsEnabled()
   const running = useRunning(), resting = useBreakShown(running, route)
   const counts = useMemo(() => {
     const totals = new Map<string, number>()
+    const projectTotals = new Map<string, number>()
     let due = 0
     for (const task of personal) {
       if (task.completed_at) continue
       if (inToday(task, today)) due++
       for (const id of task.labels) totals.set(id, (totals.get(id) ?? 0) + 1)
     }
-    return { due, totals }
-  }, [personal, today])
+    for (const task of visible) {
+      if (!task.completed_at && task.project_id) {
+        projectTotals.set(task.project_id, (projectTotals.get(task.project_id) ?? 0) + 1)
+      }
+    }
+    return { due, totals, projectTotals }
+  }, [personal, visible, today])
   const account = user.name || user.email
   function visit(target: Route) {
     setPanel(null)
@@ -130,6 +145,28 @@ export default function DesktopNav({ user, route, folded, toggle, close, search,
           <button className="mt-sidenav" aria-label={words.toolbox} onClick={() => setPanel('tools')}><Icon name="layers" size={18} /><span>{words.toolbox}</span></button>
         </Tooltip>
       </nav>
+      {!folded && !all && pinned.length > 0 && <section className="mt-categories mt-pinned" aria-label={navCopy.pinnedHeading} data-testid="meteor-sidebar-pinned">
+        <h2>{navCopy.pinnedHeading}</h2>
+        <div className="mt-cat-scroll">{pinned.map((f) => {
+          const name = f.kind === 'note' ? (f.item.title.trim() || words.untitled) : f.item.name
+          const current = f.kind === 'note' ? route.view === 'notes' && route.id === f.id : route.view === f.kind && 'id' in route && route.id === f.id
+          const targetRoute: Route = f.kind === 'note' ? { view: 'notes', id: f.id } : f.kind === 'project' ? { view: 'project', id: f.id } : { view: 'label', id: f.id }
+          const count = f.kind === 'project' ? (counts.projectTotals.get(f.id) ?? 0) : f.kind === 'label' ? (counts.totals.get(f.id) ?? 0) : undefined
+          return <div className="mt-pin-row" key={`${f.kind}:${f.id}`}>
+            <button className="mt-cat" aria-pressed={current} onClick={() => visit(targetRoute)}>
+              {f.kind === 'project' ? <ProjectMark project={f.item} size="xs" />
+                : f.kind === 'label' ? <i style={{ background: categoryColor(f.item.name) }} />
+                  : <Icon name="notebook-pen" size={14} />}
+              <span>{name}</span>
+              {count !== undefined && <b>{count}</b>}
+            </button>
+            <button type="button" className="mt-unpin" aria-label={navCopy.unpinAria(name)}
+              onClick={() => void setFavourite(f.kind, f.id, false)}>
+              <Icon name="x" size={13} />
+            </button>
+          </div>
+        })}</div>
+      </section>}
       {!folded && !all && labels.length > 0 && <section className="mt-categories" aria-label={words.labels}>
         <h2>{words.labels}</h2>
         <div className="mt-cat-scroll">{labels.map(l => <button className="mt-cat" key={l.id} aria-pressed={route.view === 'label' && l.id === route.id}

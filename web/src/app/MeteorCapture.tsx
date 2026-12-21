@@ -52,6 +52,8 @@ import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input
 import CaptureCards from './meteor/CaptureCards'
 import { resolveInitialReminderAt } from './meteor/DraftReminderBar'
 import { collabLabels, inlineHints, modeLabels, scopeFullLabels } from './meteor/reminderCopy'
+import { allWaitCategories, DEFAULT_WAIT_GROUP, resolveWaitGroupId } from '../lib/meteorWaitlist'
+import { captureExtraCopy } from './meteor/waitlistCopy'
 import { refreshCaptureAccess, useCaptureAccess } from './meteor/useCaptureAccess'
 import { targetChoices } from './meteor/targets'
 import { showBulkToast } from './bulk/toastStore'
@@ -139,6 +141,7 @@ function TaskEditor({
   onOpenGuide?: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
 }) {
   const [date, time = ''] = task.due.split('T')
+  const meteorPrefs = useMeteorPrefs()
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
   const available = projects && memberships ? visibleProjects(projects).filter(p => !isReusable(p) && canEditTask({ project_id: p.id }, memberships)) : []
   const members = task.projectId && memberships?.get(task.projectId)?.members
@@ -227,6 +230,11 @@ function TaskEditor({
     )}
     {mode !== 'none' && !onOpenGuide && <ReminderPreview task={task} />}
     <Field label={words.deadline}><Input type="date" value={task.deadline ?? ''} onChange={e => change({ deadline: e.target.value })} /></Field>
+    {!date && <Field label={captureExtraCopy.waitGroupLabel}>
+      <Select aria-label={captureExtraCopy.waitGroupAria} value={resolveWaitGroupId(task.waitGroup, meteorPrefs)} onChange={e => change({ waitGroup: e.target.value })}>
+        {allWaitCategories(meteorPrefs).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </Select>
+    </Field>}
     {task.deadline && date > task.deadline && <p className="mt-late">{words.lateSchedule}</p>}
     {(!!available.length || !!task.projectId) && <div className="grid grid-cols-2 gap-3">
       <Field label={words.project} className="min-w-0">
@@ -466,18 +474,32 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
       const shortlist = canSendCandidates
         ? shortlistCandidatesForAI(text.trim(), visibleTasks, memberships ?? new Map(), labelNames, zone, target.targetTaskId, target.day)
         : { candidates: [], refToTaskId: new Map<string, string>() }
+      const personalList = projects && memberships
+        ? visibleProjects(projects).filter(p => !isReusable(p) && !memberships.has(p.id) && canEditTask({ project_id: p.id }, memberships))
+        : []
+      const personalProjectNames = !target.projectId ? personalList.map(p => p.name) : []
       const result = await parseCapture({
-        text: text.trim(), projects: projectHints, ...prefs, zone, selectedDay: target.day, useAI, connection,
+        text: text.trim(), projects: projectHints, personalProjects: personalProjectNames, ...prefs, zone, selectedDay: target.day, useAI, connection,
         signal: controller.signal, candidates: shortlist.candidates, categoryRules: meteorPrefs.categoryRules,
       })
       if (controller.signal.aborted) return
       if (useAI && result.source === 'local') refreshCaptureAccess()
       if (!result.tasks.length) { setError(smart.noTaskFoundError); return }
       const defaultScopePref = reminderScopePref(user.id)
-      const mapped = result.tasks.map(task => ({
-        ...task, project: target.label || task.project, projectId: target.projectId, shared: target.shared, assigneeId: target.assigneeId,
-        reminderScope: task.reminderScope ?? defaultScopePref,
-      }))
+      const mapped = result.tasks.map(task => {
+        const matchedPersonal = !target.projectId && task.targetProject
+          ? personalList.find(p => p.name === task.targetProject)
+          : undefined
+        return {
+          ...task,
+          project: target.label || task.project,
+          projectId: target.projectId ?? matchedPersonal?.id,
+          shared: target.projectId ? target.shared : false,
+          assigneeId: target.projectId ? target.assigneeId : undefined,
+          waitGroup: !task.due ? (task.waitGroup || DEFAULT_WAIT_GROUP) : task.waitGroup,
+          reminderScope: task.reminderScope ?? defaultScopePref,
+        }
+      })
       const nextPreview = { ...result, tasks: mapped }
       const analyzed = analyzeDraftBatch(mapped, {
         rawText: text.trim(), tasks: visibleTasks, memberships: memberships ?? new Map(), labelNames, zone,

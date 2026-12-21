@@ -2,8 +2,13 @@
 // capture review cards (meteor-reminders-and-urgent-push).
 import { useState } from 'react'
 import { viewerZone } from '../../lib/dates'
+import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
 import { resolveCaptureReminder } from '../../lib/meteorCapture'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
+import { allWaitCategories, resolveWaitGroupId } from '../../lib/meteorWaitlist'
+import { visibleProjects } from '../../lib/projects'
+import { isReusable } from '../../lib/reusable'
+import { canEditTask } from '../../lib/sharing'
 import {
   defaultCaptureReminderAt,
   detectDevicePlatform,
@@ -21,6 +26,7 @@ import { showBulkToast } from '../bulk/toastStore'
 import { navigate } from '../router'
 import release from './release.json'
 import { collabLabels, deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
+import { captureExtraCopy } from './waitlistCopy'
 
 export function resolveInitialReminderAt(task: CaptureTask, now: number): string {
   const existing = resolveCaptureReminder(task)
@@ -50,6 +56,13 @@ export default function DraftReminderBar({
   onOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
 }) {
   const prefs = useMeteorPrefs()
+  const projects = useProjectsLoaded()
+  const memberships = useMembershipMapOrLoading()
+  const availableProjects = projects && memberships
+    ? visibleProjects(projects).filter((p) => !isReusable(p) && canEditTask({ project_id: p.id }, memberships))
+    : []
+  const waitCategories = allWaitCategories(prefs)
+  const activeWaitGroup = resolveWaitGroupId(task.waitGroup, prefs)
   const [enabling, setEnabling] = useState(false)
   const resolved = resolveCaptureReminder(task)
   const mode: 'none' | ReminderMode = resolved.at === null ? 'none' : task.urgent ? 'urgent' : 'normal'
@@ -108,6 +121,58 @@ export default function DraftReminderBar({
 
   return (
     <div className="mt-rem-bar" data-testid="meteor-draft-reminder">
+      {(availableProjects.length > 0 || !!task.projectId || !task.due) && (
+        <div className="mt-rem-extra">
+          {(availableProjects.length > 0 || !!task.projectId) && (
+            <div className="mt-rem-proj" data-testid="meteor-draft-project">
+              <Icon name={task.shared ? 'users' : 'folder'} size={13} />
+              <select
+                disabled={busy}
+                aria-label={captureExtraCopy.projectSelectAria}
+                value={task.projectId ?? ''}
+                onChange={(e) => {
+                  const id = e.target.value
+                  const isShared = !!id && !!memberships?.has(id)
+                  onChange({
+                    projectId: id || undefined,
+                    shared: isShared,
+                    assigneeId: undefined,
+                    ...(!isShared ? { collabUrgentPush: false } : {}),
+                  })
+                }}
+              >
+                <option value="">{captureExtraCopy.projectNone}</option>
+                {availableProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {memberships?.has(p.id) ? '共享 · ' : ''}{p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {!task.due && (
+            <div className="mt-rem-wait" data-testid="meteor-draft-waitgroup" role="group" aria-label={captureExtraCopy.waitGroupAria}>
+              {waitCategories.map((cat) => {
+                const chosen = activeWaitGroup === cat.id
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={chosen}
+                    data-wait-color={cat.color}
+                    className={'mt-wait-pill is-compact' + (chosen ? ' is-active' : '')}
+                    onClick={() => onChange({ waitGroup: cat.id })}
+                  >
+                    <i className="mt-wait-dot" aria-hidden="true" />
+                    <span>{cat.name}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
       <div className="mt-rem-row">
         <div className="mt-rem-seg" role="group" aria-label={inlineHints.reminderModeAria}>
           <button type="button" disabled={busy} aria-pressed={mode === 'none'} onClick={() => pickMode('none')}>

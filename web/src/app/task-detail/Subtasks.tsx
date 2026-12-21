@@ -24,6 +24,7 @@ import { showBulkToast } from '../bulk/toastStore'
 import { usePasteOffer } from '../quickadd/PasteOffer'
 import { LineField } from '../LineField'
 import { useSubtaskOrder } from './subtaskOrder'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 
 export interface SubtasksProps {
   task: Task
@@ -85,14 +86,15 @@ export function Subtasks({ task, items, progress, readOnly, boxed = false, add =
         {order.list.map((c, i) => {
           const after = c.completed_at ? null : flowView.waitsFor(c.id)
           const own = nested.get(c.id)
-          return (
-          <li key={c.id} ref={(el) => { order.rows.current[i] = el }} data-subtask-row={c.id} className={`${row}${order.dragging === c.id ? ' bg-sunken dark:bg-raised' : ''}`}>
+          const meteorRightCheck = isMeteorStableBuild()
+          const checkBtn = (
             <button
               type="button"
               aria-label={c.completed_at ? t('Reopen {title}', { title: c.title }) : t('Complete {title}', { title: c.title })}
               aria-pressed={!!c.completed_at}
               onClick={() => onToggle(c)}
               disabled={readOnly}
+              data-meteor-check-right={meteorRightCheck ? '' : undefined}
               className="touch-target inline-flex size-5 shrink-0 items-center justify-center rounded-full"
             >
               {/* The circle is a span: on a touch screen the button grows to 44 px, the circle stays 16 px. */}
@@ -100,6 +102,10 @@ export function Subtasks({ task, items, progress, readOnly, boxed = false, add =
                 {c.completed_at && <Icon name="check" size={10} />}
               </span>
             </button>
+          )
+          return (
+          <li key={c.id} ref={(el) => { order.rows.current[i] = el }} data-subtask-row={c.id} className={`${row}${order.dragging === c.id ? ' bg-sunken dark:bg-raised' : ''}`}>
+            {!meteorRightCheck && checkBtn}
             <button type="button" className={`min-w-0 flex-1 truncate text-start text-body ${c.completed_at ? 'text-faint line-through' : after ? 'text-muted' : 'text-default'}`} onClick={() => onOpen?.(c.id)} data-waiting={after ? '' : undefined}>
               {c.title || <span className="italic text-faint">{t('Untitled')}</span>}
             </button>
@@ -116,6 +122,7 @@ export function Subtasks({ task, items, progress, readOnly, boxed = false, add =
             )}
             {/* Shown with the row under a mouse, always on a touch screen (hover-reveal). */}
             {movable && !c.completed_at && <MoveHandle className="hover-reveal" data-drag-id="subtask" {...order.handle(c)} />}
+            {meteorRightCheck && checkBtn}
           </li>
           )
         })}

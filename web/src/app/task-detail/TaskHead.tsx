@@ -14,6 +14,7 @@ const OccurrenceScope = lazy(() => import('./OccurrenceScope'))
 import type { TaskDetailModel } from './useTaskDetail'
 
 import { PRIORITY_RING } from '../../lib/priority'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 
 /**
  * The checkbox and the title; `page` sets the title at the page's size and wraps it freely.
@@ -28,18 +29,22 @@ export function TaskHead({ m, readOnly, completeLocked = readOnly, projects, siz
   if (!task) return null
   const done = !!task.completed_at
   const page = size === 'page'
+  const meteorRightCheck = isMeteorStableBuild()
+  const checkEl = (
+    <span className={`flex shrink-0 items-center self-start pointer-coarse:items-start ${page ? 'h-7' : 'h-6'}`} data-panel-check>
+      <button type="button" aria-label={done ? t('Reopen task') : t('Complete task')} aria-pressed={done} disabled={completeLocked} onClick={() => m.toggle(task)} data-panel-complete data-meteor-check-right={meteorRightCheck ? '' : undefined}
+        className="touch-target inline-flex shrink-0 items-center justify-center rounded-full pointer-coarse:items-start pointer-fine:-m-0.5 pointer-fine:size-6">
+        <span className={`flex items-center ${page ? 'pointer-coarse:h-7' : 'pointer-coarse:h-6'}`}>
+          <span className={`flex size-[18px] items-center justify-center rounded-full border-2 transition ${done ? 'border-accent bg-accent text-on-accent' : `${PRIORITY_RING[task.priority] ?? 'border-p4'} hover:bg-success-soft`}`}>
+            {done && <Icon name="check" size="xs" />}
+          </span>
+        </span>
+      </button>
+    </span>
+  )
   return (
     <>
-      <span className={`flex shrink-0 items-center self-start pointer-coarse:items-start ${page ? 'h-7' : 'h-6'}`} data-panel-check>
-        <button type="button" aria-label={done ? t('Reopen task') : t('Complete task')} aria-pressed={done} disabled={completeLocked} onClick={() => m.toggle(task)} data-panel-complete
-          className="touch-target inline-flex shrink-0 items-center justify-center rounded-full pointer-coarse:items-start pointer-fine:-m-0.5 pointer-fine:size-6">
-          <span className={`flex items-center ${page ? 'pointer-coarse:h-7' : 'pointer-coarse:h-6'}`}>
-            <span className={`flex size-[18px] items-center justify-center rounded-full border-2 transition ${done ? 'border-accent bg-accent text-on-accent' : `${PRIORITY_RING[task.priority] ?? 'border-p4'} hover:bg-success-soft`}`}>
-              {done && <Icon name="check" size="xs" />}
-            </span>
-          </span>
-        </button>
-      </span>
+      {!meteorRightCheck && checkEl}
       {/* The title grows with its text, up to eight lines (issue 859); Enter commits. */}
       <TitleField multiline title={task.title} due={task.due} value={m.title} onChange={m.setTitle} onCommit={m.commitTitle}
         projects={projects} labels={m.labelList} readOnly={readOnly} fieldRef={m.titleField}
@@ -53,6 +58,7 @@ export function TaskHead({ m, readOnly, completeLocked = readOnly, projects, siz
           </Button>
         </Tooltip>
       )}
+      {meteorRightCheck && checkEl}
     </>
   )
 }

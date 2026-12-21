@@ -253,6 +253,11 @@ var Schema = map[string]map[string]Field{
 		// compact JSON {"id","by","at"} when editors enable urgent push, "" for ordinary notification.
 		// Never user-written text, so not content; additive.
 		"urgent_push": {Kind: kString, Default: `""`},
+		// Meteor Waitlist quadrant or custom category id (meteor-waitlist-trash-ux):
+		// built-in enum ("urgent_important", "not_urgent_important", "urgent_not_important",
+		// "not_urgent_not_important") or custom id stored in user_prefs.meteor_prefs.waitCategories.
+		// Never user-written text, so not content; additive.
+		"wait_group": {Kind: kString, Default: `""`},
 	},
 	// section: a named, ordered container inside one project (OpenSpec change
 	// board-view). It lives in the sharing scope of its project like a task does;

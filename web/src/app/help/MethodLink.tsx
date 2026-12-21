@@ -4,6 +4,7 @@
 // phones) that opens the method page in the Help panel. Nothing in Lists only.
 import type { ReactNode } from 'react'
 import { t } from '../../lib/i18n'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 import { METHOD_NAME, move as moveOf, termName, type MoveId } from '../../lib/method'
 import { methodShown, useMethodMode } from '../../lib/method/mode'
 import { openHelp } from '../../lib/helpRequest'
@@ -18,7 +19,7 @@ export const METHOD_HELP_SCREENS: Readonly<Record<MoveId | 'overview', string>> 
 /** "Clarify · Open Loops" as a link that opens the method page; the overview when no move is given. */
 export function MethodLink({ move }: { move?: MoveId }) {
   const mode = useMethodMode()
-  if (!methodShown(mode)) return null
+  if (isMeteorStableBuild() || !methodShown(mode)) return null
   const label = move ? termName(moveOf(move)) : null
   const page = move ?? OVERVIEW
   const screen = METHOD_HELP_SCREENS[page]
@@ -40,7 +41,7 @@ export function MethodLink({ move }: { move?: MoveId }) {
  */
 export function useWithMethod(move: MoveId | undefined, existing?: ReactNode): ReactNode {
   const mode = useMethodMode()
-  if (!move || !methodShown(mode)) return existing
+  if (isMeteorStableBuild() || !move || !methodShown(mode)) return existing
   if (existing === undefined || existing === null || existing === false || existing === '') return <MethodLink move={move} />
   return <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2">{existing}<span aria-hidden="true">·</span><MethodLink move={move} /></span>
 }

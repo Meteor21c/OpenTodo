@@ -8,6 +8,7 @@ import type { HTMLAttributes, PointerEvent as ReactPointerEvent, ReactNode, Ref 
 import { Icon, type IconName } from '../../ui'
 import { t } from '../../lib/i18n'
 import { PRIORITY_RING } from '../../lib/priority'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 
 /** A fact on the row's second line: a time, a project, a date. */
 export interface PhoneRowFact {
@@ -88,7 +89,18 @@ export function PhoneRow({ row, readOnly = false, swipe, onToggle, onOpen, depth
 }) {
   const facts = (row.facts ?? []).slice(0, MAX_ROW_FACTS)
   const tickable = selecting && !!onTick && !readOnly
+  const meteorRightCheck = isMeteorStableBuild()
   const press = (e: ReactPointerEvent<HTMLLIElement>) => { swipe?.onPointerDown(e); attrs?.onPointerDown?.(e) }
+  const checkBtn = (
+    <button type="button" aria-pressed={!!row.done} disabled={readOnly} aria-label={row.done ? t('Reopen task') : t('Complete task')}
+      onClick={() => onToggle(row.id)} data-phone-check data-meteor-check-right={meteorRightCheck ? '' : undefined}
+      className="press-selected flex h-(--phone-row) w-12 shrink-0 items-center justify-center rounded-full bg-clip-content px-2 py-(--phone-row-pad) focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus">
+      <span aria-hidden data-check-mark className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${row.done ? 'border-transparent bg-faint text-on-accent' : PRIORITY_RING[row.priority]}`}>
+        {row.done && <Icon name="check" size="xs" />}
+      </span>
+    </button>
+  )
+  const hasLeadingControl = !!mark || selecting || !meteorRightCheck
   return (
     <li data-drag-id="phone-row" data-phone-row={row.id} data-task-id={row.id} {...attrs} onPointerDown={press}
       data-ticked={ticked || undefined} data-depth={depth || undefined}
@@ -105,18 +117,12 @@ export function PhoneRow({ row, readOnly = false, swipe, onToggle, onOpen, depth
             {ticked && <Icon name="check" size="xs" />}
           </span>
         </button>
-      ) : (
-        <button type="button" aria-pressed={!!row.done} disabled={readOnly} aria-label={row.done ? t('Reopen task') : t('Complete task')}
-          onClick={() => onToggle(row.id)} data-phone-check
-          className="press-selected flex h-(--phone-row) w-12 shrink-0 items-center justify-center rounded-full bg-clip-content px-2 py-(--phone-row-pad) focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus">
-          <span aria-hidden data-check-mark className={`flex h-6 w-6 items-center justify-center rounded-full border-2 ${row.done ? 'border-transparent bg-faint text-on-accent' : PRIORITY_RING[row.priority]}`}>
-            {row.done && <Icon name="check" size="xs" />}
-          </span>
-        </button>
-      )}
-      {inline ? <div className="flex min-h-(--phone-row) min-w-0 flex-1 items-center py-1 pe-2" data-phone-inline>{inline}</div> : (
+      ) : !meteorRightCheck ? (
+        checkBtn
+      ) : null}
+      {inline ? <div className={`flex min-h-(--phone-row) min-w-0 flex-1 items-center py-1 pe-2 ${hasLeadingControl ? '' : 'ps-4'}`} data-phone-inline>{inline}</div> : (
         <button type="button" onClick={() => (tickable ? onTick?.(row.id) : selecting ? undefined : onOpen(row.id))} data-phone-open data-row-open aria-description={row.fullTitle}
-          className="press-selected flex min-h-(--phone-row)! min-w-0 flex-1 flex-col justify-center py-2 pe-4 text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus">
+          className={`press-selected flex min-h-(--phone-row)! min-w-0 flex-1 flex-col justify-center py-2 text-start focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${hasLeadingControl ? 'pe-4' : 'ps-4 pe-2'}`}>
           <span data-row-title className={`line-clamp-2 break-words text-prose ${row.done ? (strike ? 'text-faint line-through' : 'text-muted') : dim ? 'text-muted' : 'text-strong'}`}>{row.title}</span>
           {facts.length > 0 && (
             <span className="mt-0.5 flex min-w-0 items-center gap-x-2 text-meta text-muted" data-phone-facts>
@@ -139,6 +145,7 @@ export function PhoneRow({ row, readOnly = false, swipe, onToggle, onOpen, depth
           <Icon name={fold.open ? 'chevron-down' : 'chevron-right'} size="sm" />
         </button>
       )}
+      {meteorRightCheck && !mark && !selecting && checkBtn}
     </li>
   )
 }

@@ -832,6 +832,8 @@ export type NewTaskInput = {
   origin?: Origin | null
   /** Where the task happens (task-locations); only sent when set. */
   location?: TaskLocation | null
+  /** Meteor waitlist category id (meteor-waitlist-trash-ux); only sent when set. */
+  wait_group?: string
   /**
    * Reminders typed in quick add (quick-add-recurrence D3), resolved against the
    * task's final due and written in the same batch as the task.
@@ -888,6 +890,7 @@ export async function planTask(input: NewTaskInput, position?: number, id = uuid
   // Only captured, mailed or imported tasks carry the field (task-origin).
   if (input.origin) extra.origin = input.origin
   if (input.location) extra.location = input.location
+  if (input.wait_group) extra.wait_group = input.wait_group
   // A task without a project or parent lands in the current workspace's Inbox (workspaces).
   if (!input.project_id && !input.parent_id) Object.assign(extra, await workspaceFields())
   // The fields' default values where the task lands (field-defaults D1); fields.ts imports this module.

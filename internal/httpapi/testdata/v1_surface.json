@@ -2754,6 +2754,7 @@
         "tiny": "bool",
         "title": "string",
         "urgent_push": "string",
+        "wait_group": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       },
@@ -4055,6 +4056,7 @@
       "tiny": "bool",
       "title": "string",
       "urgent_push": "string",
+      "wait_group": "string",
       "waiting_for": "string",
       "workspace_id": "nullable_string"
     },
@@ -7660,6 +7662,7 @@
         "tasks[].tiny": "bool",
         "tasks[].title": "string",
         "tasks[].urgent_push": "string",
+        "tasks[].wait_group": "string",
         "tasks[].waiting_for": "string",
         "tasks[].workspace_id": "nullable_string"
       }
@@ -7727,6 +7730,7 @@
         "tiny": "bool",
         "title": "string",
         "urgent_push": "string",
+        "wait_group": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
@@ -9106,6 +9110,7 @@
         "tiny": "bool?",
         "title": "string?",
         "urgent_push": "string?",
+        "wait_group": "string?",
         "waiting_for": "string?",
         "workspace_id": "nullable_string?"
       },
@@ -9170,6 +9175,7 @@
         "tiny": "bool",
         "title": "string",
         "urgent_push": "string",
+        "wait_group": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
@@ -12506,6 +12512,7 @@
         "tiny": "bool?",
         "title": "string?",
         "urgent_push": "string?",
+        "wait_group": "string?",
         "waiting_for": "string?",
         "workspace_id": "nullable_string?"
       },
@@ -12570,6 +12577,7 @@
         "tiny": "bool",
         "title": "string",
         "urgent_push": "string",
+        "wait_group": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       }

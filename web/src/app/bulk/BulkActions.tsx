@@ -43,6 +43,7 @@ import { focusMenuLabel, focusMenuState, runFocusPress, type FocusMenuState } fr
 import { useToday } from '../useViews'
 import { UrgencyContext } from '../useUrgency'
 import type { Urgency } from '../../lib/urgency'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 
 // The review of a move or an assignment (bulk-edit D6) renders the assistant's change
 // review; it only opens after such an action, so it loads then (bundle-budget).
@@ -361,7 +362,14 @@ export function bulkMenuGroups(ids: readonly string[], d: Data, a: RowMenuItems 
         onPick: (m: { userId: string; name: string; email: string }) => { a.review(m.userId ? t('Assign {tasks} to {name}', { tasks: tasksWord(n), name: m.name || m.email }) : t('Unassign {tasks}', { tasks: tasksWord(n) }), reviewAssign(ids, m.userId || null)) },
       } },
     ] },
-    { items: [{ kind: 'action', id: 'trash', label: t('Move to Trash'), icon: 'trash-2', shortcut: keysOf('list.delete'), tone: 'danger', onSelect: run({ kind: 'trash' }) }] },
+    { items: [isMeteorStableBuild()
+      ? { kind: 'confirm', id: 'trash', label: t('Move to Trash'), icon: 'trash-2', shortcut: keysOf('list.delete'), tone: 'danger', confirm: {
+        title: t('Move {tasks} to the Trash?', { tasks: tasksWord(n) }),
+        body: t('They go to the Trash with their subtasks. You can restore them from the Trash.'),
+        confirmLabel: t('Move to Trash'),
+        onConfirm: run({ kind: 'trash' }),
+      } }
+      : { kind: 'action', id: 'trash', label: t('Move to Trash'), icon: 'trash-2', shortcut: keysOf('list.delete'), tone: 'danger', onSelect: run({ kind: 'trash' }) }] },
   ]
 }
 

@@ -27,6 +27,14 @@ export interface MeteorDeviceRecord {
   lastSyncedAt: number
 }
 
+export type MeteorWaitColor = 'crimson' | 'orange' | 'purple' | 'green' | 'blue' | 'teal' | 'amber' | 'pink' | 'slate'
+
+export interface MeteorWaitCategory {
+  id: string
+  name: string
+  color: MeteorWaitColor
+}
+
 export interface MeteorSchedulePrefs {
   weekendDefault: WeekendPolicy
   deferThreshold: number
@@ -37,6 +45,8 @@ export interface MeteorSchedulePrefs {
   muted: Record<string, TrackingMute>
   /** Synced personal client directory for urgent alarm opt-in and naming. */
   devices: Record<string, MeteorDeviceRecord>
+  /** Synced user-defined Waitlist categories (meteor-waitlist-trash-ux). */
+  waitCategories: MeteorWaitCategory[]
 }
 
 export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
@@ -46,13 +56,36 @@ export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
   categoryRules: {},
   muted: {},
   devices: {},
+  waitCategories: [],
 }
 
 const MAX_RULES = 50
 const MAX_MUTES = 100
 const MAX_DEVICES = 12
+const MAX_WAIT_CATEGORIES = 12
 const ISO_DAY = /^\d{4}-\d\d-\d\d$/
 const PLATFORMS = new Set<MeteorDevicePlatform>(['mac', 'windows', 'ios', 'android', 'web'])
+const WAIT_COLORS = new Set<MeteorWaitColor>(['crimson', 'orange', 'purple', 'green', 'blue', 'teal', 'amber', 'pink', 'slate'])
+const BUILTIN_WAIT_IDS = new Set(['urgent_important', 'not_urgent_important', 'urgent_not_important', 'not_urgent_not_important'])
+
+function cleanWaitCategories(raw: unknown): MeteorWaitCategory[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const out: MeteorWaitCategory[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+    const rec = item as Partial<MeteorWaitCategory>
+    const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 48) : ''
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 24) : ''
+    const color: MeteorWaitColor = typeof rec.color === 'string' && WAIT_COLORS.has(rec.color as MeteorWaitColor)
+      ? (rec.color as MeteorWaitColor) : 'blue'
+    if (!id || !name || BUILTIN_WAIT_IDS.has(id) || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, name, color })
+    if (out.length >= MAX_WAIT_CATEGORIES) break
+  }
+  return out
+}
 
 function validPlatform(value: unknown): MeteorDevicePlatform {
   return typeof value === 'string' && PLATFORMS.has(value as MeteorDevicePlatform) ? (value as MeteorDevicePlatform) : 'web'
@@ -98,12 +131,12 @@ function validWeekend(value: unknown): WeekendPolicy {
 export function readMeteorPrefs(row?: Pick<UserPrefs, 'meteor_prefs'> | null): MeteorSchedulePrefs {
   const raw = row?.meteor_prefs
   if (typeof raw !== 'string' || !raw.trim()) {
-    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {} }
+    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {}, waitCategories: [] }
   }
   try {
     const parsed = JSON.parse(raw) as Partial<MeteorSchedulePrefs> | null
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {} }
+      return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {}, waitCategories: [] }
     }
     const categoryRules: Record<string, string> = {}
     if (parsed.categoryRules && typeof parsed.categoryRules === 'object' && !Array.isArray(parsed.categoryRules)) {
@@ -129,14 +162,16 @@ export function readMeteorPrefs(row?: Pick<UserPrefs, 'meteor_prefs'> | null): M
       categoryRules,
       muted,
       devices: cleanDevices(parsed.devices),
+      waitCategories: cleanWaitCategories(parsed.waitCategories),
     }
   } catch {
-    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {} }
+    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {}, waitCategories: [] }
   }
 }
 
-export type MeteorSchedulePrefsInput = Omit<MeteorSchedulePrefs, 'devices'> & {
+export type MeteorSchedulePrefsInput = Omit<MeteorSchedulePrefs, 'devices' | 'waitCategories'> & {
   devices?: Record<string, MeteorDeviceRecord>
+  waitCategories?: MeteorWaitCategory[]
 }
 
 export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
@@ -147,6 +182,7 @@ export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
     categoryRules: {},
     muted: {},
     devices: cleanDevices(prefs.devices ?? {}),
+    waitCategories: cleanWaitCategories(prefs.waitCategories ?? []),
   }
   for (const [k, v] of Object.entries(prefs.categoryRules)) {
     const key = k.trim().slice(0, 32)
@@ -164,7 +200,8 @@ export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
     clean.deadlineLeadDays === DEFAULT_METEOR_PREFS.deadlineLeadDays &&
     Object.keys(clean.categoryRules).length === 0 &&
     Object.keys(clean.muted).length === 0 &&
-    Object.keys(clean.devices).length === 0
+    Object.keys(clean.devices).length === 0 &&
+    clean.waitCategories.length === 0
   ) {
     return ''
   }

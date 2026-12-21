@@ -5,6 +5,7 @@
 // the stories draw the same thing.
 import type { ReactNode, RefObject } from 'react'
 import { PRIORITY_RING } from '../../lib/priority'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 import { t } from '../../lib/i18n'
 import { Icon } from '../../ui'
 import { FactCard, FactRow, type FactAnchor, type FactModel } from '../components/FactRow'
@@ -70,16 +71,26 @@ export function PhoneTaskView(p: PhoneTaskViewProps) {
       <div className="flex flex-col gap-5 px-4 pb-8 pt-3">
         {p.notice}
         <div className="flex items-start gap-1">
-          <button type="button" aria-pressed={p.done} disabled={p.readOnly} aria-label={p.done ? t('Reopen task') : t('Complete task')} onClick={p.onToggle} data-phone-check
-            className="-ms-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus">
-            <span aria-hidden className={`flex h-7 w-7 items-center justify-center rounded-full border-2 ${p.done ? 'border-transparent bg-faint text-on-accent' : PRIORITY_RING[p.priority]}`}>
-              {p.done && <Icon name="check" size="sm" />}
-            </span>
-          </button>
+          {!isMeteorStableBuild() && (
+            <button type="button" aria-pressed={p.done} disabled={p.readOnly} aria-label={p.done ? t('Reopen task') : t('Complete task')} onClick={p.onToggle} data-phone-check
+              className="-ms-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus">
+              <span aria-hidden className={`flex h-7 w-7 items-center justify-center rounded-full border-2 ${p.done ? 'border-transparent bg-faint text-on-accent' : PRIORITY_RING[p.priority]}`}>
+                {p.done && <Icon name="check" size="sm" />}
+              </span>
+            </button>
+          )}
           <div className="min-w-0 flex-1 pt-1.5" data-task-content>
             {p.title}
             <div className="mt-2 text-prose text-default" data-phone-notes>{p.notes}</div>
           </div>
+          {isMeteorStableBuild() && (
+            <button type="button" aria-pressed={p.done} disabled={p.readOnly} aria-label={p.done ? t('Reopen task') : t('Complete task')} onClick={p.onToggle} data-phone-check data-meteor-check-right=""
+              className="-me-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-control focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-focus">
+              <span aria-hidden className={`flex h-7 w-7 items-center justify-center rounded-full border-2 ${p.done ? 'border-transparent bg-faint text-on-accent' : PRIORITY_RING[p.priority]}`}>
+                {p.done && <Icon name="check" size="sm" />}
+              </span>
+            </button>
+          )}
         </div>
         {/* The whole width, not the title's column: a repeating task's scope control needs it in a long language at 360 px. */}
         {p.relations}

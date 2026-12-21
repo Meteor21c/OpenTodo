@@ -20,6 +20,8 @@ import { showTaskDialog } from './taskDialogs'
 import { useFeature } from '../../lib/features'
 import { openConnections, useConnected } from '../signals'
 import type { TaskDetailModel } from './useTaskDetail'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
+import { MOVE_TO_WAITLIST_LABEL, requestConfirmDelete, requestMoveToWaitlist } from '../../lib/meteorTaskActions'
 
 /**
  * The phone page's stepping (phone-calm D2): the place in the list and the two steps, and whether this
@@ -79,8 +81,13 @@ export function TaskActionsMenu({ m, page, readOnly, onOpen, step }: { m: TaskDe
       {/* The task's note as a standalone note (notes-overview D6); its batch and Undo load on first use. */}
       {!readOnly && !task.deleted_at && !!task.description?.trim() && <MenuItem label={t('Move note to a new note')} icon="notebook-pen"
         description={t('The note leaves the task; Undo puts it back')} onSelect={() => void import('../notes/noteActions').then((a) => a.moveNoteOut(task.id))} data-move-note-out />}
+      {!readOnly && isMeteorStableBuild() && !done && !task.deleted_at && !!task.due && (
+        <MenuItem label={MOVE_TO_WAITLIST_LABEL} icon="inbox" onSelect={() => requestMoveToWaitlist({ id: task.id, title: task.title, currentWaitGroup: task.wait_group })} data-move-waitlist />
+      )}
       {!readOnly && <MenuSeparator />}
-      {!readOnly && <MenuItem label={t('Delete')} icon="trash-2" danger onSelect={m.remove} />}
+      {!readOnly && <MenuItem label={t('Delete')} icon="trash-2" danger onSelect={isMeteorStableBuild()
+        ? () => requestConfirmDelete({ id: task.id, title: task.title, shared: !!task.project_id && (m.memberships?.get(task.project_id) != null), onConfirm: m.remove })
+        : m.remove} />}
     </Menu>
   )
 }

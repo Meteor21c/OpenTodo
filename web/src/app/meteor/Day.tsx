@@ -3,7 +3,6 @@ import * as smart from './smartMessages'
 import { useMemo, useRef, useState, type CSSProperties, type TouchEvent } from 'react'
 import { openAssistantWith, useAssistantStatus } from '../../lib/assistantStatus'
 import { addDaysISO } from '../../lib/dates'
-import { inboxTasks } from '../../lib/inbox'
 import { useAgenda, useAgendaPanel } from './useAgenda'
 import { useLabels } from '../../lib/localData'
 import { locationLabel, shownLocation, usePlaceRows } from '../../lib/locations'
@@ -14,6 +13,9 @@ import {
 import { hasLinkedDependents, readScheduleLink } from '../../lib/meteorLinks'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import { focusMeteorInput, meteorSelection, meteorTarget } from '../../lib/meteorRequest'
+import { requestConfirmDelete, requestMoveToWaitlist } from '../../lib/meteorTaskActions'
+import { isWaitlistTask } from '../../lib/meteorWaitlist'
+import { actionDialogCopy } from './waitlistCopy'
 import {
   computeTrackingItems,
   confirmWaitingReply,
@@ -92,6 +94,7 @@ function Row({
   row,
   label,
   editable,
+  shared,
   reminder,
   zone,
   showDate,
@@ -106,6 +109,7 @@ function Row({
   row: AgendaRow
   label: string
   editable: boolean
+  shared: boolean
   reminder?: Reminder
   zone: string
   showDate: boolean
@@ -151,6 +155,18 @@ function Row({
         <Icon name="message-circle" size={15} />
       </button>
     )}
+    {!done && editable && !!task.due && (
+      <button type="button" className="mt-row-act" aria-label={actionDialogCopy.moveWaitBtnAria(task.title)}
+        onClick={() => requestMoveToWaitlist({ id: task.id, title: task.title, currentWaitGroup: task.wait_group })}>
+        <Icon name="inbox" size={15} />
+      </button>
+    )}
+    {editable && (
+      <button type="button" className="mt-row-act is-danger" aria-label={actionDialogCopy.deleteBtnAria(task.title)}
+        onClick={() => requestConfirmDelete({ id: task.id, title: task.title, shared })}>
+        <Icon name="trash-2" size={15} />
+      </button>
+    )}
     <button className="mt-toggle" aria-label={(done ? '恢复 ' : '完成 ') + task.title} aria-pressed={done}
       disabled={!editable} onClick={() => act(completeWithUndo(task.id, !done))}>
       <span>{done && <Icon name="check" size={15} />}</span>
@@ -176,7 +192,7 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
   const placeMap = useMemo(() => new Map(places.map(p => [p.id, p])), [places])
   const labelNames = useMemo(() => new Map(labels.map(l => [l.id, l.name])), [labels])
   const { upcoming, deadlines } = useMemo(() => horizon(personal, today, zone), [personal, today, zone])
-  const inbox = useMemo(() => inboxTasks(personal.filter(t => !t.completed_at), personal).length, [personal])
+  const inbox = useMemo(() => visible.filter(t => isWaitlistTask(t)).length, [visible])
   const ids = useMemo(() => [...open.slice(0, limit), ...upcoming.slice(0, 3), ...deadlines.slice(0, 3)].map(r => r.task.id),
     [open, limit, upcoming, deadlines])
   const reminders = useAgendaReminders(ids)
@@ -218,10 +234,12 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
   }
   function row(item: AgendaRow, plan = false) {
     const editable = !!memberships && canEditTask(item.task, memberships)
+    const shared = !!(item.task.project_id && memberships?.has(item.task.project_id))
     const linked = !!memberships && hasLinkedDependents(item.task.id, visible, memberships)
     return <Row key={item.task.id} row={item} zone={zone} planToday={plan ? today : undefined}
       place={shownLocation(item.task, placeMap)} showDate={item.date !== day} reminder={completed ? undefined : next.get(item.task.id)}
       editable={editable}
+      shared={shared}
       linked={linked}
       onSupplement={handleSupplement}
       onReschedule={setRescheduleAnchor}

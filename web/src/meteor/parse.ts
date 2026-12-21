@@ -2,6 +2,12 @@ import { ApiError, request } from '../lib/api'
 import { instantToLocalDue } from '../lib/dates'
 import { encryptionSnapshot } from '../lib/e2ee'
 import { computeRelativeDate, extractLinkHints } from '../lib/meteorLinks'
+import {
+  DEFAULT_WAIT_GROUP,
+  guessLocalWaitGroup,
+  isBuiltinWaitGroup,
+  matchPersonalProject,
+} from '../lib/meteorWaitlist'
 
 export interface CaptureCandidate {
   ref: string
@@ -39,6 +45,10 @@ export interface CaptureTask {
   reminderAt?: string
   /** Delivery scope for this reminder: local client only or sync to eligible devices. */
   reminderScope?: 'device' | 'sync'
+  /** Optional personal non-shared project name matched during capture (resolved to projectId by UI). */
+  targetProject?: string
+  /** Optional Waitlist quadrant or custom category id for undated tasks (defaults to green). */
+  waitGroup?: string
   /** Shared-project collaborative urgent push flag chosen at creation/review. */
   collabUrgentPush?: boolean
   urgent: boolean
@@ -65,6 +75,8 @@ export function validDraft(value: unknown): value is CaptureTask {
     (t.reminderMinutes === null || Number.isInteger(t.reminderMinutes)) && typeof t.urgent === 'boolean' &&
     (t.reminderAt === undefined || typeof t.reminderAt === 'string') &&
     (t.reminderScope === undefined || t.reminderScope === 'device' || t.reminderScope === 'sync') &&
+    (t.targetProject === undefined || typeof t.targetProject === 'string') &&
+    (t.waitGroup === undefined || typeof t.waitGroup === 'string') &&
     (t.collabUrgentPush === undefined || typeof t.collabUrgentPush === 'boolean') &&
     (t.projectId === undefined || typeof t.projectId === 'string') && (t.assigneeId === undefined || typeof t.assigneeId === 'string') &&
     (t.shared === undefined || typeof t.shared === 'boolean') && (t.zone === undefined || typeof t.zone === 'string') &&
@@ -79,6 +91,8 @@ export interface CaptureOptions {
   connection?: string
   text: string
   projects: string[]
+  /** Optional personal non-shared project names that capture may suggest without forcing. */
+  personalProjects?: string[]
   autoClassify: boolean
   defaultMinutes: number | null
   defaultUrgent: boolean
@@ -292,12 +306,15 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
   }
   if (without || !due || (reminderMinutes !== null && !(reminderMinutes >= 0 && reminderMinutes <= 525600))) reminderMinutes = null
   const finalTitle = clean(title) || clean(raw)
+  const targetProject = matchPersonalProject(raw, options.personalProjects)
   return {
     ...(options.zone ? { zone: options.zone } : {}),
     ...(deadline ? { deadline } : {}),
     title: finalTitle,
     notes: clean(note.join('，')),
     project: classify(raw, options),
+    ...(targetProject ? { targetProject } : {}),
+    ...(!due ? { waitGroup: guessLocalWaitGroup(raw) } : {}),
     due,
     reminderMinutes,
     urgent: reminderMinutes !== null && !normal && (alarm || options.defaultUrgent),
@@ -391,6 +408,7 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   if (options.text.length > 2000) return localCapture(options, '输入超过 2000 字，已使用本地解析。')
   const { text, autoClassify, defaultMinutes, defaultUrgent, signal } = options
   const projects = autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
+  const personalProjects = [...new Set((options.personalProjects ?? []).map(p => p.trim()).filter(p => p && p.length <= 64))].slice(0, 32)
   const candidates = options.candidates?.slice(0, 5)
   try {
     interface ServerTask extends CaptureTask {
@@ -402,26 +420,32 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
       zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
     }
+    if (personalProjects.length) payload.personalProjects = personalProjects
     if (candidates?.length) payload.candidates = candidates
     const data = await request<{ tasks: ServerTask[] }>('POST', '/api/meteor/parse', payload, false, { signal, timeoutMs: 38_000 })
     signal?.throwIfAborted()
     if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 20 && data.tasks.every(validDraft)) {
-      // Whitelist model fields. A network response cannot select a shared project or a person.
+      // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
       const tasks = data.tasks.map(({
-        title, notes, project, due, deadline, reminderMinutes, urgent,
+        title, notes, project, targetProject, waitGroup, due, deadline, reminderMinutes, urgent,
         relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
-      }) => ({
-        title, notes, project: projects.includes(project) ? project : '',
-        due: due || (!deadline && !waitingFor && options.selectedDay) || '',
-        zone: options.zone, deadline, reminderMinutes, urgent,
-        ...(waitingFor ? { waitingFor } : {}),
-        ...(fixedDate ? { fixedDate: true } : {}),
-        ...(relative ? { relative } : {}),
-        ...(blockedByRefs?.length ? { blockedByRefs } : {}),
-        ...(relation ? { aiRelation: relation } : {}),
-        ...(candidateRef ? { aiCandidateRef: candidateRef } : {}),
-        ...(reason ? { aiReason: reason } : {}),
-      }))
+      }) => {
+        const finalDue = due || (!deadline && !waitingFor && options.selectedDay) || ''
+        return {
+          title, notes, project: projects.includes(project) ? project : '',
+          ...(targetProject && personalProjects.includes(targetProject) ? { targetProject } : {}),
+          ...(!finalDue ? { waitGroup: isBuiltinWaitGroup(waitGroup) ? waitGroup : DEFAULT_WAIT_GROUP } : {}),
+          due: finalDue,
+          zone: options.zone, deadline, reminderMinutes, urgent,
+          ...(waitingFor ? { waitingFor } : {}),
+          ...(fixedDate ? { fixedDate: true } : {}),
+          ...(relative ? { relative } : {}),
+          ...(blockedByRefs?.length ? { blockedByRefs } : {}),
+          ...(relation ? { aiRelation: relation } : {}),
+          ...(candidateRef ? { aiCandidateRef: candidateRef } : {}),
+          ...(reason ? { aiReason: reason } : {}),
+        }
+      })
       for (let i = 0; i < tasks.length; i++) {
         const rel = tasks[i].relative
         if (rel && !tasks[i].due && rel.targetRef.startsWith('batch:')) {

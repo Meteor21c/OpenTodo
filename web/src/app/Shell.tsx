@@ -7,7 +7,7 @@ import { resettable } from '../lib/moduleState'
 import { useHabitForm } from './habits/habitFormStore'
 import { useNoteComposer } from './notes/noteComposer'
 import { takeRecordLaunch, useVoiceNote } from './notes/voiceNote'
-import { DESKTOP_HEADER_QUERY, IconButton, PageActions, PageBarTitle, Skeleton, TruncatedText, trapTab, useMediaQuery, useOverlay, pageBar, usePageBar, useOverlayDepth } from '../ui'
+import { DESKTOP_HEADER_QUERY, IconButton, MeteorBackContext, PageActions, PageBarTitle, Skeleton, TruncatedText, trapTab, useMediaQuery, useOverlay, pageBar, usePageBar, useOverlayDepth, type PageHeaderProps } from '../ui'
 import { useCommandBar } from './palette/useCommandBar'
 import { Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { lazy, preloadable } from '../lib/lazy'
@@ -78,6 +78,8 @@ const MeteorNav = lazy(() => import('./meteor/DesktopNav'))
 const MeteorFooter = lazy(() => import('./meteor/Footer'))
 const MeteorHub = lazy(() => import('./meteor/Hub'))
 const MeteorDay = lazy(() => import('./meteor/Day'))
+const MeteorWaitlist = lazy(() => import('./meteor/WaitlistView'))
+const MeteorTrash = lazy(() => import('./meteor/MeteorTrashView'))
 const MeteorCapture = lazy(() => import('./MeteorCapture'))
 function MeteorCaptureHost({ user }: { user: User }) {
   const capture = meteorRequest.use()
@@ -296,7 +298,8 @@ function useMeteorHome(user: User, route: ReturnType<typeof useRoute>) {
     if (meteor && route.view === 'theme-editor') navigate({ view: 'settings', section: 'appearance', page: 'theme' }, { replace: true })
   }, [meteor, route.view])
   const hub = meteor && (route.view === 'projects' || route.view === 'assigned') && route.overview ? route.view : null
-  return { phoneUi, framed, meteor, meteorDay: meteor && today, hub }
+  const meteorBack = useMeteorBack(meteor, route)
+  return { phoneUi, framed, meteor, meteorDay: meteor && today, hub, meteorBack }
 }
 
 function useStartView(preferDay: boolean) {
@@ -320,6 +323,42 @@ function useStartView(preferDay: boolean) {
     }
   }, [])
   return launching
+}
+
+const METEOR_TOP_VIEWS = new Set(['today', 'day', 'week', 'month', 'quarter', 'plan', 'task'])
+
+function meteorHubFallback(route: ReturnType<typeof useRoute>): Parameters<typeof navigate>[0] {
+  if (route.view === 'assigned' || route.view === 'waiting' || route.view === 'feed' || route.view === 'workspace-activity') {
+    return { view: 'assigned', overview: true }
+  }
+  if (route.view === 'settings' || route.view === 'import' || route.view === 'help' || route.view === 'ask') {
+    return { view: 'today' }
+  }
+  return { view: 'projects', overview: true }
+}
+
+function useMeteorBack(meteor: boolean, route: ReturnType<typeof useRoute>): PageHeaderProps['back'] {
+  const stackRef = useRef<Array<{ key: string; route: ReturnType<typeof useRoute> }>>([])
+  const key = JSON.stringify(route)
+  useEffect(() => {
+    if (!meteor) { stackRef.current = []; return }
+    const stack = stackRef.current
+    if (stack.at(-1)?.key === key) return
+    if (stack.length >= 2 && stack.at(-2)?.key === key) { stack.pop(); return }
+    stack.push({ key, route })
+    if (stack.length > 20) stack.shift()
+  }, [meteor, key, route])
+  if (!meteor || METEOR_TOP_VIEWS.has(route.view) || ((route.view === 'projects' || route.view === 'assigned') && route.overview)) {
+    return undefined
+  }
+  return {
+    label: t('Back'),
+    onClick: () => {
+      const stack = stackRef.current
+      const prev = stack.length >= 2 ? stack[stack.length - 2].route : meteorHubFallback(route)
+      navigate(prev)
+    },
+  }
 }
 
 export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -353,7 +392,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // Offline doubles converge: one running time entry (time-tracking D2), one item per title in a reusable list (reusable-lists D4).
   useRunningRepair()
   useDuplicateCollapse()
-  const { phoneUi, framed, meteor, meteorDay, hub } = useMeteorHome(user, route)
+  const { phoneUi, framed, meteor, meteorDay, hub, meteorBack } = useMeteorHome(user, route)
   const launching = useStartView(meteor)
 
   useEffect(() => {
@@ -477,7 +516,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
             <Suspense fallback={SCREEN_LOADING}><MeteorDay user={user} desktop={!phoneUi} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
           ) : hub ? (
             <Suspense fallback={SCREEN_LOADING}><MeteorHub key={hub} view={hub} user={user} onMenu={openDrawer} onSearch={openPalette} /></Suspense>
-          ) : <PhoneOr on={phoneUi} onMenu={openDrawer}>
+          ) : <MeteorBackContext value={meteorBack}><PhoneOr on={phoneUi} onMenu={openDrawer}>
           {!on(ROUTE_FEATURES[route.view]) ? <Suspense fallback={null}><FeatureOff id={ROUTE_FEATURES[route.view]!} /></Suspense> : route.view === 'help' ? (
             <Suspense fallback={<p className="px-4 py-6 text-body text-muted" role="status">{t('Loading help…')}</p>}><HelpView page={route.page} q={route.q} /></Suspense>
           ) : route.view === 'settings' ? (
@@ -494,12 +533,9 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
             <Suspense fallback={SCREEN_LOADING}><ProjectsView archived={route.archived} /></Suspense>
           ) : route.view === 'filter' ? (
             <Suspense fallback={SCREEN_LOADING}><FilterView key={route.q ?? ''} initialQuery={route.q} /></Suspense>
-          ) : route.view === 'views' ? (
-            <ViewsView />
-          ) : route.view === 'view' ? (
-            <SavedViewRoute id={route.id} />
-          ) : route.view === 'trash' ? (
-            <Suspense fallback={SCREEN_LOADING}><TrashView /></Suspense>
+          ) : route.view === 'views' ? (meteor ? <Suspense fallback={SCREEN_LOADING}><MeteorWaitlist /></Suspense> : <ViewsView />
+          ) : route.view === 'view' ? (<SavedViewRoute id={route.id} />
+          ) : route.view === 'trash' ? (<Suspense fallback={SCREEN_LOADING}>{meteor ? <MeteorTrash /> : <TrashView />}</Suspense>
           ) : route.view === 'task' ? (
             <Suspense fallback={null}><TaskPage id={route.id} user={user} asTask={route.asTask} View={phoneUi ? PhoneTaskPage : undefined} /></Suspense>
           ) : route.view === 'review' ? (
@@ -515,7 +551,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
           ) : route.view === 'focus' ? (
             <Suspense fallback={null}><FocusView id={route.id} /></Suspense>
           ) : route.view === 'notes' && route.resurface ? <Suspense fallback={null}><ResurfaceView /></Suspense> : route.view === 'notes' ? <Suspense fallback={null}><NotesPage id={route.id} day={route.day} /></Suspense> : route.view === 'triage' ? (
-            <Suspense fallback={null}><TriageView /></Suspense>
+            <Suspense fallback={meteor ? SCREEN_LOADING : null}>{meteor ? <MeteorWaitlist /> : <TriageView />}</Suspense>
           ) : route.view === 'feed' ? <Suspense fallback={SCREEN_LOADING}><FeedView /></Suspense> : route.view === 'workspace-activity' ? (
             <Suspense fallback={SCREEN_LOADING}><WorkspaceActivity id={route.id} /></Suspense>
           ) : route.view === 'ask' ? (
@@ -524,11 +560,11 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
             <Suspense fallback={SCREEN_LOADING}><CalendarView mode={route.view} date={route.date} /></Suspense>
           ) : route.view === 'month' || route.view === 'quarter' || route.view === 'plan' ? (
             <Suspense fallback={null}>{route.view === 'month' ? <MonthView date={route.date} /> : route.view === 'quarter' ? <QuarterView date={route.date} /> : <PlanView date={route.date} />}</Suspense>
-          ) : (
+          ) : meteor && route.view === 'inbox' ? <Suspense fallback={SCREEN_LOADING}><MeteorWaitlist /></Suspense> : (
             // App renders the invite, reset, capture and display screens itself; a stray /invite, /reset, /share or /display route inside the shell falls back to the Inbox.
             <ListScreen meteor={meteor} route={route.view === 'invite' || route.view === 'project-invite' || route.view === 'workspace-invite' || route.view === 'reset' || route.view === 'confirm-email' || route.view === 'forgot' || route.view === 'verify' || route.view === 'public' || route.view === 'share' || route.view === 'display' ? { view: 'inbox' } : route} user={user} phoneUi={phoneUi} onMenu={openDrawer} />
           )}
-          </PhoneOr>}</PanelBoundary>}
+          </PhoneOr></MeteorBackContext>}</PanelBoundary>}
         </div>
         {meteor && <PanelBoundary><Suspense fallback={null}><MeteorFooter user={user} route={route}
           hideTabs={!phoneChrome} hideEntry={noneShown || !offersQuickAdd(route) || (phoneUi && panelOpen)}
@@ -556,8 +592,8 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       <CommandBar palette={palette} user={user} meteor={meteor} showShortcuts={() => setShowHelp(true)} />
       {/* The owner's one-time thank-you on a new server (welcome-note); after a consent or app sign-in confirmation that is waiting, never on top of it. */}
       {!consentPending && <WelcomeDialog user={user} />}<FeedbackHost /><MeteorCaptureHost user={user} />
-      {/* The start guide after it (first-run "Three-step first run"); never a row of the list. */}
-      {!consentPending && <PanelBoundary><Suspense fallback={null}><FirstRunGuide user={user} /></Suspense></PanelBoundary>}
+      {/* The start guide after it (first-run "Three-step first run"); never a row of the list, skipped in Meteor mode. */}
+      {!consentPending && !meteor && <PanelBoundary><Suspense fallback={null}><FirstRunGuide user={user} /></Suspense></PanelBoundary>}
       {habitForm && <PanelBoundary><Suspense fallback={null}><HabitFormHost /></Suspense></PanelBoundary>}
       <NoteComposerHost />
       {/* The g … spotlight (shortcut-spotlight): shown after a hesitation, never focused. */}

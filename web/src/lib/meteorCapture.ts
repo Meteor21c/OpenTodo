@@ -20,6 +20,7 @@ import {
   setDeviceAcceptUrgent,
   supportsUrgentAlarms,
 } from './meteorReminders'
+import { DEFAULT_WAIT_GROUP } from './meteorWaitlist'
 import { getDeviceId, planNewTasks, type NewTaskInput } from './ops'
 import { relativeFireAt } from './reminderTime'
 import { isReusable } from './reusable'
@@ -232,6 +233,8 @@ async function planCaptureCreates(
         const t = item.task
         const selfScope = scopeOf(t.projectId ?? null, memberships)
         if (t.waitingFor?.trim()) c.patch.waiting_for = t.waitingFor.trim().slice(0, 80)
+        if (!t.due) c.patch.wait_group = t.waitGroup?.trim() || DEFAULT_WAIT_GROUP
+        else if (t.waitGroup?.trim()) c.patch.wait_group = t.waitGroup.trim()
         if (t.shared && t.collabUrgentPush && me) c.patch.urgent_push = createUrgentPush(me, now)
 
         const link: ScheduleLink = {}

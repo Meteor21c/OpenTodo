@@ -131,10 +131,15 @@ function LeadLine({ children }: { children: ReactNode }) {
  */
 export const PageHeaderDrawContext = createContext<((props: PageHeaderProps) => ReactNode) | null>(null)
 
+/** Default back action provided by the Meteor shell for secondary routes. */
+export const MeteorBackContext = createContext<PageHeaderProps['back']>(undefined)
+
 export function PageHeader(props: PageHeaderProps) {
   const draw = use(PageHeaderDrawContext)
+  const fallbackBack = use(MeteorBackContext)
+  const merged = props.level !== 2 && !props.back && fallbackBack ? { ...props, back: fallbackBack } : props
   // A header inside a page (level 2) is the page's own, whoever draws the page's header.
-  return draw && props.level !== 2 ? draw(props) : <OwnPageHeader {...props} />
+  return draw && merged.level !== 2 ? draw(merged) : <OwnPageHeader {...merged} />
 }
 
 function OwnPageHeader({ title, subtitle, meta, leading, actions, barActions = false, overflow, menu, help, back, level = 1, sticky = true, children, icon, testId, titleRef, titleTabIndex, kind = 'tool', briefing }: PageHeaderProps) {

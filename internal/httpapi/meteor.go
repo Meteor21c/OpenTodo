@@ -40,16 +40,17 @@ type meteorCandidate struct {
 }
 
 type meteorInput struct {
-	Connection     string            `json:"connection,omitempty"`
-	Text           string            `json:"text"`
-	Projects       []string          `json:"projects"`
-	AutoClassify   bool              `json:"autoClassify"`
-	DefaultMinutes *int              `json:"defaultMinutes"`
-	DefaultUrgent  bool              `json:"defaultUrgent"`
-	Consent        bool              `json:"consent"`
-	Zone           string            `json:"zone,omitempty"`
-	SelectedDay    string            `json:"selectedDay,omitempty"`
-	Candidates     []meteorCandidate `json:"candidates,omitempty"`
+	Connection       string            `json:"connection,omitempty"`
+	Text             string            `json:"text"`
+	Projects         []string          `json:"projects"`
+	PersonalProjects []string          `json:"personalProjects,omitempty"`
+	AutoClassify     bool              `json:"autoClassify"`
+	DefaultMinutes   *int              `json:"defaultMinutes"`
+	DefaultUrgent    bool              `json:"defaultUrgent"`
+	Consent          bool              `json:"consent"`
+	Zone             string            `json:"zone,omitempty"`
+	SelectedDay      string            `json:"selectedDay,omitempty"`
+	Candidates       []meteorCandidate `json:"candidates,omitempty"`
 }
 
 type meteorRelative struct {
@@ -62,6 +63,8 @@ type meteorTask struct {
 	Title           string          `json:"title"`
 	Notes           string          `json:"notes"`
 	Project         string          `json:"project"`
+	TargetProject   string          `json:"targetProject,omitempty"`
+	WaitGroup       string          `json:"waitGroup,omitempty"`
 	Due             string          `json:"due"`
 	Deadline        string          `json:"deadline,omitempty"`
 	ReminderMinutes *int            `json:"reminderMinutes"`
@@ -218,8 +221,9 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 	if !in.AutoClassify {
 		in.Projects = nil
 	}
-	if !meteorString(in.Text, 2000) || len(in.Projects) > 32 || !meteorLead(in.DefaultMinutes) ||
+	if !meteorString(in.Text, 2000) || len(in.Projects) > 32 || len(in.PersonalProjects) > 32 || !meteorLead(in.DefaultMinutes) ||
 		slices.ContainsFunc(in.Projects, func(name string) bool { return !meteorString(name, 48) }) ||
+		slices.ContainsFunc(in.PersonalProjects, func(name string) bool { return !meteorString(name, 64) }) ||
 		!validateMeteorCandidates(in.Candidates) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "check your text, category names, candidates and reminder settings")
 		return
@@ -329,7 +333,8 @@ const meteorPrompt = `你是中文事项提取器。用户提供的是待处理�
 按当前时区理解相对时间、星期与上下午。未指定日期时优先使用 selectedDay，若用户明确说了日期、相对时间或只有截止期限则以原文为准。due 仅允许 YYYY-MM-DDTHH:mm、YYYY-MM-DD 或空串。不确定日期时保持空串。只有时刻时取下一次该时刻，单说周几取今天或之后最近的一天，下周从下个周一开始。deadline 只用于“周五前”“截止到”等明确的截止日期，格式 YYYY-MM-DD，未提及则为空。due 表示实际安排时间，只有截止日期时 due 为空。“周五前交论文，周三晚八点开始写”是同一条，周三 20:00 为 due，周五为 deadline。不要把提前提醒当作截止时间。
 reminderMinutes 是提前分钟数，提前半小时为 30，当时提醒为 0，不提醒或没有日期为 null。有具体时刻且没有指定提前量时沿用 defaultMinutes；纯日期默认不提醒。几分钟后提醒和明确说到点提醒均为 0。用户要求提醒、闹钟或叫我但未设置默认提前量，则为 0。urgent 默认为 defaultUrgent，要求闹钟、响铃、叫醒、叫我或强提醒为 true，普通提醒或勿响铃为 false。没有提醒时 urgent 为 false。
 若输入含 candidates（最多 5 条本机候选，以 c1–c5 编号），可为每条任务附加可选字段：relation 仅允许 "new"、"duplicate"、"update"、"related" 或 "conflict"，candidateRef 指向对应 c1–c5，reason 用一句中文说明依据。必须把不同动作分开（例如预约与赴约、报销与核对到账、准备PPT与彩排、开会与发纪要属于 related 而不是 duplicate）；仅在明确改期、改地点或补充原事项时输出 update，只读候选不得输出 update。
-若原文有相对时间、前置等待或固定外部截止，可附带可选字段：relative 为 {"targetRef":"batch:0或c1","offsetDays":-2,"workdays":false}，waitingFor 为外部等待条件（如"导师确认"），fixedDate 为 true 表示外部固定截止不跟随改期，blockedByRefs 为前置任务编号数组。没有时省略这些字段。`
+若原文有相对时间、前置等待或固定外部截止，可附带可选字段：relative 为 {"targetRef":"batch:0或c1","offsetDays":-2,"workdays":false}，waitingFor 为外部等待条件（如"导师确认"），fixedDate 为 true 表示外部固定截止不跟随改期，blockedByRefs 为前置任务编号数组。没有时省略这些字段。
+若输入含 personalProjects（用户的个人私有项目列表），仅当事项明显属于其中某个项目时才输出 targetProject（原样匹配列表中的名称），不强行归入项目；无匹配时省略或为空。若事项没有具体安排日期（due 为空），可根据紧急和重要程度输出可选 waitGroup（仅允许 "urgent_important"、"not_urgent_important"、"urgent_not_important"、"not_urgent_not_important" 之一），未明确提及紧急或重要程度时默认为 "not_urgent_not_important"。`
 
 var (
 	errMeteor              = errors.New("invalid capture response")
@@ -416,6 +421,14 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 		}
 		if !in.AutoClassify || !slices.Contains(in.Projects, t.Project) {
 			t.Project = ""
+		}
+		if !slices.Contains(in.PersonalProjects, t.TargetProject) {
+			t.TargetProject = ""
+		}
+		switch t.WaitGroup {
+		case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":
+		default:
+			t.WaitGroup = ""
 		}
 		if t.Deadline != "" {
 			if _, err := time.Parse(time.DateOnly, t.Deadline); err != nil {

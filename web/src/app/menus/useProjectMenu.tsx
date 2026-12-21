@@ -26,6 +26,7 @@ import { openConnections, useConnected } from '../signals'
 import { useIsFavourite } from '../useFavourites'
 import { useOtherWorkspaces } from '../workspaceNav'
 import { PanelBoundary } from '../PanelBoundary'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 
 // The menu's dialogs and the Activity and History panels are not on the first load.
 const FieldsDialog = preloadable(() => import('../FieldsDialog').then((m) => ({ default: m.FieldsDialog })))
@@ -75,8 +76,12 @@ export function useProjectMenu(project: Project, o: { userId?: string; rename: (
   const assistantAvailable = !!useAssistantStatus()?.available
   const occupant = usePanelOccupantKey()
   const route = useRoute()
-  // Archiving or deleting the project on screen goes to the Inbox; from another page the page stays.
-  const left = () => { if (route.view === 'project' && route.id === project.id) navigate({ view: 'inbox' }) }
+  // Archiving or deleting the project on screen goes to Lists hub in Meteor or Inbox in OpenTodo.
+  const left = () => {
+    if (route.view === 'project' && route.id === project.id) {
+      navigate(isMeteorStableBuild() ? { view: 'projects', overview: true } : { view: 'inbox' })
+    }
+  }
 
   // Activity and History are occupants of the shell's panel slot (app-shell "The panel slot has an address").
   const showActivity = () => (occupant === ACTIVITY_PANEL ? closePanel() : openPanel(ACTIVITY_PANEL, () => <PanelFrame title={t('Activity')} testId="project-activity"><Suspense fallback={<Skeleton shape="row" count={4} />}><ProjectActivity project={project} /></Suspense></PanelFrame>))

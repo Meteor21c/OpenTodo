@@ -15,6 +15,7 @@ import * as words from './messages'
 
 const DesktopSession = lazy(() => import('./DesktopSession'))
 const ReminderSyncHost = lazy(() => import('./ReminderSyncHost'))
+const MeteorActionDialogs = lazy(() => import('./MeteorActionDialogs'))
 
 export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   route: Route; user: User; hideTabs: boolean; hideEntry: boolean; manual: () => void
@@ -46,10 +47,18 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   const project = route.view === 'project' && projects?.find(p => p.id === route.id)
   const writable = route.view !== 'project' || (project && memberships && !project.archived && !project.deleted_at &&
     !isReusable(project) && canEditTask({ project_id: project.id }, memberships))
-  const entry = writable && !hideEntry && route.view !== 'notes' && route.view !== 'task'
+  const captureRoute =
+    route.view === 'today' ||
+    route.view === 'day' || route.view === 'week' || route.view === 'month' || route.view === 'quarter' || route.view === 'plan' ||
+    route.view === 'upcoming' || route.view === 'inbox' ||
+    (route.view === 'projects' && !!route.overview) ||
+    route.view === 'project' || route.view === 'label' ||
+    route.view === 'assigned'
+  const entry = writable && !hideEntry && captureRoute
   return <footer ref={footer} className="meteor-ui mt-footer" data-meteor-mode={theme.mode} style={meteorStyle(theme)}>
     {window.meteorDesktop?.protocol === 1 && <Suspense fallback={null}><DesktopSession user={user} /></Suspense>}
     <Suspense fallback={null}><ReminderSyncHost user={user} /></Suspense>
+    <Suspense fallback={null}><MeteorActionDialogs /></Suspense>
     {key && <div hidden={!entry} className="mt-entry-wrap" onMouseDownCapture={event => {
       // Keep the field focused until the button's click. Hiding the software
       // keyboard and restoring tabs on mousedown can move the hit target.

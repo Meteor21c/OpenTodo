@@ -133,7 +133,7 @@ func TestMeteorDrafts(t *testing.T) {
 			!strings.Contains(string(b), "capture-test") || strings.Contains(string(b), "owner@example.com") || strings.Contains(string(b), p.key) || strings.Contains(string(b), "私密") {
 			t.Error("unexpected provider request")
 		}
-		data := `{"tasks":[{"title":"开会","due":"2026-12-17T15:00","deadline":"2026-12-18","project":"工作","notes":"准备资料","reminderMinutes":30,"urgent":true},{"title":"寄信","project":"unknown","urgent":true}]}`
+		data := `{"tasks":[{"title":"开会","due":"2026-12-17T15:00","deadline":"2026-12-18","project":"工作","targetProject":"论文","notes":"准备资料","reminderMinutes":30,"urgent":true},{"title":"寄信","project":"unknown","targetProject":"共享机密","waitGroup":"urgent_important","urgent":true}]}`
 		switch n {
 		case 2:
 			data = "\x60\x60\x60json\n" + data + "\n\x60\x60\x60"
@@ -155,11 +155,13 @@ func TestMeteorDrafts(t *testing.T) {
 	}))
 	t.Cleanup(mock.Close)
 	p.endpoint, p.client = mock.URL+"/v1/chat/completions", mock.Client()
-	body := map[string]any{"text": "明天下午三点开会", "projects": []string{"工作"}, "autoClassify": true, "consent": true, "zone": "America/Los_Angeles", "selectedDay": "2026-12-25"}
+	body := map[string]any{"text": "明天下午三点开会", "projects": []string{"工作"}, "personalProjects": []string{"论文"}, "autoClassify": true, "consent": true, "zone": "America/Los_Angeles", "selectedDay": "2026-12-25"}
 	resp, out := e.do("POST", meteorPath, body)
 	e.mustStatus(resp, 200, out)
 	tasks := out["tasks"].([]any)
-	if len(tasks) != 2 || tasks[0].(map[string]any)["deadline"] != "2026-12-18" || tasks[0].(map[string]any)["urgent"] != true || tasks[0].(map[string]any)["project"] != "工作" || tasks[1].(map[string]any)["urgent"] != false || tasks[1].(map[string]any)["project"] != "" {
+	t0, t1 := tasks[0].(map[string]any), tasks[1].(map[string]any)
+	if len(tasks) != 2 || t0["deadline"] != "2026-12-18" || t0["urgent"] != true || t0["project"] != "工作" || t0["targetProject"] != "论文" ||
+		t1["urgent"] != false || t1["project"] != "" || t1["targetProject"] != nil || t1["waitGroup"] != "urgent_important" {
 		t.Fatalf("unvalidated drafts %v", out)
 	}
 	_, app, err := e.server.auth.CreateAppToken(context.Background(), userIDOf(t, e), "iPhone", e.server.now().Add(time.Hour))

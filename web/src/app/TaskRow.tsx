@@ -73,6 +73,7 @@ import { usePendingDone } from '../lib/pendingDone'
 import { DOUBLE_CLICK_MS, type RowClickIntent } from './rowClick'
 import { shortAddresses } from '../lib/shortAddress'
 import { startClock } from '../lib/startClock'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 
 /** The details of an expanded row (row-expand D3), loaded on the first expand. */
 const RowDetails = lazy(() => import('./task-list/RowDetails'))
@@ -781,6 +782,25 @@ function rowDeadline(task: Task, off: boolean, asDate: boolean, resolved: Resolv
   return { deadline: asDate ? { ...countdown, label: formatDate(task.deadline!, 'compact', resolved) } : countdown, deadlineLabel }
 }
 
+function RowCheckButton({ done, name, priority, checked, readOnly, invisible, right, onToggle }: {
+  done: boolean; name: string; priority: number; checked: boolean; readOnly: boolean; invisible: boolean; right: boolean; onToggle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={done ? t('Reopen {title}', { title: name }) : t('Complete {title}', { title: name })}
+      onClick={onToggle}
+      disabled={readOnly}
+      data-meteor-check-right={right ? '' : undefined}
+      className={`group/check touch-target press-selected press-inset inline-flex items-center justify-center rounded-full pointer-fine:-m-0.5 pointer-fine:size-6 pointer-coarse:-m-3 ${invisible ? 'invisible' : ''}`}
+    >
+      <span data-check-mark className={`flex h-5 w-5 items-center justify-center rounded-full border-2 transition-colors duration-(--duration-ui) ${checked ? 'bg-faint border-input text-on-accent' : `${PRIORITY_RING[priority]} group-hover/check:bg-success-soft`}`}>
+        {checked && <Icon name="check" size="xs" />}
+      </span>
+    </button>
+  )
+}
+
 function FullRow({ task, contextual = false, project, labels = [], assignee, assignedToMe = false, selected, showProject, depth = 0, groupSeparator, progress, blockedBy = 0, held = false, waitsFor = null, habit = null, breadcrumb, hasChildren = false, collapsed = false, readOnly = false, onToggle, onOpen, selectOnClick, onOpenPage, onEditTitle, onEdit, onToggleCollapse, shape = 'row', timeColumn = false, slotsOff, actions = true, onMore, forceActions = false, onPointerDown, onContextMenu, onRowMenu, onGripDown, onGripClick, dropKey, dropIndicator = null, dropDepth, dropNote, dragging = false, ticked = false, showCheckbox = false, selectMode = false, onTick, hideFieldBadges = false, treeItem = false, implied, omitLabel, tracked: trackedProp, inline, motion, swipe = false, forceSwipe, hidden = NO_HIDDEN, logbook = false, expanded = false, onExpand, layout, edge, notes = false, score }: TaskRowProps) {
   const card = shape === 'card'
   // The row's layout (row-layouts D1): the list's own choice, else the account's; a card keeps its shape.
@@ -912,6 +932,9 @@ function FullRow({ task, contextual = false, project, labels = [], assignee, ass
     holdForRow(e, onPointerDown, onRowMenu)
   }
 
+  const meteorRightCheck = isMeteorStableBuild(), showLeftTick = !!(onTick && !readOnly && (showCheckbox || ticked))
+  const completeButton = <RowCheckButton done={done} name={name} priority={task.priority} checked={checked} readOnly={readOnly} invisible={!meteorRightCheck && showLeftTick} right={meteorRightCheck} onToggle={onToggle} />
+
   return (
     <li data-drag-id="task-row"
       ref={rowRef}
@@ -973,20 +996,8 @@ function FullRow({ task, contextual = false, project, labels = [], assignee, ass
           (a row is ticked, or touch Select mode), in the same 20 px square, so the title
           never moves. Hover and focus never swap them: a click on the circle always
           completes (row-checkbox-completes); on touch its 44 px button is stacked above the row (phone-touch-focus D1). */}
-      <span className="relative flex h-5 w-5 shrink-0 items-center justify-center self-start pointer-coarse:z-1" data-row-controls data-selecting={onTick && !readOnly && (showCheckbox || ticked) ? '' : undefined}>
-        <button
-          type="button"
-          aria-label={done ? t('Reopen {title}', { title: name }) : t('Complete {title}', { title: name })}
-          onClick={onToggle}
-          disabled={readOnly}
-          className={`group/check touch-target press-selected press-inset inline-flex items-center justify-center rounded-full pointer-fine:-m-0.5 pointer-fine:size-6 pointer-coarse:-m-3 ${onTick && !readOnly && (showCheckbox || ticked) ? 'invisible' : ''}`}
-        >
-          <span data-check-mark className={`flex h-5 w-5 items-center justify-center rounded-full border-2 transition-colors duration-(--duration-ui) ${checked ? 'bg-faint border-input text-on-accent' : `${PRIORITY_RING[task.priority]} group-hover/check:bg-success-soft`}`}>
-            {checked && <Icon name="check" size="xs" />}
-          </span>
-        </button>
-        {onTick && !readOnly && <RowTick name={name} ticked={ticked} showCheckbox={showCheckbox} onTick={onTick} />}
-      </span>
+      {!meteorRightCheck ? <span className="relative flex h-5 w-5 shrink-0 items-center justify-center self-start pointer-coarse:z-1" data-row-controls data-selecting={showLeftTick ? '' : undefined}>{completeButton}{onTick && !readOnly && <RowTick name={name} ticked={ticked} showCheckbox={showCheckbox} onTick={onTick} />}</span>
+        : showLeftTick ? <span className="relative flex h-5 w-5 shrink-0 items-center justify-center self-start pointer-coarse:z-1" data-row-controls data-selecting=""><RowTick name={name} ticked={ticked} showCheckbox={showCheckbox} onTick={onTick} /></span> : null}
       {column && <TimeCell time={due?.time ?? null} slot={slotInColumn} part={partInColumn} timeTone={dueDay ? ladderTone(dueDay, logicalToday()) : 'muted'} deadline={deadlineInColumn ? deadline : null} deadlineLabel={deadlineLabel} />}
       {inline ?? <button type="button" className="flex min-w-0 flex-1 flex-col text-start pointer-fine:-my-px pointer-fine:py-px" data-row-open
         aria-description={[contextual ? t('Subtask shown for context') : '', shortTitle.shortened ? task.title : ''].filter(Boolean).join('. ') || undefined}
@@ -1018,6 +1029,7 @@ function FullRow({ task, contextual = false, project, labels = [], assignee, ass
       {revealed && <RowActionCluster task={task} onMore={onMore} onEdit={onEdit} force={forceActions} editable={!readOnly}
         details={canExpand ? { expanded: showDetails, controls: detailsId, onToggle: onExpand! } : undefined} />}
       {grip && <RowGrip name={name} ticked={ticked} showCheckbox={showCheckbox} onDown={onGripDown!} onClick={onGripClick!} onMore={contextual ? onMore : undefined} />}
+      {meteorRightCheck && <span className="relative ms-1 flex h-5 w-5 shrink-0 items-center justify-center self-start pointer-coarse:z-1" data-row-controls>{completeButton}</span>}
       {showDetails && (
         // Indented under the title column: past the leading slot, the checkbox and the time column (row-expand D3).
         // The id lives here, so `aria-controls` names an element while the lazy details still load.

@@ -1,13 +1,15 @@
 import * as words from './messages'
 import { Suspense, useMemo, useState } from 'react'
-import { inboxTasks } from '../../lib/inbox'
 import { lazy } from '../../lib/lazy'
-import { useLabels, useLiveSections, useWorkspaceState } from '../../lib/localData'
+import { useAllProjects, useDeletedTasks, useLabels, useLiveSections, useWorkspaceState } from '../../lib/localData'
 import { categoryColor } from '../../lib/meteorAgenda'
+import { isWaitlistTask } from '../../lib/meteorWaitlist'
 import { waitingTasks } from '../../lib/method/rules'
+import { useNoteRows } from '../../lib/noteRows'
 import { createProject } from '../../lib/ops'
 import { visibleProjects } from '../../lib/projects'
-import { assignableIn, canEditTask, canManageMembers, roleOf } from '../../lib/sharing'
+import { assignableIn, canEditTask, canEditTasks, canManageMembers, roleOf } from '../../lib/sharing'
+import { trashItems } from '../../lib/trash'
 import type { User } from '../../lib/types'
 import { DESKTOP_HEADER_QUERY, Icon, type IconName, useMediaQuery } from '../../ui'
 import { act } from '../actionError'
@@ -19,6 +21,7 @@ import { assigneeWithUndo } from '../undoable'
 import { useLook, meteorStyle, PhoneSheet } from './Elements'
 import { useAgenda, useAgendaPanel } from './useAgenda'
 import { Masthead } from './Masthead'
+import { hubCopy } from './waitlistCopy'
 import './desktop.css'
 
 const ShareDialog = lazy(() => import('../ShareDialog').then(m => ({ default: m.ShareDialog })))
@@ -34,6 +37,9 @@ export default function Hub({ view, user, onMenu, onSearch }: {
   const desktop = useMediaQuery(DESKTOP_HEADER_QUERY)
   useAgendaPanel(desktop)
   const theme = useLook(), labels = useLabels(), sections = useLiveSections()
+  const deletedTasks = useDeletedTasks()
+  const allProjects = useAllProjects()
+  const noteRows = useNoteRows()
   const [creating, setCreating] = useState(false)
   const [invite, setInvite] = useState(false)
   const [share, setShare] = useState<string | null>(null)
@@ -59,12 +65,30 @@ export default function Hub({ view, user, onMenu, onSearch }: {
     return open.filter(t => !t.assignee_id && t.project_id && eligible.has(t.project_id) && canEditTask(t, memberships))
   }, [team, list, memberships, open, user.id])
   const pending = personal.filter(t => !t.completed_at)
-  const inbox = inboxTasks(pending, personal)
+  const waitlist = useMemo(() => visible.filter(t => isWaitlistTask(t)), [visible])
+  const upcomingCount = useMemo(() => open.filter(t => !!t.due?.date && t.due.date >= today).length, [open, today])
+  const completedCount = useMemo(() => personal.filter(t => !!t.completed_at).length, [personal])
+  const trashCount = useMemo(() => {
+    const memberMap = memberships ?? new Map()
+    const deletedNotes = noteRows.filter(n => !!n.deleted_at)
+    const raw = trashItems(deletedTasks, allProjects, deletedNotes)
+    const taskById = new Map(deletedTasks.map(t => [t.id, t]))
+    const noteById = new Map(deletedNotes.map(n => [n.id, n]))
+    let n = 0
+    for (const item of raw) {
+      const pid = item.entity === 'project' ? item.id
+        : item.entity === 'task' ? taskById.get(item.id)?.project_id ?? null
+          : noteById.get(item.id)?.project_id ?? null
+      if (pid && memberMap.has(pid) && !canEditTasks(roleOf(pid, memberMap))) continue
+      n++
+    }
+    return n
+  }, [deletedTasks, allProjects, noteRows, memberships])
   const assigned = open.filter(t => t.assignee_id === user.id)
   const rows = subset === 'assigned' ? assigned : subset === 'waiting' ? waiting :
-    subset === 'inbox' ? inbox : subset === 'completed' ? personal.filter(t => t.completed_at) : []
+    subset === 'inbox' ? waitlist : subset === 'completed' ? personal.filter(t => t.completed_at) : []
   function show(route: Route) {
-    if (all && ['assigned', 'waiting', 'inbox', 'completed'].includes(route.view)) setSubset(route.view)
+    if (all && ['assigned', 'waiting', 'completed'].includes(route.view)) setSubset(route.view)
     else navigate(route)
   }
   const links: Link[] = team ? [
@@ -72,21 +96,17 @@ export default function Hub({ view, user, onMenu, onSearch }: {
     ['clock', '待跟进', { view: 'waiting' }, waiting.length],
     ['bell', '项目动态', { view: 'feed' }],
   ] : [
-    ['inbox', '收件箱', { view: 'inbox' }, inbox.length],
-    ['calendar-range', '近期安排', { view: 'upcoming' }],
-    ['circle-check-big', '已完成', { view: 'completed' }],
-  ]
-  const more: Link[] = [
-    ['list', '随时可做', { view: 'anytime' }], ['calendar-days', '以后再做', { view: 'someday' }],
-    ['layers', '自定义视图', { view: 'views' }], ['filter', '筛选', { view: 'filter' }],
-    ['inbox', '整理收件箱', { view: 'triage' }], ['trash-2', '回收站', { view: 'trash' }],
+    ['calendar-range', hubCopy.upcoming, { view: 'upcoming' }, upcomingCount],
+    ['inbox', hubCopy.waitlist, { view: 'inbox' }, waitlist.length],
+    ['circle-check-big', hubCopy.completed, { view: 'completed' }, completedCount],
+    ['trash-2', hubCopy.trash, { view: 'trash' }, trashCount],
   ]
   return <div className={'meteor-ui mt-page mt-hub' + (desktop ? ' mt-desktop' : '')}
     data-meteor-mode={theme.mode} style={meteorStyle(theme)} data-testid={team ? 'meteor-team' : 'meteor-lists'}>
     <Masthead title={team ? words.collab : words.list} sky={theme.sky} desktop={desktop} onMenu={onMenu} onSearch={onSearch}
       meta={<span className="mt-subdate">{!loaded ? words.loading : team ? shared.length + ' 个共享项目' : pending.length + ' 项个人待办'}</span>} />
     <div className="mt-hub-body">
-      <div className="mt-shortcuts">{links.map(([icon, text, route, count]) => <button key={text} onClick={() => show(route)}>
+      <div className={'mt-shortcuts' + (!team ? ' is-four' : '')}>{links.map(([icon, text, route, count]) => <button key={text} onClick={() => show(route)}>
         <Icon name={icon} size={22} /><strong>{text}</strong>{loaded && count !== undefined && <b>{count}</b>}
       </button>)}</div>
       {team && <NotificationBell shortcut={{ className: 'mt-inbox-link', content: unread => <>
@@ -121,18 +141,14 @@ export default function Hub({ view, user, onMenu, onSearch }: {
           })}</div>}
         <button className="mt-link mt-glean" onClick={() => navigate({ view: 'projects' })}>{words.manageProjects}<Icon name="chevron-right" size={15} /></button>
       </section>
-      {!team && <>
+      {!team && (
         <section><div className="mt-section-top"><strong>{words.tags}</strong>
           <button className="mt-view-completed" onClick={() => navigate({ view: 'labels' })}>{words.manageTags}<Icon name="chevron-right" size={15} /></button></div>
           <div className="mt-chips">{labels.map(l => <button key={l.id} onClick={() => navigate({ view: 'label', id: l.id })}>
             <i style={{ background: categoryColor(l.name) }} />{l.name}</button>)}
             {!labels.length && <button onClick={() => navigate({ view: 'labels' })}><Icon name="plus" size={15} />{words.addTag}</button>}</div>
         </section>
-        <section><div className="mt-section-top"><strong>{words.moreLists}</strong></div>
-          <div className="mt-more-lists">{more.map(([icon, title, route]) => <button key={title} onClick={() => navigate(route)}>
-            <Icon name={icon} size={18} />{title}<Icon name="chevron-right" size={15} /></button>)}</div>
-        </section>
-      </>}
+      )}
     </div>
     {all && subset && <PhoneSheet title={links.find(([, , r]) => r.view === subset)?.[1]} onClose={() => setSubset(null)}>
       {!rows.length && <p className="mt-note">{words.emptySubset}</p>}

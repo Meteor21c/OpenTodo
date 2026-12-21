@@ -20,6 +20,8 @@ import { Icon, IconButton, Menu, MenuItem } from '../../ui'
 import { slotAction, slotLabel, useSlotState } from './slotActions'
 import { focusMenuLabel, runFocusPress, useFocusMenuState } from '../focus/focusRequest'
 import { useRoute } from '../router'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
+import { MOVE_TO_WAITLIST_LABEL, requestConfirmDelete, requestMoveToWaitlist } from '../../lib/meteorTaskActions'
 
 const RowSchedule = lazy(() => import('./RowSchedule'))
 
@@ -64,9 +66,10 @@ export function RowActionCluster({ task, onMore, force = false, editable = true,
   // covered by the actions that its focus would reveal over the row's end (WCAG 2.4.11, large text),
   // nor is the urgency score while it has the focus (urgency-sort D4).
   const shown = force || scheduling ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 has-[[aria-expanded=true]]:pointer-events-auto has-[[aria-expanded=true]]:opacity-100 group-has-[[data-project]_:focus-visible]:pointer-events-none! group-has-[[data-project]_:focus-visible]:opacity-0! group-has-[[data-row-meta]_:focus-visible]:pointer-events-none! group-has-[[data-row-meta]_:focus-visible]:opacity-0! group-has-[[data-urgency-chip]:focus-visible]:pointer-events-none! group-has-[[data-urgency-chip]:focus-visible]:opacity-0!'
+  const meteor = isMeteorStableBuild()
   return (
     <span data-row-actions="" onKeyDown={onKeyDown} onFocus={(e) => reveal(e.target as HTMLElement)}
-      className={`absolute top-px inset-e-1 z-raised hidden items-center gap-2 rounded-control border border-strong bg-pop px-0.5 shadow-2 transition-opacity duration-(--duration-ui) md:pointer-fine:flex ${shown}`}>
+      className={`absolute top-px ${meteor ? 'inset-e-9' : 'inset-e-1'} z-raised hidden items-center gap-2 rounded-control border border-strong bg-pop px-0.5 shadow-2 transition-opacity duration-(--duration-ui) md:pointer-fine:flex ${shown}`}>
       {editable && onEdit ? (
         <IconButton icon="pencil" size="sm" label={t('Edit')} shortcut={keysOf('list.edit-inline')} data-row-action="edit"
           // The editor replaces the actions: the click must not reach the row as a click on its empty area.
@@ -95,6 +98,14 @@ export function RowActionCluster({ task, onMore, force = false, editable = true,
           <MenuItem key={p} label={priorityShort(p)} checked={task.priority === p} onSelect={() => act(priorityUndoable(task.id, p))} />
         ))}
       </Menu>
+      {editable && meteor && !!task.due && !task.completed_at && (
+        <IconButton icon="inbox" size="sm" label={MOVE_TO_WAITLIST_LABEL} data-row-action="waitlist"
+          onClick={(e) => { e.stopPropagation(); requestMoveToWaitlist({ id: task.id, title: task.title, currentWaitGroup: task.wait_group }) }} />
+      )}
+      {editable && meteor && (
+        <IconButton icon="trash-2" size="sm" label={t('Delete')} data-row-action="delete"
+          onClick={(e) => { e.stopPropagation(); requestConfirmDelete({ id: task.id, title: task.title }) }} />
+      )}
       {onMore && <IconButton icon="ellipsis" size="sm" label={t('More actions')} shortcut={keysOf('list.actions')} data-row-action="more" onClick={(e) => onMore(e.currentTarget)} />}
       </>}
       {scheduling && (

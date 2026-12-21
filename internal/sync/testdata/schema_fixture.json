@@ -326,6 +326,7 @@
       "tiny",
       "title",
       "urgent_push",
+      "wait_group",
       "waiting_for",
       "workspace_id"
     ],

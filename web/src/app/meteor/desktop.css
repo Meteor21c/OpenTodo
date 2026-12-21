@@ -23,6 +23,12 @@
 .mt-desktop .mt-cat[aria-pressed=true]{background:color-mix(in srgb,var(--blue) 12%,transparent)}
 .mt-desktop .mt-cat i{width:9px;height:9px;border-radius:50%;flex:none}
 .mt-desktop .mt-cat b{margin-left:auto;font-size:12px;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums}
+.mt-desktop .mt-pinned{margin:16px 0 4px;min-height:0}
+.mt-desktop .mt-pin-row{display:flex;align-items:center;gap:2px}
+.mt-desktop .mt-pin-row .mt-cat{flex:1;min-width:0}
+.mt-desktop .mt-unpin{display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--dim);opacity:0;flex:none;transition:opacity .12s,background .12s,color .12s}
+.mt-desktop .mt-pin-row:hover .mt-unpin,.mt-desktop .mt-pin-row:focus-within .mt-unpin{opacity:1}
+.mt-desktop .mt-unpin:hover{background:color-mix(in srgb,var(--blue) 12%,transparent);color:var(--blue)}
 .mt-desktop .mt-mini-cal{margin:auto 0 17px;flex:none}
 .mt-desktop .mt-cal-head{display:flex;align-items:center;margin:0 0 4px 4px}
 .mt-desktop .mt-cal-head button{color:var(--blue);width:26px}
