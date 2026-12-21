@@ -2,10 +2,11 @@
 // available, consented account. The separate review owns the one write action.
 import * as words from './meteor/messages'
 import * as smart from './meteor/smartMessages'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { instantToLocalDue, viewerZone } from '../lib/dates'
 import { withoutArchived } from '../lib/dayLists'
 import { useEncryption } from '../lib/e2ee'
+import { lazy } from '../lib/lazy'
 import { useLiveTasks } from '../lib/liveTasks'
 import { useLabels, useMembershipMapOrLoading, useProjectsLoaded, useWorkspaceState } from '../lib/localData'
 import {
@@ -15,6 +16,7 @@ import {
   captureDue,
   captureError,
   capturePrefs,
+  resolveCaptureReminder,
   saveCapturePrefs,
   saveShareCandidatesPref,
   shareCandidatesPref,
@@ -29,21 +31,33 @@ import {
   type ReviewedDraft,
 } from '../lib/meteorMatch'
 import { useMeteorPrefs, writeMeteorPrefs } from '../lib/meteorPrefs'
+import {
+  defaultCaptureReminderAt,
+  dismissReminderGuide,
+  needsReminderGuide,
+  reminderScopePref,
+  saveReminderScopePref,
+  type ReminderMode,
+  type ReminderScope,
+} from '../lib/meteorReminders'
 import { focusMeteorInput, meteorRequest, meteorSelection, meteorTarget } from '../lib/meteorRequest'
 import { createReview, type Destination } from '../lib/meteorReview'
 import { visibleProjects } from '../lib/projects'
 import { isReusable } from '../lib/reusable'
 import { canEditTask } from '../lib/sharing'
 import type { Route } from './router'
-import { relativeFireAt } from '../lib/reminderTime'
 import type { User } from '../lib/types'
 import { parseCapture, type CaptureTask } from '../meteor/parse'
 import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
 import CaptureCards from './meteor/CaptureCards'
+import { resolveInitialReminderAt } from './meteor/DraftReminderBar'
+import { collabLabels, inlineHints, modeLabels, scopeFullLabels } from './meteor/reminderCopy'
 import { refreshCaptureAccess, useCaptureAccess } from './meteor/useCaptureAccess'
 import { targetChoices } from './meteor/targets'
 import { showBulkToast } from './bulk/toastStore'
 import { QUICK_ADD_DRAFT_KEYS, readQuickAddDraft, writeQuickAddDraft } from './quickadd/draft'
+
+const ReminderGuideModal = lazy(() => import('./meteor/ReminderGuideModal'))
 
 const categories = ['科研', '教学', '学习', '工作', '生活', '其他']
 const example = '明天下午三点开组会，提前半小时用闹钟提醒我，备注带上实验数据。周五提交论文。'
@@ -90,40 +104,49 @@ function Preferences({
 }
 
 function ReminderPreview({ task }: { task: CaptureTask }) {
-  if (task.reminderMinutes === null || captureError(task)) return null
+  if (captureError(task)) return null
+  const resolved = resolveCaptureReminder(task)
+  if (!resolved.at || resolved.ms === null) return null
   const due = captureDue(task.due, task.zone)
-  const ms = relativeFireAt(due, -task.reminderMinutes)
-  if (!due || ms === null) return null
-  const when = instantToLocalDue(ms, due.tz)
+  const when = instantToLocalDue(resolved.ms, due?.tz ?? task.zone)
   return <p className="text-meta text-muted">
-    {task.urgent ? smart.alarmShort : smart.notifyShort} · {when.date} {when.time}{due.tz ? words.zoneName(due.tz) : words.allDayLocal}
-    {ms <= Date.now() && <span className="text-danger">{' ' + words.pastReminder}</span>}
+    {task.urgent ? smart.alarmShort : smart.notifyShort} · {when.date} {when.time}{words.zoneName(due?.tz ?? task.zone)}
+    {resolved.ms <= Date.now() && <span className="text-danger">{' ' + words.pastReminder}</span>}
   </p>
 }
 
 function TaskEditor({
   task,
   index,
+  userId,
   choices,
   change,
   remove,
   rememberedRules,
   onRememberCategory,
+  onSelectMode,
+  onOpenGuide,
 }: {
   task: CaptureTask
   index: number
+  userId: string
   choices: string
   change: (patch: Partial<CaptureTask>) => void
   remove: () => void
   rememberedRules?: Record<string, string>
   onRememberCategory?: (keyword: string, category: string) => void
+  onSelectMode?: (mode: ReminderMode) => void
+  onOpenGuide?: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
 }) {
   const [date, time = ''] = task.due.split('T')
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
   const available = projects && memberships ? visibleProjects(projects).filter(p => !isReusable(p) && canEditTask({ project_id: p.id }, memberships)) : []
   const members = task.projectId && memberships?.get(task.projectId)?.members
   const missing = task.projectId && !available.some(p => p.id === task.projectId)
-  const mode = task.reminderMinutes === null ? 'none' : task.urgent ? 'alarm' : 'notify'
+  const resolved = resolveCaptureReminder(task)
+  const mode: 'none' | 'notify' | 'alarm' = resolved.at === null ? 'none' : task.urgent ? 'alarm' : 'notify'
+  const [remDate = '', remTime = ''] = (resolved.at ?? '').split('T')
+  const scope: ReminderScope = task.reminderScope ?? reminderScopePref(userId)
   const error = captureError(task)
   const keyword = extractKeyword(task.title)
   const cat = task.project.trim()
@@ -140,36 +163,77 @@ function TaskEditor({
     <div className="grid grid-cols-2 gap-3">
       <Field label={words.date} className="min-w-0"><Input type="date" className="min-w-0" value={date} onChange={(e) => {
         const next = e.target.value
-        change(next ? { due: time ? next + 'T' + time : next } : { due: '', reminderMinutes: null, urgent: false })
+        change(next ? { due: time ? next + 'T' + time : next } : { due: '', ...(task.reminderAt ? {} : { reminderMinutes: null, urgent: false }) })
       }} /></Field>
       <Field label={words.time + words.zoneName(task.zone)} className="min-w-0">
         <Input type="time" className="min-w-0" disabled={!date} value={time}
           onChange={(e) => change({ due: e.target.value ? date + 'T' + e.target.value : date })} />
       </Field>
       <Field label={words.reminder}>
-        <Select disabled={!date} value={mode} onChange={(e) => change({
-          reminderMinutes: e.target.value === 'none' ? null : task.reminderMinutes ?? 0,
-          urgent: e.target.value === 'alarm',
-        })}>
-          <option value="none">{words.noReminder}</option>
-          <option value="notify">{words.notify}</option>
-          <option value="alarm">{words.alarm}</option>
+        <Select value={mode} onChange={(e) => {
+          const val = e.target.value
+          if (val === 'none') {
+            change({ reminderMinutes: null, reminderAt: undefined, urgent: false })
+            return
+          }
+          const nextMode: ReminderMode = val === 'alarm' ? 'urgent' : 'normal'
+          change({
+            reminderMinutes: null,
+            reminderAt: resolveInitialReminderAt(task, Date.now()),
+            urgent: nextMode === 'urgent',
+            reminderScope: scope,
+          })
+          onSelectMode?.(nextMode)
+        }}>
+          <option value="none">{modeLabels.none}</option>
+          <option value="notify">{modeLabels.normal}</option>
+          <option value="alarm">{modeLabels.urgent}</option>
         </Select>
       </Field>
-      <Field label={words.minutes}>
-        <Input type="number" min={0} max={525600} step={1} inputMode="numeric" disabled={mode === 'none'} required={mode !== 'none'}
-          value={Number.isNaN(task.reminderMinutes) ? '' : task.reminderMinutes ?? ''}
-          placeholder={mode === 'none' ? smart.noneShort : words.zeroHint} onChange={(e) => change({ reminderMinutes: e.target.valueAsNumber })} />
+      <Field label={inlineHints.reminderScopeAria}>
+        <Select disabled={mode === 'none'} value={scope} onChange={(e) => {
+          const next = e.target.value === 'device' ? 'device' : 'sync'
+          saveReminderScopePref(userId, next)
+          change({ reminderScope: next })
+        }}>
+          <option value="sync">{scopeFullLabels.sync}</option>
+          <option value="device">{scopeFullLabels.device}</option>
+        </Select>
       </Field>
+      {mode !== 'none' && <>
+        <Field label={inlineHints.reminderDateAria} className="min-w-0">
+          <Input type="date" className="min-w-0" value={remDate} onChange={(e) => {
+            if (!e.target.value) return
+            const fallbackTime = defaultCaptureReminderAt(Date.now(), task.zone || viewerZone()).split('T')[1] || '09:00'
+            change({ reminderMinutes: null, reminderAt: `${e.target.value}T${remTime || fallbackTime}` })
+          }} />
+        </Field>
+        <Field label={inlineHints.reminderTimeAria} className="min-w-0">
+          <Input type="time" className="min-w-0" value={remTime} onChange={(e) => {
+            if (!e.target.value) return
+            const fallbackDate = defaultCaptureReminderAt(Date.now(), task.zone || viewerZone()).split('T')[0]
+            change({ reminderMinutes: null, reminderAt: `${remDate || fallbackDate}T${e.target.value}` })
+          }} />
+        </Field>
+      </>}
     </div>
-    <ReminderPreview task={task} />
+    {mode !== 'none' && onOpenGuide && (
+      <div className="flex items-center justify-between gap-2">
+        <ReminderPreview task={task} />
+        <button type="button" className="mt-chip" onClick={() => onOpenGuide('guide', mode === 'alarm' ? 'urgent' : 'normal')}>
+          <Icon name="circle-help" size={13} />{inlineHints.guideTrigger}
+        </button>
+      </div>
+    )}
+    {mode !== 'none' && !onOpenGuide && <ReminderPreview task={task} />}
     <Field label={words.deadline}><Input type="date" value={task.deadline ?? ''} onChange={e => change({ deadline: e.target.value })} /></Field>
     {task.deadline && date > task.deadline && <p className="mt-late">{words.lateSchedule}</p>}
     {(!!available.length || !!task.projectId) && <div className="grid grid-cols-2 gap-3">
       <Field label={words.project} className="min-w-0">
         <Select value={task.projectId ?? ''} onChange={e => {
           const id = e.target.value
-          change({ projectId: id || undefined, shared: !!id && memberships?.has(id), assigneeId: undefined })
+          const isShared = !!id && !!memberships?.has(id)
+          change({ projectId: id || undefined, shared: isShared, assigneeId: undefined, ...(!isShared ? { collabUrgentPush: false } : {}) })
         }}>
           <option value="">{words.personalProject}</option>
           {missing && <option value={task.projectId} disabled>{words.chooseAgain}</option>}
@@ -183,6 +247,12 @@ function TaskEditor({
         </Select>
       </Field>
     </div>}
+    {task.shared && <Field label={collabLabels.heading}>
+      <Select value={task.collabUrgentPush ? 'urgent' : 'normal'} onChange={e => change({ collabUrgentPush: e.target.value === 'urgent' })}>
+        <option value="normal">{collabLabels.normal}</option>
+        <option value="urgent">{collabLabels.urgent}</option>
+      </Select>
+    </Field>}
     {task.shared && <p className="mt-note">{words.shareHint}</p>}
     <div className="grid gap-3 sm:grid-cols-3">
       <Field label={words.category}><Input list={choices} maxLength={48} placeholder={words.uncategorized} value={task.project}
@@ -205,6 +275,7 @@ function TaskEditor({
 }
 
 function ModalCaptureDialog({
+  userId,
   text,
   setText,
   setError,
@@ -224,6 +295,7 @@ function ModalCaptureDialog({
   revise,
   close,
 }: {
+  userId: string
   text: string
   setText: (v: string) => void
   setError: (e: string) => void
@@ -243,7 +315,8 @@ function ModalCaptureDialog({
   revise: (tasks: CaptureTask[]) => void
   close: () => void
 }) {
-  return <Dialog title={preview ? smart.confirmDialogTitle(preview.tasks.length) : words.capture} testId="meteor-capture"
+  const [guideModal, setGuideModal] = useState<{ view: 'guide' | 'tutorial'; mode?: ReminderMode } | null>(null)
+  return <><Dialog title={preview ? smart.confirmDialogTitle(preview.tasks.length) : words.capture} testId="meteor-capture"
     size="lg" onClose={close} dismissable={!text && !busy} onEscape={preview ? () => revise([]) : close}>
     {!preview ? <div className="space-y-4">
       <Field label={words.prompt}>
@@ -265,12 +338,14 @@ function ModalCaptureDialog({
       <p role="status" className="mb-3 text-meta text-muted">
         {preview.source === 'ai' ? words.aiComplete : words.localComplete} · {words.reviewHint}{preview.warning}
       </p>
-      {preview.tasks.map((task, index) => <TaskEditor key={index} task={task} index={index} choices={choices}
+      {preview.tasks.map((task, index) => <TaskEditor key={index} task={task} index={index} userId={userId} choices={choices}
         rememberedRules={rememberedRules}
         onRememberCategory={onRememberCategory}
+        onSelectMode={(m) => { if (needsReminderGuide(userId, m)) setGuideModal({ view: 'guide', mode: m }) }}
+        onOpenGuide={(v, m) => setGuideModal({ view: v, mode: m })}
         remove={() => revise(preview.tasks.filter((_, i) => i !== index))}
         change={(patch) => revise(preview.tasks.map((t, i) => i === index ? { ...t, ...patch } : t))} />)}
-      {preview.tasks.some((t) => t.urgent && t.reminderMinutes !== null) && <p className="mb-3 flex items-start gap-2 text-meta text-muted">
+      {preview.tasks.some((t) => t.urgent && (t.reminderMinutes !== null || !!t.reminderAt?.trim())) && <p className="mb-3 flex items-start gap-2 text-meta text-muted">
         <Icon name="bell" size="sm" />{words.alarmHint}
       </p>}
       <DialogFooter className="sticky bottom-0 z-raised -mx-4 border-t border-soft bg-surface px-4 pt-3 pb-[max(0.75rem,var(--safe-bottom))]">
@@ -280,6 +355,10 @@ function ModalCaptureDialog({
     </div>}
     {error && <ErrorText className="mt-3" size="body">{error}</ErrorText>}
   </Dialog>
+  {guideModal && <Suspense fallback={null}><ReminderGuideModal initialView={guideModal.view} mode={guideModal.mode} onClose={(perm) => {
+    if (guideModal.view === 'guide' && guideModal.mode) dismissReminderGuide(userId, guideModal.mode, perm)
+    setGuideModal(null)
+  }} /></Suspense>}</>
 }
 
 type ReviewedState = {
@@ -394,8 +473,10 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
       if (controller.signal.aborted) return
       if (useAI && result.source === 'local') refreshCaptureAccess()
       if (!result.tasks.length) { setError(smart.noTaskFoundError); return }
+      const defaultScopePref = reminderScopePref(user.id)
       const mapped = result.tasks.map(task => ({
         ...task, project: target.label || task.project, projectId: target.projectId, shared: target.shared, assigneeId: target.assigneeId,
+        reminderScope: task.reminderScope ?? defaultScopePref,
       }))
       const nextPreview = { ...result, tasks: mapped }
       const analyzed = analyzeDraftBatch(mapped, {
@@ -491,7 +572,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     onShareCandidatesChange={next => { setShareCandidates(next); saveShareCandidatesPref(user.id, next) }} />
   const suggestions = <datalist id={choices}>{options.map((item) => <option key={item} value={item} />)}</datalist>
 
-  if (inline) return <CaptureCards active={active} text={text} changeText={setText} contextText={contextText}
+  if (inline) return <CaptureCards active={active} userId={user.id} text={text} changeText={setText} contextText={contextText}
     clearContext={() => setText(text, {})} manual={manual} access={access} targets={targets}
     canClear={!!(target.day || target.projectId || target.label || target.targetTaskId)}
     pick={(rest, patch) => setText(rest, { ...target, ...patch })}
@@ -501,10 +582,11 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     ready={ready} busy={busy} error={error} preview={preview} reviewed={reviewed}
     shareCandidates={!encrypted && shareCandidates} updateReviewed={updateReviewedItem} selectCandidate={handleSelectCandidate}
     preferences={preferences} parse={parse} save={save} close={close} revise={revise}
-    editor={(task, index, change, remove) => <>{suggestions}<TaskEditor task={task} index={index} choices={choices}
-      change={change} remove={remove} rememberedRules={meteorPrefs.categoryRules} onRememberCategory={handleRememberCategory} /></>} />
+    editor={(task, index, change, remove, onSelectMode, onOpenGuide) => <>{suggestions}<TaskEditor task={task} index={index} userId={user.id} choices={choices}
+      change={change} remove={remove} rememberedRules={meteorPrefs.categoryRules} onRememberCategory={handleRememberCategory}
+      onSelectMode={onSelectMode} onOpenGuide={onOpenGuide} /></>} />
 
-  return <ModalCaptureDialog text={text} setText={setText} setError={setError} preview={preview} busy={busy} ready={ready}
+  return <ModalCaptureDialog userId={user.id} text={text} setText={setText} setError={setError} preview={preview} busy={busy} ready={ready}
     canAI={canAI} privacy={privacy} error={error} choices={choices} suggestions={suggestions} preferences={preferences}
     rememberedRules={meteorPrefs.categoryRules} onRememberCategory={handleRememberCategory}
     parse={parse} save={save} revise={revise} close={close} />

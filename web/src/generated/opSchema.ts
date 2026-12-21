@@ -333,6 +333,12 @@ export interface TaskFields {
    * user-written text, so content (encrypted for E2EE accounts); additive.
    */
   waiting_for?: string
+  /**
+   * Collaborative urgent push state on shared-project tasks (meteor-reminders-and-urgent-push):
+   * compact JSON {"id","by","at"} when editors enable urgent push, "" for ordinary notification.
+   * Never user-written text, so not content; additive.
+   */
+  urgent_push?: string
 }
 
 /**
@@ -636,6 +642,11 @@ export interface ReminderFields {
    * written (internal/push interval.go). Not content.
    */
   repeat_minutes?: number | null
+  /**
+   * Optional device ID restricting local firing to one client (meteor-reminders-and-urgent-push):
+   * empty syncs across eligible devices; non-empty fires only on the matching device. Not content.
+   */
+  only_device?: string
 }
 
 /**
@@ -1630,7 +1641,7 @@ export const OP_DEFAULTS = {
     name: '', color: '#64748b', position: 0, archived: false, parent_id: null, created_at: 0, deleted_at: null, icon: null, description: '', notes_doc: '', workspace_id: null, flow_mode: '', status: '', reusable: false, aisles: false, no_next_action: false, billable: false, desk: false,
   } satisfies Omit<Project, 'id' | '_clock'>,
   task: {
-    title: '', description: '', project_id: null, parent_id: null, priority: 4, due: null, labels: [], position: 0, created_at: 0, completed_at: null, deleted_at: null, estimate_minutes: null, deadline: null, start: null, evening: false, start_time: null, span: false, day_part: null, energy: '', sector: '', flow_mode: '', blocked_by: [], note_mentions: [], rotation: [], recurrence: null, series_id: null, occurrence_date: null, split_from: null, assignee_id: null, section_id: null, ical_extra: null, notes_doc: '', habit: false, skipped: false, habit_tiny: '', habit_anchor: '', habit_graduated_at: null, habit_color: '', habit_target: 0, habit_period: '', habit_amount: 0, habit_step: 1, habit_unit: '', habit_ask: false, tiny: false, reopen_subtasks: false, completed_by: null, origin: null, location: null, sample: false, workspace_id: null, billable: false, billing_text: '', request_status: '', requester: null, schedule_link: '', waiting_for: '', fields: {}, appends: {},
+    title: '', description: '', project_id: null, parent_id: null, priority: 4, due: null, labels: [], position: 0, created_at: 0, completed_at: null, deleted_at: null, estimate_minutes: null, deadline: null, start: null, evening: false, start_time: null, span: false, day_part: null, energy: '', sector: '', flow_mode: '', blocked_by: [], note_mentions: [], rotation: [], recurrence: null, series_id: null, occurrence_date: null, split_from: null, assignee_id: null, section_id: null, ical_extra: null, notes_doc: '', habit: false, skipped: false, habit_tiny: '', habit_anchor: '', habit_graduated_at: null, habit_color: '', habit_target: 0, habit_period: '', habit_amount: 0, habit_step: 1, habit_unit: '', habit_ask: false, tiny: false, reopen_subtasks: false, completed_by: null, origin: null, location: null, sample: false, workspace_id: null, billable: false, billing_text: '', request_status: '', requester: null, schedule_link: '', waiting_for: '', urgent_push: '', fields: {}, appends: {},
   } satisfies Omit<Task, 'id' | '_clock'>,
   section: {
     name: '', project_id: '', position: 0, created_at: 0, deleted_at: null, color: null, icon: null, flow_mode: '', aisle: null,
@@ -1651,7 +1662,7 @@ export const OP_DEFAULTS = {
     name: '', query: '', kind: 'list', group_by: 'project', sort_by: 'due', sort_dir: 'asc', pinned: false, position: 0, color: '#64748b', panels: [], on_drop: null, layout: 'list', show_completed: false, hidden_props: [], row_layout: '', card_notes: false, subtasks: '', created_at: 0, deleted_at: null, workspace_id: null, icon: null, manual_order: [],
   } satisfies Omit<View, 'id' | '_clock'>,
   reminder: {
-    task_id: '', kind: 'relative', offset_minutes: null, fire_at: null, delivered_at: null, dismissed_at: null, created_at: 0, deleted_at: null, radius_m: null, urgent: false, repeat_minutes: null,
+    task_id: '', kind: 'relative', offset_minutes: null, fire_at: null, delivered_at: null, dismissed_at: null, created_at: 0, deleted_at: null, radius_m: null, urgent: false, repeat_minutes: null, only_device: '',
   } satisfies Omit<Reminder, 'id' | '_clock'>,
   comment: {
     task_id: '', parent_id: null, body: '', author_id: '', mentions: [], created_at: 0, edited_at: null, deleted_at: null, guest_name: null, page_id: null, visibility: '', note_id: null, anchor: null, resolved_at: null, reactions: {},

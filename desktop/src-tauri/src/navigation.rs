@@ -68,6 +68,28 @@ pub fn open_login(u: &Url) -> bool {
     crate::authorization::start_state(u).is_some_and(|s| s.starts_with("dt1_")) && open_system(u)
 }
 
+// Hard-coded OS notification settings URI. Never accepts arbitrary caller input.
+#[cfg(target_os = "macos")]
+const NOTIFICATION_SETTINGS_URI: &str = "x-apple.systempreferences:com.apple.preference.notifications";
+#[cfg(target_os = "windows")]
+const NOTIFICATION_SETTINGS_URI: &str = "ms-settings:notifications";
+
+pub fn open_notification_settings() -> bool {
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        Url::parse(NOTIFICATION_SETTINGS_URI).is_ok_and(|u| {
+            std::thread::spawn(move || {
+                let _ = open_system(&u);
+            });
+            true
+        })
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        false
+    }
+}
+
 fn open_system(u: &Url) -> bool {
     #[cfg(target_os = "macos")]
     {
@@ -125,5 +147,15 @@ mod tests {
         ));
         assert!(!external(&"file:///tmp/file".parse().unwrap()));
         assert!(!local(&"https://tauri.localhost.example/".parse().unwrap()));
+    }
+
+    #[test]
+    fn notification_settings_uri_is_valid_and_not_general_external() {
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        {
+            let uri = Url::parse(NOTIFICATION_SETTINGS_URI).expect("hard-coded OS settings URI");
+            assert!(!external(&uri));
+            assert!(!trusted(&uri));
+        }
     }
 }

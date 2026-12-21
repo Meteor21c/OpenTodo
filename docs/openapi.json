@@ -882,6 +882,10 @@
               "null"
             ]
           },
+          "only_device": {
+            "description": "Optional device ID restricting local firing to one client (meteor-reminders-and-urgent-push): empty syncs across eligible devices; non-empty fires only on the matching device. Not content.",
+            "type": "string"
+          },
           "radius_m": {
             "description": "A location reminder's radius in metres, 100 to 5,000 (OpenSpec change location-reminders, design D1): set only on the kinds \"arrive\" and \"leave\", which fire on a phone that enters or leaves the circle around the task's location and never have a fire_at or an offset (reminder_check.go refuses the mixes). Not content: the place is in the task's encrypted location.",
             "type": [
@@ -1305,6 +1309,10 @@
             "type": "boolean"
           },
           "title": {
+            "type": "string"
+          },
+          "urgent_push": {
+            "description": "Collaborative urgent push state on shared-project tasks (meteor-reminders-and-urgent-push): compact JSON {\"id\",\"by\",\"at\"} when editors enable urgent push, \"\" for ordinary notification. Never user-written text, so not content; additive.",
             "type": "string"
           },
           "waiting_for": {
@@ -36599,6 +36607,9 @@
                       "null"
                     ]
                   },
+                  "only_device": {
+                    "type": "string"
+                  },
                   "radius_m": {
                     "description": "A radius in metres.",
                     "type": [
@@ -36821,6 +36832,9 @@
                       "integer",
                       "null"
                     ]
+                  },
+                  "only_device": {
+                    "type": "string"
                   },
                   "radius_m": {
                     "description": "A radius in metres.",
@@ -47297,6 +47311,9 @@
                   "title": {
                     "type": "string"
                   },
+                  "urgent_push": {
+                    "type": "string"
+                  },
                   "waiting_for": {
                     "type": "string"
                   },
@@ -47837,6 +47854,9 @@
                     "type": "boolean"
                   },
                   "title": {
+                    "type": "string"
+                  },
+                  "urgent_push": {
                     "type": "string"
                   },
                   "waiting_for": {

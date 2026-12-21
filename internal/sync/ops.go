@@ -249,6 +249,10 @@ var Schema = map[string]map[string]Field{
 		// External waiting condition such as "导师确认" (meteor-dedup-links-tracking):
 		// user-written text, so content (encrypted for E2EE accounts); additive.
 		"waiting_for": {Kind: kString, Default: `""`, Content: true},
+		// Collaborative urgent push state on shared-project tasks (meteor-reminders-and-urgent-push):
+		// compact JSON {"id","by","at"} when editors enable urgent push, "" for ordinary notification.
+		// Never user-written text, so not content; additive.
+		"urgent_push": {Kind: kString, Default: `""`},
 	},
 	// section: a named, ordered container inside one project (OpenSpec change
 	// board-view). It lives in the sharing scope of its project like a task does;
@@ -472,6 +476,9 @@ var Schema = map[string]map[string]Field{
 		// minutes while its task is open; the firings are derived, never
 		// written (internal/push interval.go). Not content.
 		"repeat_minutes": {Kind: kRepeatMinutes, Default: `null`},
+		// Optional device ID restricting local firing to one client (meteor-reminders-and-urgent-push):
+		// empty syncs across eligible devices; non-empty fires only on the matching device. Not content.
+		"only_device": {Kind: kString, Default: `""`},
 	},
 	// comment: a threaded markdown comment on a task (OpenSpec change
 	// `comments-and-activity`, design D1). It lives in its task's scope; Apply

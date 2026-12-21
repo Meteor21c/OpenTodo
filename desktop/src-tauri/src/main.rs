@@ -272,6 +272,7 @@ async fn desktop_event(window: WebviewWindow, event: Value) -> Result<Value, Str
         "schedule" => publish_schedule(app, event)?,
         "test" => return Ok(json!(native::request_test().await)),
         "preferences" => show_panel(app, "preferences"),
+        "notification-settings" => return Ok(json!(navigation::open_notification_settings())),
         "can-reload" => {
             let safe = safe_to_restart(app);
             let s = state(app);

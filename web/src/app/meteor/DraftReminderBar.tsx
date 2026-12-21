@@ -1,0 +1,223 @@
+// Inline absolute-time reminder and collaborative push controls on Meteor
+// capture review cards (meteor-reminders-and-urgent-push).
+import { useState } from 'react'
+import { viewerZone } from '../../lib/dates'
+import { resolveCaptureReminder } from '../../lib/meteorCapture'
+import { useMeteorPrefs } from '../../lib/meteorPrefs'
+import {
+  defaultCaptureReminderAt,
+  detectDevicePlatform,
+  eligibleUrgentDevices,
+  reminderScopePref,
+  saveReminderScopePref,
+  setDeviceAcceptUrgent,
+  supportsUrgentAlarms,
+  type ReminderMode,
+  type ReminderScope,
+} from '../../lib/meteorReminders'
+import type { CaptureTask } from '../../meteor/parse'
+import { Icon } from '../../ui'
+import { showBulkToast } from '../bulk/toastStore'
+import { navigate } from '../router'
+import release from './release.json'
+import { collabLabels, deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
+
+export function resolveInitialReminderAt(task: CaptureTask, now: number): string {
+  const existing = resolveCaptureReminder(task)
+  if (existing.at) return existing.at
+  if (task.due) {
+    if (task.due.includes('T')) return task.due.slice(0, 16)
+    return `${task.due}T09:00`
+  }
+  return defaultCaptureReminderAt(now, task.zone || viewerZone())
+}
+
+export default function DraftReminderBar({
+  task,
+  userId,
+  now,
+  busy,
+  onChange,
+  onSelectMode,
+  onOpenGuide,
+}: {
+  task: CaptureTask
+  userId: string
+  now: number
+  busy: boolean
+  onChange: (patch: Partial<CaptureTask>) => void
+  onSelectMode: (mode: ReminderMode) => void
+  onOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
+}) {
+  const prefs = useMeteorPrefs()
+  const [enabling, setEnabling] = useState(false)
+  const resolved = resolveCaptureReminder(task)
+  const mode: 'none' | ReminderMode = resolved.at === null ? 'none' : task.urgent ? 'urgent' : 'normal'
+  const scope: ReminderScope = task.reminderScope ?? reminderScopePref(userId)
+  const platform = detectDevicePlatform()
+  const canUrgentHere = supportsUrgentAlarms(platform)
+  const urgentReceivers = eligibleUrgentDevices(prefs)
+  const thisDeviceReady = Object.values(prefs.devices).some((d) => d.platform === platform && d.acceptUrgent)
+
+  const [remDate = '', remTime = ''] = (resolved.at ?? '').split('T')
+
+  function pickMode(next: 'none' | ReminderMode) {
+    if (busy || next === mode) return
+    if (next === 'none') {
+      onChange({ reminderMinutes: null, reminderAt: undefined, urgent: false })
+      return
+    }
+    const at = resolveInitialReminderAt(task, now)
+    onChange({
+      reminderMinutes: null,
+      reminderAt: at,
+      urgent: next === 'urgent',
+      reminderScope: scope,
+    })
+    onSelectMode(next)
+  }
+
+  function pickScope(next: ReminderScope) {
+    if (busy) return
+    saveReminderScopePref(userId, next)
+    onChange({ reminderScope: next })
+  }
+
+  function changeDate(nextDate: string) {
+    if (!nextDate) return
+    const tm = remTime || defaultCaptureReminderAt(now, task.zone || viewerZone()).split('T')[1] || '09:00'
+    onChange({ reminderMinutes: null, reminderAt: `${nextDate}T${tm}` })
+  }
+
+  function changeTime(nextTime: string) {
+    if (!nextTime) return
+    const dt = remDate || defaultCaptureReminderAt(now, task.zone || viewerZone()).split('T')[0]
+    onChange({ reminderMinutes: null, reminderAt: `${dt}T${nextTime}` })
+  }
+
+  async function enableLocalUrgent() {
+    if (enabling || !canUrgentHere) return
+    setEnabling(true)
+    try {
+      await setDeviceAcceptUrgent(userId, true, { platform, appVersion: release.version })
+      showBulkToast(deviceSettingsCopy.enabledToast, null)
+    } finally {
+      setEnabling(false)
+    }
+  }
+
+  return (
+    <div className="mt-rem-bar" data-testid="meteor-draft-reminder">
+      <div className="mt-rem-row">
+        <div className="mt-rem-seg" role="group" aria-label={inlineHints.reminderModeAria}>
+          <button type="button" disabled={busy} aria-pressed={mode === 'none'} onClick={() => pickMode('none')}>
+            {modeLabels.none}
+          </button>
+          <button type="button" disabled={busy} aria-pressed={mode === 'normal'} onClick={() => pickMode('normal')}>
+            <Icon name="bell" size={13} />{modeLabels.normal}
+          </button>
+          <button type="button" disabled={busy} aria-pressed={mode === 'urgent'} className={mode === 'urgent' ? 'is-urgent' : ''} onClick={() => pickMode('urgent')}>
+            <Icon name="alarm-clock" size={13} />{modeLabels.urgent}
+          </button>
+        </div>
+
+        {mode !== 'none' && (
+          <div className="mt-rem-seg" role="group" aria-label={inlineHints.reminderScopeAria}>
+            <button type="button" disabled={busy} aria-pressed={scope === 'device'} onClick={() => pickScope('device')}>
+              {scopeLabels.device}
+            </button>
+            <button type="button" disabled={busy} aria-pressed={scope === 'sync'} onClick={() => pickScope('sync')}>
+              {scopeLabels.sync}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {mode !== 'none' && (
+        <>
+          <div className="mt-rem-inputs">
+            <input
+              type="date"
+              disabled={busy}
+              value={remDate}
+              aria-label={inlineHints.reminderDateAria}
+              onChange={(e) => changeDate(e.target.value)}
+            />
+            <input
+              type="time"
+              disabled={busy}
+              value={remTime}
+              aria-label={inlineHints.reminderTimeAria}
+              onChange={(e) => changeTime(e.target.value)}
+            />
+            <button
+              type="button"
+              className="mt-rem-help"
+              disabled={busy}
+              onClick={() => onOpenGuide('guide', mode)}
+            >
+              <Icon name="circle-help" size={13} />{inlineHints.guideTrigger}
+            </button>
+          </div>
+
+          {mode === 'normal' ? (
+            <p className="mt-rem-hint">
+              {scope === 'device' ? inlineHints.normalDevice : inlineHints.normalSync}
+            </p>
+          ) : scope === 'device' ? (
+            <p className={'mt-rem-hint' + (!canUrgentHere ? ' is-warn' : '')}>
+              {!canUrgentHere
+                ? inlineHints.urgentDeviceWeb
+                : thisDeviceReady
+                  ? inlineHints.urgentDeviceReady
+                  : inlineHints.urgentDeviceAutoOn}
+            </p>
+          ) : urgentReceivers.length > 0 ? (
+            <p className="mt-rem-hint">
+              {inlineHints.urgentSyncTargets(urgentReceivers.map((d) => d.name).join('、'))}
+            </p>
+          ) : (
+            <div className="mt-rem-warn" role="status">
+              <span>{inlineHints.urgentSyncEmpty}</span>
+              <span className="mt-rem-warn-acts">
+                {canUrgentHere && (
+                  <button type="button" disabled={busy || enabling} onClick={() => void enableLocalUrgent()}>
+                    {inlineHints.enableHere}
+                  </button>
+                )}
+                <button type="button" disabled={busy} onClick={() => navigate({ view: 'settings', section: 'notifications', page: 'push' })}>
+                  {inlineHints.openSettings}
+                </button>
+              </span>
+            </div>
+          )}
+        </>
+      )}
+
+      {task.shared && (
+        <div className="mt-rem-collab" data-testid="meteor-draft-collab-push">
+          <span className="mt-rem-collab-label"><Icon name="users" size={13} />{collabLabels.heading}</span>
+          <div className="mt-rem-seg" role="group" aria-label={collabLabels.heading}>
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={!task.collabUrgentPush}
+              onClick={() => onChange({ collabUrgentPush: false })}
+            >
+              {collabLabels.normal}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={!!task.collabUrgentPush}
+              className={task.collabUrgentPush ? 'is-urgent' : ''}
+              onClick={() => onChange({ collabUrgentPush: true })}
+            >
+              <Icon name="alarm-clock" size={13} />{collabLabels.urgent}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

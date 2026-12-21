@@ -11,7 +11,7 @@ import { uuid } from './ids'
 import { LOCAL_ERRORS } from './localErrors'
 
 /** A time reminder may repeat every 15 to 1,440 minutes until its task is completed (repeating-reminders); null stops it. */
-type Repeat = { repeat_minutes?: number | null }
+type Repeat = { repeat_minutes?: number | null; urgent?: boolean; only_device?: string }
 
 export type ReminderInput =
   | ({ kind: 'relative'; offset_minutes: number } & Repeat)
@@ -59,12 +59,16 @@ export async function addReminder(taskId: string, input: ReminderInput, now = Da
   const id = uuid()
   const { radius_m, ...shape } = shapeOf(input, task)
   const repeat = 'repeat_minutes' in input ? checkRepeat(input.repeat_minutes) : null
+  const urgent = 'urgent' in input && input.urgent === true
+  const onlyDevice = 'only_device' in input && typeof input.only_device === 'string' ? input.only_device.trim() : ''
   await mutate('reminder', id, {
     task_id: taskId,
     ...shape,
     // Only a location reminder writes a radius; the others keep the field's default.
     ...(radius_m != null ? { radius_m } : {}),
     ...(repeat != null ? { repeat_minutes: repeat } : {}),
+    ...(urgent ? { urgent: true } : {}),
+    ...(onlyDevice ? { only_device: onlyDevice } : {}),
     delivered_at: null,
     dismissed_at: null,
     created_at: now,

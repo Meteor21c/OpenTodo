@@ -5,8 +5,10 @@
 // the same popover editor as the panel's facet parts (Facets.tsx), anchored to the
 // row, and writes the same operation; a fact picked from Add shows its row while its
 // editor is open.
-import type { ReactNode } from 'react'
+import { Suspense, type ReactNode } from 'react'
 import { t } from '../../lib/i18n'
+import { lazy } from '../../lib/lazy'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 import { Icon } from '../../ui'
 import { LabelChip } from '../LabelPicker'
 import { LocationPreview } from '../locations/LocationPreview'
@@ -14,6 +16,8 @@ import { AddFactMenu } from './AddFactMenu'
 import { PartEditor, type PropertiesProps } from './Facets'
 import { type Fact, useTaskFacts } from './useTaskFacts'
 import { RotationLine } from './RotationLine'
+
+const CollabUrgentToggle = lazy(() => import('../meteor/CollabUrgentToggle'))
 
 export function TaskFacts({ attachTo, ...props }: PropertiesProps & { attachTo?: string }) {
   const { task, readOnly, userId } = props
@@ -72,6 +76,7 @@ export function TaskFacts({ attachTo, ...props }: PropertiesProps & { attachTo?:
       {(detailed.length > 0 || shownLocation) && group(t('Details'), 'details', <>{detailed.map(withTurns(row, (n) => <RotationLine key={n} as="div" className="ps-[7rem]" task={task} userId={userId} />))}<LocationPreview shown={shownLocation} /></>)}
       {labelsShown && group(t('Labels'), 'labels', labelRow)}
       {placed.length > 0 && group(t('Project'), 'where', placed.map(row))}
+      {isMeteorStableBuild() && <Suspense fallback={null}><CollabUrgentToggle task={task} readOnly={readOnly} /></Suspense>}
       {!readOnly && <div className="-ms-1.5"><AddFactMenu groups={offers} onPick={add} attachTo={attachTo} /></div>}
       {editor}
     </section>

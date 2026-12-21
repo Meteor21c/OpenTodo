@@ -208,6 +208,7 @@
       "fire_at",
       "kind",
       "offset_minutes",
+      "only_device",
       "radius_m",
       "repeat_minutes",
       "task_id",
@@ -324,6 +325,7 @@
       "start_time",
       "tiny",
       "title",
+      "urgent_push",
       "waiting_for",
       "workspace_id"
     ],

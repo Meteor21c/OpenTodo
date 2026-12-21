@@ -15,6 +15,18 @@ export interface TrackingMute {
   sig: string
 }
 
+export type MeteorDevicePlatform = 'mac' | 'windows' | 'ios' | 'android' | 'web'
+
+export interface MeteorDeviceRecord {
+  id: string
+  platform: MeteorDevicePlatform
+  name: string
+  customName?: boolean
+  acceptUrgent: boolean
+  appVersion: string
+  lastSyncedAt: number
+}
+
 export interface MeteorSchedulePrefs {
   weekendDefault: WeekendPolicy
   deferThreshold: number
@@ -23,6 +35,8 @@ export interface MeteorSchedulePrefs {
   categoryRules: Record<string, string>
   /** Task ID -> mute record. */
   muted: Record<string, TrackingMute>
+  /** Synced personal client directory for urgent alarm opt-in and naming. */
+  devices: Record<string, MeteorDeviceRecord>
 }
 
 export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
@@ -31,11 +45,47 @@ export const DEFAULT_METEOR_PREFS: MeteorSchedulePrefs = {
   deadlineLeadDays: 3,
   categoryRules: {},
   muted: {},
+  devices: {},
 }
 
 const MAX_RULES = 50
 const MAX_MUTES = 100
+const MAX_DEVICES = 12
 const ISO_DAY = /^\d{4}-\d\d-\d\d$/
+const PLATFORMS = new Set<MeteorDevicePlatform>(['mac', 'windows', 'ios', 'android', 'web'])
+
+function validPlatform(value: unknown): MeteorDevicePlatform {
+  return typeof value === 'string' && PLATFORMS.has(value as MeteorDevicePlatform) ? (value as MeteorDevicePlatform) : 'web'
+}
+
+function cleanDevices(raw: unknown): Record<string, MeteorDeviceRecord> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const entries: MeteorDeviceRecord[] = []
+  for (const [id, item] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanId = id.trim().slice(0, 80)
+    if (!cleanId || !item || typeof item !== 'object' || Array.isArray(item)) continue
+    const rec = item as Partial<MeteorDeviceRecord>
+    const platform = validPlatform(rec.platform)
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 48) : ''
+    const appVersion = typeof rec.appVersion === 'string' ? rec.appVersion.trim().slice(0, 32) : ''
+    const lastSyncedAt = typeof rec.lastSyncedAt === 'number' && Number.isFinite(rec.lastSyncedAt) && rec.lastSyncedAt > 0
+      ? Math.trunc(rec.lastSyncedAt) : 0
+    if (!name) continue
+    entries.push({
+      id: cleanId,
+      platform,
+      name,
+      ...(rec.customName === true ? { customName: true } : {}),
+      acceptUrgent: platform !== 'web' && rec.acceptUrgent === true,
+      appVersion,
+      lastSyncedAt,
+    })
+  }
+  entries.sort((a, b) => b.lastSyncedAt - a.lastSyncedAt || a.id.localeCompare(b.id))
+  const out: Record<string, MeteorDeviceRecord> = {}
+  for (const entry of entries.slice(0, MAX_DEVICES)) out[entry.id] = entry
+  return out
+}
 
 function clampInt(value: unknown, fallback: number, min: number, max: number): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max ? value : fallback
@@ -48,12 +98,12 @@ function validWeekend(value: unknown): WeekendPolicy {
 export function readMeteorPrefs(row?: Pick<UserPrefs, 'meteor_prefs'> | null): MeteorSchedulePrefs {
   const raw = row?.meteor_prefs
   if (typeof raw !== 'string' || !raw.trim()) {
-    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {} }
+    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {} }
   }
   try {
     const parsed = JSON.parse(raw) as Partial<MeteorSchedulePrefs> | null
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {} }
+      return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {} }
     }
     const categoryRules: Record<string, string> = {}
     if (parsed.categoryRules && typeof parsed.categoryRules === 'object' && !Array.isArray(parsed.categoryRules)) {
@@ -78,19 +128,25 @@ export function readMeteorPrefs(row?: Pick<UserPrefs, 'meteor_prefs'> | null): M
       deadlineLeadDays: clampInt(parsed.deadlineLeadDays, DEFAULT_METEOR_PREFS.deadlineLeadDays, 1, 14),
       categoryRules,
       muted,
+      devices: cleanDevices(parsed.devices),
     }
   } catch {
-    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {} }
+    return { ...DEFAULT_METEOR_PREFS, categoryRules: {}, muted: {}, devices: {} }
   }
 }
 
-export function serializeMeteorPrefs(prefs: MeteorSchedulePrefs): string {
+export type MeteorSchedulePrefsInput = Omit<MeteorSchedulePrefs, 'devices'> & {
+  devices?: Record<string, MeteorDeviceRecord>
+}
+
+export function serializeMeteorPrefs(prefs: MeteorSchedulePrefsInput): string {
   const clean: MeteorSchedulePrefs = {
     weekendDefault: validWeekend(prefs.weekendDefault),
     deferThreshold: clampInt(prefs.deferThreshold, DEFAULT_METEOR_PREFS.deferThreshold, 2, 10),
     deadlineLeadDays: clampInt(prefs.deadlineLeadDays, DEFAULT_METEOR_PREFS.deadlineLeadDays, 1, 14),
     categoryRules: {},
     muted: {},
+    devices: cleanDevices(prefs.devices ?? {}),
   }
   for (const [k, v] of Object.entries(prefs.categoryRules)) {
     const key = k.trim().slice(0, 32)
@@ -107,14 +163,15 @@ export function serializeMeteorPrefs(prefs: MeteorSchedulePrefs): string {
     clean.deferThreshold === DEFAULT_METEOR_PREFS.deferThreshold &&
     clean.deadlineLeadDays === DEFAULT_METEOR_PREFS.deadlineLeadDays &&
     Object.keys(clean.categoryRules).length === 0 &&
-    Object.keys(clean.muted).length === 0
+    Object.keys(clean.muted).length === 0 &&
+    Object.keys(clean.devices).length === 0
   ) {
     return ''
   }
   return JSON.stringify(clean)
 }
 
-export async function writeMeteorPrefs(next: MeteorSchedulePrefs): Promise<void> {
+export async function writeMeteorPrefs(next: MeteorSchedulePrefsInput): Promise<void> {
   await mutate('user_prefs', USER_PREFS_ID, { meteor_prefs: serializeMeteorPrefs(next) })
 }
 

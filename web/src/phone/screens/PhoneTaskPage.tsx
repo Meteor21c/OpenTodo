@@ -28,6 +28,9 @@ import { TaskActionsMenu } from '../../app/task-detail/TaskActionsMenu'
 import { ReadOnlyNote, TaskRelations } from '../../app/task-detail/TaskHead'
 import { TaskNotes } from '../../app/task-detail/TaskNotes'
 import { lazy } from '../../lib/lazy'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
+
+const CollabUrgentToggle = lazy(() => import('../../app/meteor/CollabUrgentToggle'))
 import type { TaskPageViewProps } from '../../app/task-detail/taskPageProps'
 import { type TaskDetailModel, useTaskDetail } from '../../app/task-detail/useTaskDetail'
 import { type Fact, useTaskFacts } from '../../app/task-detail/useTaskFacts'
@@ -143,7 +146,7 @@ function Body({ m, task, viewer, readOnly, locked, root, facts: props, nav, onBa
             <TaskNotes task={task} readOnly={locked} outline="auto" />
           </div>
         )}
-        extra={<><RotationLine as="div" className="px-1" task={task} userId={userId} /><LocationPreview shown={f.shownLocation} /></>}
+        extra={<><RotationLine as="div" className="px-1" task={task} userId={userId} /><LocationPreview shown={f.shownLocation} />{isMeteorStableBuild() && <Suspense fallback={null}><CollabUrgentToggle task={task} readOnly={readOnly} /></Suspense>}</>}
         rest={(
           <div className="min-w-0 space-y-4" data-task-rest>
             <FieldsGroup task={task} readOnly={locked} />

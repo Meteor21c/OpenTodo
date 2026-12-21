@@ -46,6 +46,9 @@ import { requesterOf, requestStatusName, requestStatusOf } from '../../lib/reque
 import { useTaskTracked } from '../../lib/timeEntries'
 import { trackedText } from '../../lib/time'
 import { showTaskDialog } from './taskDialogs'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
+
+const CollabUrgentToggle = lazy(() => import('../meteor/CollabUrgentToggle'))
 
 export const PRIORITIES: { p: Priority; cls: string }[] = [
   // Priority colours come from the p1–p4 tokens (borders, 3:1); the labels use the
@@ -183,6 +186,7 @@ export function Facets(props: PropertiesProps) {
       {facets.who.length > 0 && line('who', 'users', t('Who'), facets.who)}
       <RotationLine task={task} userId={userId} />
       <LocationPreview shown={shownLocation} />
+      {isMeteorStableBuild() && <Suspense fallback={null}><CollabUrgentToggle task={task} readOnly={readOnly} /></Suspense>}
       {!readOnly && <AddMenu task={task} userId={userId} m={m} />}
       {!readOnly && pe.open && (
         <PartEditor id={pe.open} props={props} m={m} anchor={pe.anchor} segment={pe.segment} onSegment={pe.setSegment} onClose={pe.close} />

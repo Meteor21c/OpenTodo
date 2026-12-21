@@ -1067,7 +1067,7 @@ export async function planTaskParent(id: string, parentId: string | null): Promi
  * tombstones are new. `section_id` is deliberately absent: every copy lands in a
  * different project, and changing a task's project clears its section (board-view).
  */
-// blocked_by and schedule_link task references stay behind: links live in one sharing scope (task-dependencies D5, meteor-dedup-links-tracking).
+// blocked_by, schedule_link task references and urgent_push stay behind: links and team pushes live in one sharing scope (task-dependencies D5, meteor-dedup-links-tracking, meteor-reminders-and-urgent-push).
 const COPY_FIELDS = ['title', 'description', 'notes_doc', 'priority', 'due', 'labels', 'estimate_minutes', 'deadline', 'start', 'evening', 'span', 'day_part', 'energy', 'sector', 'recurrence', 'series_id', 'assignee_id', 'completed_at', 'completed_by', 'position', 'created_at', 'origin', 'waiting_for'] as const
 
 /**

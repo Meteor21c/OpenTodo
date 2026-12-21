@@ -1,5 +1,7 @@
 import { Icon, type IconName, StatusIndicator, toneForHue } from '../ui'
-import { type ReactNode, useEffect, useState } from 'react'
+import { type ReactNode, Suspense, useEffect, useState } from 'react'
+import { lazy } from '../lib/lazy'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 import { Button } from '../ui'
 import { Notice } from '../ui'
 import { SettingRow, SettingsSection } from '../ui'
@@ -21,6 +23,8 @@ import { useSettingsPending } from './settingsPending'
 import { messageOf } from '../lib/errorText'
 import { relativeTime } from '../lib/dates'
 
+const ReminderDeviceSection = lazy(() => import('./meteor/ReminderDeviceSection'))
+
 /**
  * Settings → Notifications (OpenSpec change `reminders`): per device, enable or
  * disable web push, include task titles in pushes, and check delivery with a
@@ -28,8 +32,9 @@ import { relativeTime } from '../lib/dates'
  */
 export function NotificationsSettings() {
   // In a native shell with reminders, notifications go through the app, never a push subscription (native-shells).
-  if (shellHas('reminders')) return <ShellNotifications />
-  return <PushNotificationsSettings />
+  const body = shellHas('reminders') ? <ShellNotifications /> : <PushNotificationsSettings />
+  if (!isMeteorStableBuild()) return body
+  return <>{body}<Suspense fallback={null}><ReminderDeviceSection /></Suspense></>
 }
 
 function PushNotificationsSettings() {

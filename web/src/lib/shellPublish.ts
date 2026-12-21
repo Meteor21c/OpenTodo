@@ -28,6 +28,7 @@ import { othersTasksShown, upcomingStartsWithToday } from './userPrefs'
 import { dayPartsOn } from './dayParts'
 import { orderRank } from './viewOrder'
 import { dueReminders, heldAway, inQuietProject, type ProjectLink } from './reminderWatcher'
+import { readReminderDeliveryPolicy, shouldDeliverReminderOnDevice, type ReminderDeliveryPolicy } from './meteorReminderFilter'
 import { nextFireAt } from './repeatReminder'
 import { syncQuickAddReply } from './shellQuickAdd'
 import { currentUserId } from './sharing'
@@ -62,11 +63,12 @@ const DEBOUNCE_MS = 500
  * The reminders the shell should schedule: live, not dismissed, firing in the next 7
  * days, on an open task outside any trashed or archived project (OpenSpec `reminders`).
  */
-export function shellReminders(reminders: readonly Reminder[], tasks: readonly Task[], now: number, opts: { titles: boolean; encrypted: boolean; away?: string }, projects: readonly ProjectLink[] = []): ShellReminder[] {
+export function shellReminders(reminders: readonly Reminder[], tasks: readonly Task[], now: number, opts: { titles: boolean; encrypted: boolean; away?: string; policy?: ReminderDeliveryPolicy }, projects: readonly ProjectLink[] = []): ShellReminder[] {
   const byId = new Map(tasks.map((task) => [task.id, task]))
   const projectById = new Map(projects.map((p) => [p.id, p]))
   const out: ShellReminder[] = []
   for (const stored of reminders) {
+    if (!shouldDeliverReminderOnDevice(stored, opts.policy)) continue
     // A repeating task left open reminds again on its next occurrence day (missed-occurrence-reminders),
     // a repeating reminder at its next interval (repeating-reminders).
     const next = stored.fire_at != null && stored.fire_at < now ? nextFireAt(stored, byId.get(stored.task_id), now) : null
@@ -473,16 +475,16 @@ export async function publishReminders(now = Date.now()): Promise<ShellPermissio
   const enc = encryptionSnapshot()
   const on = await shellNotificationsEnabled()
   if (!on || (enc.enabled && !enc.unlocked)) return scheduleReminders([])
-  const [reminders, tasks, projects, titles, prefs] = await Promise.all([db.reminders.toArray(), db.tasks.toArray(), db.projects.toArray(), shellTitlesEnabled(), db.userPrefs.get('me')])
+  const [reminders, tasks, projects, titles, prefs, policy] = await Promise.all([db.reminders.toArray(), db.tasks.toArray(), db.projects.toArray(), shellTitlesEnabled(), db.userPrefs.get('me'), readReminderDeliveryPolicy()])
   // A kept subtask fires no reminder (keep-open-subtasks D3).
   const eligible = withoutKept(tasks)
-  const list = shellReminders(reminders, eligible, now, { titles, encrypted: enc.enabled, away: prefs?.away }, projects)
+  const list = shellReminders(reminders, eligible, now, { titles, encrypted: enc.enabled, away: prefs?.away, policy }, projects)
   // The desktop may be showing an alarm for a firing that has just left the
   // future schedule. Keep that window only while this exact firing is live.
   const desktop = typeof window !== 'undefined' && window.meteorDesktop
   if (desktop && shell()?.platform === 'desktop') {
     const active = dueReminders(reminders, new Map(eligible.map(t => [t.id, t])), now, {},
-      new Map(projects.map(p => [p.id, p])), prefs?.away)
+      new Map(projects.map(p => [p.id, p])), prefs?.away, policy)
       .filter(d => d.reminder.fire_at! > now - 60 * 60 * 1000)
       .map(({ reminder: r, task }) => ({ id: r.id, taskId: task.id, fireAt: r.fire_at,
         urgent: r.urgent === true, ...(titles && !enc.enabled ? { title: task.title.slice(0, 256) } : {}) }))

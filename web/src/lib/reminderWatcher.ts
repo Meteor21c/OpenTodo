@@ -7,6 +7,7 @@ import Dexie, { type ObservabilitySet } from 'dexie'
 import { quietOn } from './away'
 import { logicalDay } from './dates'
 import { db, getMeta, setMeta } from './db'
+import { readReminderDeliveryPolicy, shouldDeliverReminderOnDevice, type ReminderDeliveryPolicy } from './meteorReminderFilter'
 import { isDue } from './reminderTime'
 import { withRepeat } from './repeatReminder'
 import type { Project, Reminder, Task } from './types'
@@ -69,9 +70,11 @@ export function dueReminders(
   shown: ShownSet = {},
   projects: Map<string, ProjectLink> = new Map(),
   away = '',
+  policy?: ReminderDeliveryPolicy,
 ): DueReminder[] {
   const out: DueReminder[] = []
   for (const stored of reminders) {
+    if (!shouldDeliverReminderOnDevice(stored, policy)) continue
     const task = tasks.get(stored.task_id)
     // A repeating task left open fires again on each later occurrence day (missed-occurrence-reminders),
     // a repeating reminder every interval (repeating-reminders).
@@ -102,8 +105,12 @@ export async function checkReminders(now = Date.now()): Promise<DueReminder[]> {
   if ([...tasks.values()].some((t) => t.project_id)) {
     for (const p of await db.projects.toArray()) projects.set(p.id, p)
   }
-  const prefs = await db.userPrefs.get(USER_PREFS_ID)
-  return dueReminders(reminders, tasks, now, await getMeta<ShownSet>(SHOWN_KEY, {}), projects, prefs?.away ?? '')
+  const [prefs, shown, policy] = await Promise.all([
+    db.userPrefs.get(USER_PREFS_ID),
+    getMeta<ShownSet>(SHOWN_KEY, {}),
+    readReminderDeliveryPolicy(),
+  ])
+  return dueReminders(reminders, tasks, now, shown, projects, prefs?.away ?? '', policy)
 }
 
 /** Record that this device showed a reminder for its current firing time. */

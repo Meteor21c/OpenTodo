@@ -1,30 +1,35 @@
 import * as words from './messages'
 import * as smart from './smartMessages'
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { composing } from '../../lib/composeKey'
+import { lazy } from '../../lib/lazy'
 import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
 import { instantToLocalDue } from '../../lib/dates'
 import { categoryColor, compactDate, dayIndex, relativeDay, weekNames } from '../../lib/meteorAgenda'
-import { captureDue, captureError } from '../../lib/meteorCapture'
+import { captureDue, captureError, resolveCaptureReminder } from '../../lib/meteorCapture'
 import type { MatchSnapshot, ReviewedDraft } from '../../lib/meteorMatch'
+import { dismissReminderGuide, needsReminderGuide, type ReminderMode } from '../../lib/meteorReminders'
 import type { Destination, Editing } from '../../lib/meteorReview'
-import { relativeFireAt } from '../../lib/reminderTime'
 import { useMinuteNow } from '../../lib/timeEntries'
 import type { CaptureTask } from '../../meteor/parse'
 import { Icon, Tooltip, TruncatedText } from '../../ui'
 import { navigate } from '../router'
 import { connectionRoute } from './connection'
 import { refreshCaptureAccess, type useCaptureAccess } from './useCaptureAccess'
+import DraftReminderBar from './DraftReminderBar'
 import { Orb, PhoneSheet } from './Elements'
 import { ReschedulePreviewList } from './ReschedulePreview'
 import { TargetList, useTargetMenu } from './TargetMenu'
 import type { Target } from './targets'
+
+const ReminderGuideModal = lazy(() => import('./ReminderGuideModal'))
 
 const example = '明天下午三点开题汇报，提前半小时用闹钟提醒我带上电脑。\n明晚七点半去游泳。'
 const timing = /(提前\s*[零〇一二两三四五六七八九十百半个\d]+\s*(?:分钟|小时|钟头|天|刻钟|分)|大后天|今天|明天|后天|明晚|今晚|明早|今早|(?:下下|下|本|这)?(?:周|星期)[一二三四五六日天]|(?:凌晨|早上|上午|中午|下午|傍晚|晚上)?[零〇一二两三四五六七八九十\d]{1,3}(?:点(?:半|一刻|三刻|[零一二三四五六七八九十\d]+分?)?|[:：]\d{2}))/g
 
 type Props = {
   active: boolean
+  userId: string
   minimised: boolean; setMinimised: (value: boolean) => void
   canClear: boolean; targets: { projects: Target[]; labels: Target[] }; pick: (rest: string, patch: Destination) => void
   contextText: string; clearContext: () => void; discard: () => void
@@ -40,7 +45,14 @@ type Props = {
   updateReviewed: (index: number, updater: (item: ReviewedDraft) => ReviewedDraft) => void
   selectCandidate: (index: number, candidate: MatchSnapshot, noteMode?: 'append' | 'replace') => void
   revise: (tasks: CaptureTask[]) => void
-  editor: (task: CaptureTask, i: number, change: (p: Partial<CaptureTask>) => void, remove: () => void) => ReactNode
+  editor: (
+    task: CaptureTask,
+    i: number,
+    change: (p: Partial<CaptureTask>) => void,
+    remove: () => void,
+    onSelectMode: (mode: ReminderMode) => void,
+    onOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void,
+  ) => ReactNode
 }
 
 function formatCandidateTime(dueText: string): string {
@@ -49,22 +61,139 @@ function formatCandidateTime(dueText: string): string {
   return time ? compactDate(date) + ' ' + time : compactDate(date)
 }
 
+function DraftRelationActions({
+  item,
+  busy,
+  editableTarget,
+  skipped,
+  edit,
+  onUpdate,
+  onSelectCandidate,
+}: {
+  item: ReviewedDraft
+  busy: boolean
+  editableTarget: MatchSnapshot | undefined
+  skipped: boolean
+  edit: () => void
+  onUpdate: (updater: (cur: ReviewedDraft) => ReviewedDraft) => void
+  onSelectCandidate: (candidate: MatchSnapshot, noteMode?: 'append' | 'replace') => void
+}) {
+  return (
+    <div className="mt-draft-actions">
+      {item.relation === 'duplicate' && (
+        <div className="mt-chip-row">
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
+            {smart.actionSkipDuplicate}
+          </button>
+          {editableTarget && (
+            <button type="button" className="mt-chip" aria-pressed={item.action === 'update'} disabled={busy}
+              onClick={() => onSelectCandidate(editableTarget)}>
+              {smart.actionUseUpdate}
+            </button>
+          )}
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
+            {smart.actionCreateAnyway}
+          </button>
+        </div>
+      )}
+      {item.relation === 'update' && (
+        <div className="mt-chip-row">
+          {editableTarget && (
+            <button type="button" className="mt-chip" aria-pressed={item.action === 'update'} disabled={busy}
+              onClick={() => onSelectCandidate(editableTarget)}>
+              {smart.actionUseUpdate}
+            </button>
+          )}
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
+            {smart.actionCreateNew}
+          </button>
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
+            {smart.actionSkip}
+          </button>
+        </div>
+      )}
+      {item.relation === 'related' && (
+        <div className="mt-chip-row">
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'related'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'related' }))}>
+            {smart.actionRelatedNew}
+          </button>
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
+            {smart.actionPlainNew}
+          </button>
+          {editableTarget && (
+            <button type="button" className="mt-chip" aria-pressed={item.action === 'update'} disabled={busy}
+              onClick={() => onSelectCandidate(editableTarget)}>
+              {smart.actionUseUpdate}
+            </button>
+          )}
+        </div>
+      )}
+      {item.relation === 'conflict' && (
+        <div className="mt-chip-row">
+          <button type="button" className="mt-chip" disabled={busy} onClick={edit}>
+            {smart.actionChangeTime}
+          </button>
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
+            {smart.actionKeepBoth}
+          </button>
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
+            {smart.actionSkip}
+          </button>
+        </div>
+      )}
+      {item.relation === 'ambiguous' && (
+        <div className="mt-chip-row">
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
+            {smart.actionCreateNew}
+          </button>
+          <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
+            {smart.actionSkip}
+          </button>
+          <button type="button" className="mt-chip" disabled={busy}
+            onClick={() => onUpdate(cur => ({ ...cur, action: 'resolve' }))}>
+            {smart.relationLabels.ambiguous}
+          </button>
+        </div>
+      )}
+      {skipped && <span className="mt-skip-note">{smart.skippedHint}</span>}
+    </div>
+  )
+}
+
 function Draft({
   item,
   index,
+  userId,
   edit,
   now,
   busy,
   onUpdate,
   onSelectCandidate,
+  onPatchTask,
+  onSelectMode,
+  onOpenGuide,
 }: {
   item: ReviewedDraft
   index: number
+  userId: string
   edit: () => void
   now: number
   busy: boolean
   onUpdate: (updater: (cur: ReviewedDraft) => ReviewedDraft) => void
   onSelectCandidate: (candidate: MatchSnapshot, noteMode?: 'append' | 'replace') => void
+  onPatchTask: (patch: Partial<CaptureTask>) => void
+  onSelectMode: (mode: ReminderMode) => void
+  onOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
 }) {
   const { task } = item
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
@@ -74,9 +203,9 @@ function Draft({
   const today = instantToLocalDue(now, due?.tz).date
   const name = due ? relativeDay(due.date, today) + '（周' + weekNames[dayIndex(due.date)] + '）' : words.noTime
   const dueTime = due?.time ?? ''
-  const lead = task.reminderMinutes
-  const ms = lead === null || error ? null : relativeFireAt(due, -lead)
-  const fire = ms !== null ? instantToLocalDue(ms, due?.tz) : null
+  const resolved = resolveCaptureReminder(task)
+  const ms = error ? null : resolved.ms
+  const fire = ms !== null ? instantToLocalDue(ms, due?.tz ?? task.zone) : null
   const showExtras = item.relation !== 'new'
   const skipped = item.action === 'skip'
   const editableTarget = item.matchedSnapshot && !item.matchedSnapshot.readOnly ? item.matchedSnapshot : undefined
@@ -91,7 +220,7 @@ function Draft({
 
   return (
     <div
-      className={'mt-draft-card' + (skipped ? ' is-skipped' : '') + (showExtras ? ' has-relation' : '')}
+      className={'mt-draft-card has-controls' + (skipped ? ' is-skipped' : '') + (showExtras ? ' has-relation' : '')}
       data-relation={item.relation}
       data-action={item.action}
       data-draft-index={index}
@@ -122,14 +251,25 @@ function Draft({
           </span>}
           {fire && <span className={'mt-draft-info' + (task.urgent ? ' mt-urgent' : '')}>
             <Icon name={task.urgent ? 'alarm-clock' : 'bell'} size={15} />
-            {fire.date !== due?.date ? compactDate(fire.date) + ' ' : ''}{fire.time} {task.urgent ? smart.alarmShort : smart.notifyShort}
-            {' · ' + words.leadTime(lead ?? 0)}</span>}
-          {lead === null && <span className="mt-draft-note"><Icon name="bell" size={14} />{words.noReminder}</span>}
+            {fire.date !== due?.date ? compactDate(fire.date) + ' ' : ''}{fire.time} {task.urgent ? smart.alarmShort : smart.notifyShort}</span>}
+          {!fire && <span className="mt-draft-note"><Icon name="bell" size={14} />{words.noReminder}</span>}
           {task.notes && <span className="mt-draft-note"><Icon name="pencil" size={14} />{task.notes}</span>}
           {ms !== null && ms <= now && <span className="mt-late">{words.pastReminder}</span>}
           {error && <span className="mt-late">{error}</span>}
         </span><span className="mt-draft-arrow"><Icon name="chevron-right" size={16} /></span>
       </button>
+
+      {!skipped && item.action !== 'resolve' && (
+        <DraftReminderBar
+          task={task}
+          userId={userId}
+          now={now}
+          busy={busy}
+          onChange={onPatchTask}
+          onSelectMode={onSelectMode}
+          onOpenGuide={onOpenGuide}
+        />
+      )}
 
       {item.action === 'update' && item.diffs.length > 0 && (
         <div className="mt-diff-box" data-testid="meteor-diff-box">
@@ -206,94 +346,15 @@ function Draft({
       )}
 
       {showExtras && item.action !== 'resolve' && (
-        <div className="mt-draft-actions">
-          {item.relation === 'duplicate' && (
-            <div className="mt-chip-row">
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
-                {smart.actionSkipDuplicate}
-              </button>
-              {editableTarget && (
-                <button type="button" className="mt-chip" aria-pressed={item.action === 'update'} disabled={busy}
-                  onClick={() => onSelectCandidate(editableTarget)}>
-                  {smart.actionUseUpdate}
-                </button>
-              )}
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
-                {smart.actionCreateAnyway}
-              </button>
-            </div>
-          )}
-          {item.relation === 'update' && (
-            <div className="mt-chip-row">
-              {editableTarget && (
-                <button type="button" className="mt-chip" aria-pressed={item.action === 'update'} disabled={busy}
-                  onClick={() => onSelectCandidate(editableTarget)}>
-                  {smart.actionUseUpdate}
-                </button>
-              )}
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
-                {smart.actionCreateNew}
-              </button>
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
-                {smart.actionSkip}
-              </button>
-            </div>
-          )}
-          {item.relation === 'related' && (
-            <div className="mt-chip-row">
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'related'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'related' }))}>
-                {smart.actionRelatedNew}
-              </button>
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
-                {smart.actionPlainNew}
-              </button>
-              {editableTarget && (
-                <button type="button" className="mt-chip" aria-pressed={item.action === 'update'} disabled={busy}
-                  onClick={() => onSelectCandidate(editableTarget)}>
-                  {smart.actionUseUpdate}
-                </button>
-              )}
-            </div>
-          )}
-          {item.relation === 'conflict' && (
-            <div className="mt-chip-row">
-              <button type="button" className="mt-chip" disabled={busy} onClick={edit}>
-                {smart.actionChangeTime}
-              </button>
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
-                {smart.actionKeepBoth}
-              </button>
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
-                {smart.actionSkip}
-              </button>
-            </div>
-          )}
-          {item.relation === 'ambiguous' && (
-            <div className="mt-chip-row">
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'create'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'create' }))}>
-                {smart.actionCreateNew}
-              </button>
-              <button type="button" className="mt-chip" aria-pressed={item.action === 'skip'} disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'skip' }))}>
-                {smart.actionSkip}
-              </button>
-              <button type="button" className="mt-chip" disabled={busy}
-                onClick={() => onUpdate(cur => ({ ...cur, action: 'resolve' }))}>
-                {smart.relationLabels.ambiguous}
-              </button>
-            </div>
-          )}
-          {skipped && <span className="mt-skip-note">{smart.skippedHint}</span>}
-        </div>
+        <DraftRelationActions
+          item={item}
+          busy={busy}
+          editableTarget={editableTarget}
+          skipped={skipped}
+          edit={edit}
+          onUpdate={onUpdate}
+          onSelectCandidate={onSelectCandidate}
+        />
       )}
     </div>
   )
@@ -308,20 +369,28 @@ function fitInput(field: HTMLTextAreaElement) {
   field.scrollTop = field.selectionEnd === field.value.length ? field.scrollHeight : top
 }
 
-export default function CaptureCards({ active, text, changeText, preferences, access, ready, busy, error, parse, save, minimised, setMinimised,
+export default function CaptureCards({ active, userId, text, changeText, preferences, access, ready, busy, error, parse, save, minimised, setMinimised,
   close, preview, reviewed, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, clearContext, canClear, targets, pick }: Props) {
   const { available: canAI, access: state, choice, choose, privacy, label } = access
   const reviewing = !!preview
   const now = useMinuteNow(reviewing)
   const input = useRef<HTMLTextAreaElement>(null)
   const [options, setOptions] = useState<'options' | 'consent' | 'enable' | 'discard' | 'targets' | null>(null)
+  const [guideModal, setGuideModal] = useState<{ view: 'guide' | 'tutorial'; mode?: ReminderMode } | null>(null)
   const menu = useTargetMenu(text, targets, pick)
   const tasks = preview?.tasks ?? []
   const useAI = canAI && choice === 'ai'
   const consenting = options === 'consent' || options === 'enable'
   const needsConnection = state === 'connect' || state === 'check'
   const checking = state === 'loading'
-  const hasAlarm = tasks.some(t => t.urgent && t.reminderMinutes !== null)
+  const hasAlarm = tasks.some(t => t.urgent && (t.reminderMinutes !== null || !!t.reminderAt?.trim()))
+
+  function handleSelectReminderMode(mode: ReminderMode) {
+    if (needsReminderGuide(userId, mode)) setGuideModal({ view: 'guide', mode })
+  }
+  function handleOpenGuide(view: 'guide' | 'tutorial', mode?: ReminderMode) {
+    setGuideModal({ view, mode })
+  }
 
   const readyItems = reviewed.filter(r => r.action !== 'skip' && r.action !== 'resolve')
   const unresolvedCount = reviewed.filter(r => r.action === 'resolve').length
@@ -475,7 +544,9 @@ export default function CaptureCards({ active, text, changeText, preferences, ac
       testId="meteor-capture" onClose={back} onEscape={back} dismissable={!busy} footer={actions}>
       {editing ? <div className="mt-edit">{editor(editing.task, editing.index,
         patch => setEditing({ ...editing, task: { ...editing.task, ...patch } }),
-        () => { revise(tasks.filter((_, i) => i !== editing.index)); setEditing(null); if (tasks.length === 1) enter() })}</div> :
+        () => { revise(tasks.filter((_, i) => i !== editing.index)); setEditing(null); if (tasks.length === 1) enter() },
+        handleSelectReminderMode,
+        handleOpenGuide)}</div> :
         <>
           <div className="mt-inputzone">
             <div className="mt-annotated" tabIndex={-1} data-autofocus="">{text.split(timing).map((s, i) => i % 2 ?
@@ -496,11 +567,15 @@ export default function CaptureCards({ active, text, changeText, preferences, ac
               key={item.id}
               item={item}
               index={index}
+              userId={userId}
               now={now}
               busy={!!busy}
               edit={() => setEditing({ index, task: item.task })}
               onUpdate={updater => updateReviewed(index, updater)}
               onSelectCandidate={(cand, mode) => selectCandidate(index, cand, mode)}
+              onPatchTask={patch => revise(tasks.map((t, i) => i === index ? { ...t, ...patch } : t))}
+              onSelectMode={handleSelectReminderMode}
+              onOpenGuide={handleOpenGuide}
             />
           ))}</div>
           {tasks.some(t => t.shared) && <p className="mt-note">{words.visibleHint}</p>}
@@ -508,5 +583,17 @@ export default function CaptureCards({ active, text, changeText, preferences, ac
         </>}
       {error && <p className="mt-late" role="alert">{error}</p>}
     </PhoneSheet>}
+    {guideModal && (
+      <Suspense fallback={null}>
+        <ReminderGuideModal
+          initialView={guideModal.view}
+          mode={guideModal.mode}
+          onClose={(permanently) => {
+            if (guideModal.view === 'guide' && guideModal.mode) dismissReminderGuide(userId, guideModal.mode, permanently)
+            setGuideModal(null)
+          }}
+        />
+      </Suspense>
+    )}
   </>
 }

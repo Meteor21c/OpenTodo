@@ -33,8 +33,14 @@ export interface CaptureTask {
   projectId?: string
   assigneeId?: string
   shared?: boolean
-  /** Minutes BEFORE the due time. Null disables reminders. */
+  /** Minutes BEFORE the due time. Null disables reminders unless `reminderAt` is set. */
   reminderMinutes: number | null
+  /** Explicit absolute reminder civil time YYYY-MM-DDTHH:mm in `zone` (meteor-reminders-and-urgent-push). */
+  reminderAt?: string
+  /** Delivery scope for this reminder: local client only or sync to eligible devices. */
+  reminderScope?: 'device' | 'sync'
+  /** Shared-project collaborative urgent push flag chosen at creation/review. */
+  collabUrgentPush?: boolean
   urgent: boolean
   /** Optional waiting condition text such as "导师确认". */
   waitingFor?: string
@@ -57,6 +63,9 @@ export function validDraft(value: unknown): value is CaptureTask {
   return !!t && typeof t.title === 'string' && typeof t.notes === 'string' && typeof t.project === 'string' &&
     typeof t.due === 'string' && (t.deadline === undefined || typeof t.deadline === 'string') &&
     (t.reminderMinutes === null || Number.isInteger(t.reminderMinutes)) && typeof t.urgent === 'boolean' &&
+    (t.reminderAt === undefined || typeof t.reminderAt === 'string') &&
+    (t.reminderScope === undefined || t.reminderScope === 'device' || t.reminderScope === 'sync') &&
+    (t.collabUrgentPush === undefined || typeof t.collabUrgentPush === 'boolean') &&
     (t.projectId === undefined || typeof t.projectId === 'string') && (t.assigneeId === undefined || typeof t.assigneeId === 'string') &&
     (t.shared === undefined || typeof t.shared === 'boolean') && (t.zone === undefined || typeof t.zone === 'string') &&
     (t.waitingFor === undefined || typeof t.waitingFor === 'string') &&

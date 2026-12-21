@@ -255,8 +255,8 @@
   --ok-bg:light-dark(#e7f6ee,#1d3d33);
 }
 .meteor-ui .mt-draft-card{display:flex;flex-direction:column;min-width:0}
-.meteor-ui .mt-draft-card.has-relation{background:var(--base);border-radius:19px;box-shadow:0 1px 3px #07112f08,0 3px 12px #07112f03;overflow:hidden}
-.meteor-ui .mt-draft-card.has-relation .mt-draft{border-radius:0;box-shadow:none;background:transparent}
+.meteor-ui .mt-draft-card.has-relation,.meteor-ui .mt-draft-card.has-controls{background:var(--base);border-radius:19px;box-shadow:0 1px 3px #07112f08,0 3px 12px #07112f03;overflow:hidden}
+.meteor-ui .mt-draft-card.has-relation .mt-draft,.meteor-ui .mt-draft-card.has-controls .mt-draft{border-radius:0;box-shadow:none;background:transparent}
 .meteor-ui .mt-draft-card.is-skipped .mt-draft{opacity:.56}
 .meteor-ui .mt-rel-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 15px 4px}
 .meteor-ui .mt-rel-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:7px;font-size:11.5px;font-weight:580;line-height:1.3;flex:none;background:var(--tone);color:var(--soft)}
@@ -336,13 +336,33 @@
 .meteor-ui .mt-rule-del{margin-left:auto;display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:var(--soft)}
 .meteor-ui .mt-rule-form{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 
+/* R23: Inline absolute-time reminder & collaborative urgent push strip on draft cards */
+.meteor-ui .mt-rem-bar{padding:8px 14px 12px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:8px;min-width:0}
+.meteor-ui .mt-rem-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px}
+.meteor-ui .mt-rem-seg{display:inline-flex;align-items:center;gap:2px;padding:2px;border-radius:10px;background:var(--tone);border:1px solid var(--hair);max-width:100%;flex-wrap:wrap}
+.meteor-ui .mt-rem-seg button{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:28px;padding:3px 9px;border-radius:8px;font-size:12px;font-weight:520;color:var(--soft);white-space:nowrap;transition:background .14s,color .14s}
+.meteor-ui .mt-rem-seg button[aria-pressed=true]{background:var(--base);color:var(--fg);font-weight:600;box-shadow:0 1px 2px #0001}
+.meteor-ui .mt-rem-seg button[aria-pressed=true].is-urgent{background:var(--solid);color:#fff}
+.meteor-ui .mt-rem-inputs{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.meteor-ui .mt-rem-inputs input{min-height:32px;padding:4px 8px;border-radius:9px;border:1px solid var(--hair);background:var(--tone);color:var(--fg);font-size:12.5px;font-variant-numeric:tabular-nums;min-width:0}
+.meteor-ui .mt-rem-help{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:4px 9px;border-radius:9px;font-size:12px;font-weight:540;color:var(--blue);background:var(--tint);margin-left:auto;white-space:nowrap}
+.meteor-ui .mt-rem-hint{margin:0;font-size:11.5px;line-height:1.45;color:var(--soft);overflow-wrap:anywhere}
+.meteor-ui .mt-rem-hint.is-warn{color:var(--warn-fg)}
+.meteor-ui .mt-rem-warn{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-line);color:var(--warn-fg);font-size:11.5px;line-height:1.45}
+.meteor-ui .mt-rem-warn-acts{display:flex;flex-wrap:wrap;gap:6px}
+.meteor-ui .mt-rem-warn-acts button{min-height:28px;padding:3px 10px;border-radius:8px;background:var(--base);color:var(--warn-fg);font-size:12px;font-weight:600;border:1px solid var(--warn-line)}
+.meteor-ui .mt-rem-collab{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px dashed var(--hair)}
+.meteor-ui .mt-rem-collab-label{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:560;color:var(--soft)}
+
 @media(hover:hover){
   .meteor-ui .mt-row-act:hover,.meteor-ui .mt-rule-del:hover{background:var(--tint);color:var(--blue)}
-  .meteor-ui .mt-chip:enabled:hover,.meteor-ui .mt-pick-btn:enabled:hover,.meteor-ui .mt-weekend-btn:enabled:hover{filter:brightness(.96)}
+  .meteor-ui .mt-chip:enabled:hover,.meteor-ui .mt-pick-btn:enabled:hover,.meteor-ui .mt-weekend-btn:enabled:hover,.meteor-ui .mt-rem-help:enabled:hover,.meteor-ui .mt-rem-warn-acts button:enabled:hover{filter:brightness(.96)}
 }
 @media(pointer:coarse),(max-width:47.999rem){
   .meteor-ui .mt-row-act{width:44px;height:44px}
   .meteor-ui .mt-chip,.meteor-ui .mt-weekend-btn{min-height:44px;padding:8px 12px}
+  .meteor-ui .mt-rem-seg button{min-height:36px;padding:6px 10px}
+  .meteor-ui .mt-rem-inputs input,.meteor-ui .mt-rem-help,.meteor-ui .mt-rem-warn-acts button{min-height:38px}
   .meteor-ui .mt-rule-del{width:44px;height:44px}
   .meteor-ui .mt-cascade-row{grid-template-columns:24px minmax(0,1fr);align-items:start}
   .meteor-ui .mt-cascade-val{grid-column:2/-1;align-items:flex-start}

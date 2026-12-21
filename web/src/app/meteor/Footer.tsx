@@ -14,6 +14,7 @@ import { destinations, useDestinations } from './navigation'
 import * as words from './messages'
 
 const DesktopSession = lazy(() => import('./DesktopSession'))
+const ReminderSyncHost = lazy(() => import('./ReminderSyncHost'))
 
 export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   route: Route; user: User; hideTabs: boolean; hideEntry: boolean; manual: () => void
@@ -48,6 +49,7 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   const entry = writable && !hideEntry && route.view !== 'notes' && route.view !== 'task'
   return <footer ref={footer} className="meteor-ui mt-footer" data-meteor-mode={theme.mode} style={meteorStyle(theme)}>
     {window.meteorDesktop?.protocol === 1 && <Suspense fallback={null}><DesktopSession user={user} /></Suspense>}
+    <Suspense fallback={null}><ReminderSyncHost user={user} /></Suspense>
     {key && <div hidden={!entry} className="mt-entry-wrap" onMouseDownCapture={event => {
       // Keep the field focused until the button's click. Hiding the software
       // keyboard and restoring tabs on mousedown can move the hit target.

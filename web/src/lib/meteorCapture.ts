@@ -2,7 +2,7 @@
 // label, never a project: a model must not choose who gets to see these tasks.
 import type { CaptureTask } from '../meteor/parse'
 import type { ProposedChange } from './assistantTypes'
-import { addDaysISO, dueFromView, isKnownZone } from './dates'
+import { addDaysISO, dueFromView, instantToLocalDue, isKnownZone } from './dates'
 import { db } from './db'
 import { MAX_DEFAULT_OFFSET } from './defaultReminder'
 import { MAX_BLOCKED_BY, reaches } from './dependencies'
@@ -11,7 +11,17 @@ import { uuid } from './ids'
 import { labelKey, LABEL_PALETTE } from './labels'
 import { readScheduleLink, serializeScheduleLink, wouldAnchorCycle, type ScheduleLink } from './meteorLinks'
 import type { ReviewedDraft } from './meteorMatch'
-import { planNewTasks, type NewTaskInput } from './ops'
+import {
+  createUrgentPush,
+  detectDevicePlatform,
+  markUrgentSeen,
+  parseAbsoluteReminderAt,
+  readUrgentPush,
+  setDeviceAcceptUrgent,
+  supportsUrgentAlarms,
+} from './meteorReminders'
+import { getDeviceId, planNewTasks, type NewTaskInput } from './ops'
+import { relativeFireAt } from './reminderTime'
 import { isReusable } from './reusable'
 import { seriesDateRefusal } from './seriesDates'
 import { assignableIn, canEditTask, currentUserId, membershipMap, scopeOf } from './sharing'
@@ -66,12 +76,40 @@ export function captureDue(value: string, zone = CAPTURE_ZONE): Due | null {
   return { date, time, tz: zone }
 }
 
+export interface ResolvedCaptureReminder {
+  at: string | null
+  ms: number | null
+  absolute: boolean
+}
+
+/** Resolve the concrete wall-clock date/time and epoch instant for a capture draft's reminder. */
+export function resolveCaptureReminder(t: CaptureTask): ResolvedCaptureReminder {
+  const zone = t.zone || CAPTURE_ZONE
+  if (typeof t.reminderAt === 'string' && t.reminderAt.trim()) {
+    const ms = parseAbsoluteReminderAt(t.reminderAt.trim(), zone)
+    return { at: t.reminderAt.trim(), ms, absolute: true }
+  }
+  if (t.reminderMinutes !== null && validOffset(t.reminderMinutes)) {
+    const due = captureDue(t.due, zone)
+    const ms = relativeFireAt(due, -t.reminderMinutes)
+    if (ms !== null) {
+      const local = instantToLocalDue(ms, due?.tz ?? zone)
+      return { at: `${local.date}T${local.time ?? '09:00'}`, ms, absolute: false }
+    }
+  }
+  return { at: null, ms: null, absolute: false }
+}
+
 export function captureError(t: CaptureTask): string {
   if (!t.title.trim()) return '请填写事项名称。'
   if (t.due && !captureDue(t.due, t.zone)) return '请检查日期、时间和时区。'
   if (t.deadline && (t.deadline.length !== 10 || !captureDue(t.deadline))) return '请检查截止日期。'
   if (t.assigneeId && !t.projectId) return '请先选择共享项目。'
   if (t.project.trim().length > 48) return '分类名称最多 48 个字符。'
+  if (typeof t.reminderAt === 'string' && t.reminderAt.trim()) {
+    if (parseAbsoluteReminderAt(t.reminderAt.trim(), t.zone || CAPTURE_ZONE) === null) return '请检查提醒日期和时间。'
+    return ''
+  }
   if (!validOffset(t.reminderMinutes)) return '提醒需提前 0 至 525600 个整分钟。'
   if (t.reminderMinutes !== null && !t.due) return '请选择日期，或取消提醒。'
   return ''
@@ -132,15 +170,19 @@ async function planCaptureCreates(
   memberships: Map<string, Membership>,
   labelIds: LabelResolver,
   now: number,
+  deviceId: string,
+  me: string | null,
   refToTaskId?: ReadonlyMap<string, string>,
-): Promise<{ createdIds: string[]; createChanges: ProposedChange[] }> {
-  if (!readyCreates.length) return { createdIds: [], createChanges: [] }
+): Promise<{ createdIds: string[]; createChanges: ProposedChange[]; createdUrgents: Array<{ id: string; fireAt: number }> }> {
+  if (!readyCreates.length) return { createdIds: [], createChanges: [], createdUrgents: [] }
   const inputs: NewTaskInput[] = readyCreates.map(({ item }) => {
     const t = item.task
+    const hasAbsolute = typeof t.reminderAt === 'string' && !!t.reminderAt.trim()
     return {
       title: t.title.trim(), description: t.notes.trim(), due: captureDue(t.due, t.zone),
       deadline: t.deadline || null, project_id: t.projectId || null, assignee_id: t.assigneeId || null,
-      labels: labelIds(t), reminders: t.reminderMinutes === null ? [] : [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }],
+      labels: labelIds(t),
+      reminders: hasAbsolute || t.reminderMinutes === null ? [] : [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }],
     }
   })
   const planned = await planNewTasks(inputs, await preferredPlacement())
@@ -148,7 +190,11 @@ async function planCaptureCreates(
   readyCreates.forEach(({ idx }, pos) => batchIdxToId.set(idx, planned.ids[pos]))
   readyUpdates.forEach(({ idx, item }) => { if (item.matchedTaskId) batchIdxToId.set(idx, item.matchedTaskId) })
 
-  const urgent = new Set(planned.ids.filter((_, pos) => readyCreates[pos].item.task.urgent && readyCreates[pos].item.task.reminderMinutes !== null))
+  const urgentByTask = new Set(planned.ids.filter((_, pos) => {
+    const t = readyCreates[pos].item.task
+    return t.urgent && (t.reminderMinutes !== null || !!(t.reminderAt && t.reminderAt.trim()))
+  }))
+  const localOnlyByTask = new Set(planned.ids.filter((_, pos) => readyCreates[pos].item.task.reminderScope === 'device'))
   const newTaskMap = new Map<string, Task>(byId)
   readyCreates.forEach(({ item }, pos) => {
     const id = planned.ids[pos]
@@ -169,8 +215,16 @@ async function planCaptureCreates(
   }
 
   const createChanges: ProposedChange[] = []
+  const createdUrgents: Array<{ id: string; fireAt: number }> = []
   for (const c of planned.changes) {
-    if (c.entity === 'reminder' && urgent.has(String(c.patch.task_id))) c.patch.urgent = true
+    if (c.entity === 'reminder') {
+      const tid = String(c.patch.task_id)
+      if (urgentByTask.has(tid)) {
+        c.patch.urgent = true
+        if (typeof c.patch.fire_at === 'number') createdUrgents.push({ id: c.entityId, fireAt: c.patch.fire_at })
+      }
+      if (localOnlyByTask.has(tid) && deviceId) c.patch.only_device = deviceId
+    }
     if (c.entity === 'task') {
       const pos = planned.ids.indexOf(c.entityId)
       if (pos >= 0) {
@@ -178,6 +232,7 @@ async function planCaptureCreates(
         const t = item.task
         const selfScope = scopeOf(t.projectId ?? null, memberships)
         if (t.waitingFor?.trim()) c.patch.waiting_for = t.waitingFor.trim().slice(0, 80)
+        if (t.shared && t.collabUrgentPush && me) c.patch.urgent_push = createUrgentPush(me, now)
 
         const link: ScheduleLink = {}
         if (t.fixedDate) link.fixed = true
@@ -221,7 +276,36 @@ async function planCaptureCreates(
     }
     createChanges.push({ ...c, create: true })
   }
-  return { createdIds: planned.ids, createChanges }
+
+  // Append explicit absolute reminders edited/enabled in capture review (works with or without a due date).
+  readyCreates.forEach(({ item }, pos) => {
+    const t = item.task
+    if (!t.reminderAt?.trim()) return
+    const fireAt = parseAbsoluteReminderAt(t.reminderAt.trim(), t.zone || CAPTURE_ZONE)
+    if (fireAt === null) return
+    const remId = uuid()
+    const taskId = planned.ids[pos]
+    createChanges.push({
+      entity: 'reminder',
+      entityId: remId,
+      create: true,
+      patch: {
+        task_id: taskId,
+        kind: 'absolute',
+        offset_minutes: null,
+        fire_at: fireAt,
+        delivered_at: null,
+        dismissed_at: null,
+        created_at: now,
+        deleted_at: null,
+        ...(t.urgent ? { urgent: true } : {}),
+        ...(t.reminderScope === 'device' && deviceId ? { only_device: deviceId } : {}),
+      },
+    })
+    if (t.urgent) createdUrgents.push({ id: remId, fireAt })
+  })
+
+  return { createdIds: planned.ids, createChanges, createdUrgents }
 }
 
 async function planCaptureUpdates(
@@ -229,8 +313,12 @@ async function planCaptureUpdates(
   byId: ReadonlyMap<string, Task>,
   memberships: Map<string, Membership>,
   labelIds: LabelResolver,
-): Promise<{ updateChanges: ProposedChange[]; cascaded: number }> {
+  now: number,
+  deviceId: string,
+  me: string | null,
+): Promise<{ updateChanges: ProposedChange[]; cascaded: number; updatedUrgents: Array<{ id: string; fireAt: number }> }> {
   const updateChanges: ProposedChange[] = []
+  const updatedUrgents: Array<{ id: string; fireAt: number }> = []
   let cascaded = 0
   const touchedTaskIds = new Set<string>()
 
@@ -257,9 +345,38 @@ async function planCaptureUpdates(
     if (t.fixedDate && !readScheduleLink(live).fixed) {
       patch.schedule_link = serializeScheduleLink({ ...readScheduleLink(live), fixed: true }, live.id)
     }
+    if (live.project_id && memberships.has(live.project_id) && t.collabUrgentPush !== undefined && me) {
+      const hadPush = !!readUrgentPush(live)
+      if (t.collabUrgentPush && !hadPush) patch.urgent_push = createUrgentPush(me, now)
+      else if (!t.collabUrgentPush && hadPush) patch.urgent_push = ''
+    }
     if (Object.keys(patch).length) {
       updateChanges.push({ entity: 'task', entityId: live.id, patch })
       touchedTaskIds.add(live.id)
+    }
+    if (t.reminderAt?.trim()) {
+      const fireAt = parseAbsoluteReminderAt(t.reminderAt.trim(), t.zone || CAPTURE_ZONE)
+      if (fireAt !== null) {
+        const remId = uuid()
+        updateChanges.push({
+          entity: 'reminder',
+          entityId: remId,
+          create: true,
+          patch: {
+            task_id: live.id,
+            kind: 'absolute',
+            offset_minutes: null,
+            fire_at: fireAt,
+            delivered_at: null,
+            dismissed_at: null,
+            created_at: now,
+            deleted_at: null,
+            ...(t.urgent ? { urgent: true } : {}),
+            ...(t.reminderScope === 'device' && deviceId ? { only_device: deviceId } : {}),
+          },
+        })
+        if (t.urgent) updatedUrgents.push({ id: remId, fireAt })
+      }
     }
 
     if (item.reschedulePreview) {
@@ -282,7 +399,7 @@ async function planCaptureUpdates(
       }
     }
   }
-  return { updateChanges, cascaded }
+  return { updateChanges, cascaded, updatedUrgents }
 }
 
 /**
@@ -347,8 +464,10 @@ export async function applyCapturePlan(
     return [id]
   }
 
-  const { createdIds, createChanges } = await planCaptureCreates(readyCreates, readyUpdates, byId, memberships, labelIds, now, refToTaskId)
-  const { updateChanges, cascaded } = await planCaptureUpdates(readyUpdates, byId, memberships, labelIds)
+  const deviceId = await getDeviceId()
+  const me = await currentUserId()
+  const { createdIds, createChanges, createdUrgents } = await planCaptureCreates(readyCreates, readyUpdates, byId, memberships, labelIds, now, deviceId, me, refToTaskId)
+  const { updateChanges, cascaded, updatedUrgents } = await planCaptureUpdates(readyUpdates, byId, memberships, labelIds, now, deviceId, me)
   const allChanges: ProposedChange[] = [...labels, ...createChanges, ...updateChanges]
   if (!allChanges.length) {
     return { ids: createdIds, created: 0, updated: 0, cascaded: 0, remaining, label: '事项无变动', undoId: null }
@@ -361,5 +480,11 @@ export async function applyCapturePlan(
   const label = '已' + parts.join('，') + '事项'
 
   const entry = await applyBatch(allChanges, { source: 'bulk', label, remindersReviewed: readyUpdates.length === 0 })
+  const allUrgents = [...createdUrgents, ...updatedUrgents]
+  if (me && allUrgents.length) markUrgentSeen(me, allUrgents)
+  const hasLocalOnlyUrgent = allTasksForCheck.some(t => t.urgent && t.reminderScope === 'device' && (t.reminderMinutes !== null || !!t.reminderAt?.trim()))
+  if (me && hasLocalOnlyUrgent && supportsUrgentAlarms(detectDevicePlatform())) {
+    await setDeviceAcceptUrgent(me, true).catch(() => undefined)
+  }
   return { ids: createdIds, created: readyCreates.length, updated: readyUpdates.length, cascaded, remaining, label, undoId: entry?.id ?? null }
 }

@@ -2636,6 +2636,7 @@
         "id": "string",
         "kind": "reminder_kind",
         "offset_minutes": "offset_minutes",
+        "only_device": "string",
         "radius_m": "radius",
         "repeat_minutes": "repeat_minutes",
         "task_id": "id",
@@ -2752,6 +2753,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "urgent_push": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       },
@@ -3935,6 +3937,7 @@
       "fire_at": "instant",
       "kind": "reminder_kind",
       "offset_minutes": "offset_minutes",
+      "only_device": "string",
       "radius_m": "radius",
       "repeat_minutes": "repeat_minutes",
       "task_id": "id",
@@ -4051,6 +4054,7 @@
       "start_time": "nullable_clock",
       "tiny": "bool",
       "title": "string",
+      "urgent_push": "string",
       "waiting_for": "string",
       "workspace_id": "nullable_string"
     },
@@ -6910,6 +6914,7 @@
         "reminders[].id": "string",
         "reminders[].kind": "reminder_kind",
         "reminders[].offset_minutes": "offset_minutes",
+        "reminders[].only_device": "string",
         "reminders[].radius_m": "radius",
         "reminders[].repeat_minutes": "repeat_minutes",
         "reminders[].task_id": "id",
@@ -6927,6 +6932,7 @@
         "id": "string",
         "kind": "reminder_kind",
         "offset_minutes": "offset_minutes",
+        "only_device": "string",
         "radius_m": "radius",
         "repeat_minutes": "repeat_minutes",
         "task_id": "id",
@@ -7653,6 +7659,7 @@
         "tasks[].start_time": "nullable_clock",
         "tasks[].tiny": "bool",
         "tasks[].title": "string",
+        "tasks[].urgent_push": "string",
         "tasks[].waiting_for": "string",
         "tasks[].workspace_id": "nullable_string"
       }
@@ -7719,6 +7726,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "urgent_push": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
@@ -8966,6 +8974,7 @@
         "fire_at": "instant?",
         "kind": "reminder_kind?",
         "offset_minutes": "offset_minutes?",
+        "only_device": "string?",
         "radius_m": "radius?",
         "repeat_minutes": "repeat_minutes?",
         "task_id": "id?",
@@ -8980,6 +8989,7 @@
         "id": "string",
         "kind": "reminder_kind",
         "offset_minutes": "offset_minutes",
+        "only_device": "string",
         "radius_m": "radius",
         "repeat_minutes": "repeat_minutes",
         "task_id": "id",
@@ -9095,6 +9105,7 @@
         "start_time": "nullable_clock?",
         "tiny": "bool?",
         "title": "string?",
+        "urgent_push": "string?",
         "waiting_for": "string?",
         "workspace_id": "nullable_string?"
       },
@@ -9158,6 +9169,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "urgent_push": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       }
@@ -11814,6 +11826,7 @@
         "fire_at": "instant?",
         "kind": "reminder_kind?",
         "offset_minutes": "offset_minutes?",
+        "only_device": "string?",
         "radius_m": "radius?",
         "repeat_minutes": "repeat_minutes?",
         "task_id": "id",
@@ -11828,6 +11841,7 @@
         "id": "string",
         "kind": "reminder_kind",
         "offset_minutes": "offset_minutes",
+        "only_device": "string",
         "radius_m": "radius",
         "repeat_minutes": "repeat_minutes",
         "task_id": "id",
@@ -12491,6 +12505,7 @@
         "start_time": "nullable_clock?",
         "tiny": "bool?",
         "title": "string?",
+        "urgent_push": "string?",
         "waiting_for": "string?",
         "workspace_id": "nullable_string?"
       },
@@ -12554,6 +12569,7 @@
         "start_time": "nullable_clock",
         "tiny": "bool",
         "title": "string",
+        "urgent_push": "string",
         "waiting_for": "string",
         "workspace_id": "nullable_string"
       }

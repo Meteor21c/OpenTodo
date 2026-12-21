@@ -112,7 +112,7 @@
 }
 
 /* One responsive frame for the agenda, native task views and account pages. */
-body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-detail-for]){
+body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-overlay-exit],[data-detail-for]){
   --mt-gutter:max(clamp(25px,4vw,70px),calc((100% - 900px) / 2));
   --ot-font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue","Microsoft YaHei",sans-serif;
   --ot-canvas:light-dark(#fcfdff,#111318);
@@ -127,6 +127,7 @@ body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-det
   --ot-muted:light-dark(#626c80,#b0b9ca);
   --ot-faint:light-dark(#67748a,#a4aec1);
   --ot-accent:var(--mt-accent,#1871ee);
+  --ot-focus:var(--ot-accent);
   --ot-accent-text:light-dark(color-mix(in srgb,var(--ot-accent) 85%,black),color-mix(in srgb,var(--ot-accent) 58%,white));
   --ot-accent-soft:color-mix(in srgb,var(--ot-accent) 10%,var(--ot-canvas));
   --ot-accent-soft-text:var(--ot-accent-text);
