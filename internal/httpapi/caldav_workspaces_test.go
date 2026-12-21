@@ -93,7 +93,7 @@ func TestCalDAVInboxNameFollowsLanguage(t *testing.T) {
 		t.Fatalf("inbox rename: %s", body)
 	}
 	e.syncOps("devA", rop("l2", "user_prefs", "me", "language", "zh", 2))
-	has(listing(), "收件箱")
+	has(listing(), "待安排")
 	e.syncOps("devA", rop("l3", "user_prefs", "me", "language", "system", 3))
 	has(listing("Accept-Language", "it"), "In arrivo")
 }

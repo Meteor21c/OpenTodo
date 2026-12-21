@@ -90,6 +90,7 @@ func TestHabitsRouteRefusals(t *testing.T) {
 
 func TestHabitsRouteAgentToken(t *testing.T) {
 	e, _, secret, c := agentReady(t)
+	e.now.Freeze(time.Date(2026, 10, 12, 12, 0, 0, 0, time.Local))
 	resp, out := e.do("POST", "/api/v1/tasks", map[string]any{"title": "Walk", "due": map[string]any{"date": localToday(e.now.Now())}, "recurrence": "every day", "habit": true})
 	e.mustStatus(resp, 201, out)
 	walk := out["id"].(string)
