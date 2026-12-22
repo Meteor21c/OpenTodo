@@ -118,9 +118,14 @@ h3 {font-size:14px;font-weight:600}
 .draft .bar:first-child {margin:0;align-items:flex-start}
 .settings {padding:0 14px}
 .settings-row {gap:16px;justify-content:space-between;min-height:58px;padding:11px 0}
+.settings-row>div {flex:1;min-width:0}
 .settings-row h3 {font-weight:525}
 .settings-row p,.settings-row small {color:var(--soft);font-size:12px;margin-top:3px;line-height:1.5}
 .settings-row .row,.settings-row>button {flex:none}
+.update-track {margin-top:7px;height:5px;border-radius:999px;background:var(--muted);overflow:hidden;position:relative}
+.update-fill {height:100%;border-radius:inherit;background:var(--button);transition:width .16s ease}
+.update-fill.indeterminate {width:36%;animation:update-slide 1.15s ease-in-out infinite}
+@keyframes update-slide {0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
 .shortcut {width:auto;min-width:105px;font-size:13px;font-weight:550;letter-spacing:.35px}
 .shortcut:focus {background:var(--tint)}
 .settings+section {margin-top:12px}

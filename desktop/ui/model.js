@@ -69,3 +69,20 @@ export function accentColors(value, dark) {
   }
   return {text:readable(dark),button:readable(false)}
 }
+export function formatUpdateProgress(progress) {
+  if (!progress) return {button:'准备更新…',detail:'正在准备下载更新…',percent:null}
+  const mb = n => (n / 1048576).toFixed(1) + ' MB'
+  const downloaded = Math.max(0, Number(progress.downloaded) || 0)
+  const total = Number(progress.total) > 0 ? Number(progress.total) : 0
+  if (progress.stage === 'checking') return {button:'核对版本…',detail:'正在核对版本信息…',percent:null}
+  if (progress.stage === 'verifying') return {button:'验签中…',detail:'下载完成，正在核验数字签名…',percent:100}
+  if (progress.stage === 'installing') return {button:'安装中…',detail:'验签通过，正在安装并重启…',percent:100}
+  const prefix = progress.source === 'backup'
+    ? '备用线路下载中'
+    : progress.fallback ? '下载中（已启用备用线路）' : '下载中'
+  if (total > 0) {
+    const percent = Math.min(99, Math.max(0, Math.round((downloaded / total) * 100)))
+    return {button:'下载中 ' + percent + '%',detail:prefix + ' ' + percent + '%（' + mb(downloaded) + ' / ' + mb(total) + '）',percent}
+  }
+  return {button:'下载中…',detail:downloaded > 0 ? prefix + '（已下载 ' + mb(downloaded) + '）' : prefix + '…',percent:null}
+}

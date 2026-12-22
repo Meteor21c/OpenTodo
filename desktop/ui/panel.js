@@ -1,4 +1,4 @@
-import { clean as h, chord, displayKey, composing, dayName, reminderText, applyEdit, classify, targetQuery, suggestions, accentColors } from './model.js'
+import { clean as h, chord, displayKey, composing, dayName, reminderText, applyEdit, classify, targetQuery, suggestions, accentColors, formatUpdateProgress } from './model.js'
 import { icon } from './icons.js'
 
 const root = document.querySelector('#panel')
@@ -13,7 +13,7 @@ const mark = '<span class="mark">' + icon('mark') + '</span>'
 const msg = text => '<p class="warning">' + h(text) + '</p>'
 const fresh = () => ({text:'',target:'',label:'',local:false,preview:null,edit:-1,fields:null,picker:'',error:''})
 let draft = fresh(), host = {}, state, page = 'capture', beforeSettings = 'agenda', recording = false
-let selected = 0, ringing, actionId = 0, pending = null, messageTimer, closeTimer, lastHeight = 0, prefsBusy = false, switching = false
+let selected = 0, ringing, actionId = 0, pending = null, messageTimer, closeTimer, lastHeight = 0, prefsBusy = false, switching = false, updateProgress = null
 const bridge = (action, data = {}) => {
   if (pending) return
   const request = (alertView ? 'alert-' : 'panel-') + ++actionId
@@ -191,13 +191,24 @@ function preferences() {
   const label = recording?'按下组合键…':displayKey(host.shortcut,host.mac)
   const signed = host.permission===1
   const status = !host.mac?(signed?'运行时通过 Windows 通知中心提醒。':'通知中心不可用，日程运行时将弹窗提醒。'):signed?'已允许系统通知。':host.permission===-1?'系统通知已关闭，请在系统设置中允许流星日程。':'首次发送时需要允许系统通知。'
+  const progress = switching ? formatUpdateProgress(updateProgress) : null
+  const updateDetail = progress ? progress.detail : (host.next ? (host.updateError ? '发现桌面新版 ' + host.next + ' · ' + host.updateError : '发现桌面新版 ' + host.next) : host.updateText || '桌面客户端')
+  const updateControl = host.next
+    ? button('install', progress ? progress.button : '更新并重启', 'primary', switching ? 'disabled' : '')
+    : button('check', '检查更新', 'text-action')
+  const updateBar = progress
+    ? '<div class="update-track" role="progressbar" aria-valuemin="0" aria-valuemax="100"' +
+      (progress.percent === null ? '' : ' aria-valuenow="' + progress.percent + '"') +
+      '><div class="update-fill' + (progress.percent === null ? ' indeterminate' : '') + '"' +
+      (progress.percent === null ? '' : ' style="width:' + progress.percent + '%"') + '></div></div>'
+    : ''
   return heading('桌面偏好设置',{back:true})+
     '<section class="surface settings">'+row('全局快捷录入',recording?'按 Esc 取消。':host.shortcut&&!host.registered?'组合键已被占用，请重新设置。':'点击组合键可重新设置。', '<div class="row gap">'+button('record',h(label),'shortcut')+(host.shortcut?tool('disable','close','停用快捷键'):'')+'</div>')+
     row('登录电脑时在后台启动','关闭主窗口后，日程会继续运行。',toggle('startup',host.autostart,'登录电脑时在后台启动'))+
     row('紧急提醒重复响铃','弹窗保留到处理为止，提示音最多响一分钟。',toggle('sound',host.sound,'紧急提醒重复响铃'))+
     row('系统通知',status,button('test','发送测试通知','text-action'))+
     (state?row('事项提醒','管理此设备的提醒开关和标题隐私。',button('notifications','提醒设置','text-action')):'')+'</section>'+
-    '<section class="surface settings">'+ row('流星日程 '+host.version,host.next?'发现桌面新版 '+host.next:host.updateText||'桌面客户端',host.next?button('install',switching?'正在验证…':'更新并重启','primary',switching?'disabled':''):button('check','检查更新','text-action'))+
+    '<section class="surface settings"><div class="settings-row"><div><h3>'+h('流星日程 '+host.version)+'</h3><p id="update-detail">'+h(updateDetail)+'</p>'+updateBar+'</div>'+updateControl+'</div>'+
     '</section><div class="bar">'+button('website','造物工坊 ↗','text-action')+space+button('quit','退出流星日程','quiet')+'</div>'
 }
 function alarm() {
@@ -268,6 +279,7 @@ async function change(patch) {
 async function check() {
   if (prefsBusy) return
   prefsBusy=true
+  host.updateError=''
   host.updateText='正在检查…'
   render()
   try {
@@ -318,10 +330,36 @@ function receive(data) {
     notice.hidden=true
     recording=false
     host=data
+    switching=!!data.updating
+    updateProgress=data.updating?(data.updateProgress||null):null
     updateState(data.state)
     page=data.page==='updates'?'preferences':(data.page||'capture')
     render(true)
-    if (data.page==='updates') void check()
+    if (data.page==='updates' && !switching) void check()
+  } else if (data.kind==='update-progress') {
+    switching=true
+    updateProgress=data
+    if (page==='preferences') {
+      const info=formatUpdateProgress(updateProgress)
+      const detail=$('#update-detail')
+      const btn=$('[data-action="install"]')
+      const fill=$('.update-fill')
+      const track=$('.update-track')
+      if (detail && btn && fill && track) {
+        detail.textContent=info.detail
+        btn.textContent=info.button
+        btn.disabled=true
+        if (info.percent===null) {
+          track.removeAttribute('aria-valuenow')
+          fill.classList.add('indeterminate')
+          fill.style.width=''
+        } else {
+          track.setAttribute('aria-valuenow',String(info.percent))
+          fill.classList.remove('indeterminate')
+          fill.style.width=info.percent+'%'
+        }
+      } else render()
+    }
   } else if (data.kind==='state') {
     const prior=state
     updateState(data)
@@ -360,6 +398,8 @@ async function action(el) {
     case 'preferences':
       beforeSettings=page
       host=await invoke('snapshot')
+      switching=!!host.updating
+      updateProgress=host.updating?(host.updateProgress||null):null
       page='preferences';render(true);return
     case 'notifications':case 'today':bridge(cmd);return
     case 'target':case 'label':draft.picker=draft.picker===cmd?'':cmd;render();return
@@ -406,10 +446,13 @@ async function action(el) {
     case 'check':await check();return
     case 'install':
       if (draft.text.trim() || state?.pending) {toast('请先保存草稿并等待同步。');return}
+      host.updateError=''
       switching=true
+      updateProgress={stage:'checking',source:'primary',fallback:false,downloaded:0,total:null}
       render()
       try{ await invoke('install',{version:host.next}) }
-      finally{ switching=false;render() }
+      catch(e){ host.updateError=String(e); toast(String(e)) }
+      finally{ switching=false;updateProgress=null;render() }
       return
     case 'silence':await invoke('silence');await releaseAlert();return
     case 'open-alert':await invoke('silence');bridge('open',{id:ringing.item.taskId});return

@@ -331,4 +331,41 @@ describe('the channel host', () => {
     expect(covered()).toEqual([true, false, true, false])
     await r.unmount()
   })
+
+  it('automatically disables upstream Native screens once in Meteor builds when the mobile shell reports hosted or setting on', async () => {
+    vi.stubEnv('VITE_METEOR_PHONE', '1')
+    try {
+      navigate({ view: 'today' } as never)
+      performance.clearMarks('ot:list-ready')
+      asShell(['surfaces', 'frame'])
+      const r = await render(<ShellChannelGate />)
+      // In Meteor builds, `ready` fires immediately without waiting for classic ot:list-ready.
+      await waitFor(() => events().includes('ready'), 'ready without classic list mark')
+
+      const frameSettings = () => sent.filter((m) => m.name === 'frame-setting').map((m) => m.data)
+      expect(frameSettings()).toEqual([])
+
+      // Upstream OpenTodo 1.24+ sends hosted/setting=true by default; Meteor requests turning it off once.
+      fromShell({ id: 'f1', kind: 'event', name: 'frame', data: { setting: true, hosted: true, insetBottom: 64 } })
+      expect(frameSettings()).toEqual([{ on: false }])
+      expect(isFramed()).toBe(true)
+
+      // Repeated hosted reports before the shell applies the change do not loop.
+      fromShell({ id: 'f2', kind: 'event', name: 'frame', data: { setting: true, hosted: true, insetBottom: 64 } })
+      expect(frameSettings()).toEqual([{ on: false }])
+
+      // Once the native shell persists nativeScreens=false and replies, Meteor presentation resumes cleanly.
+      fromShell({ id: 'f3', kind: 'event', name: 'frame', data: { setting: false, hosted: false, insetBottom: 0 } })
+      expect(isFramed()).toBe(false)
+      expect(frameState()).toEqual({ available: true, setting: false, hosted: false, insetBottom: 0 })
+
+      // Tablet sidebar mode is also disabled automatically if reported.
+      fromShell({ id: 'f4', kind: 'event', name: 'frame', data: { setting: true, hosted: true, sidebar: true, insetBottom: 0 } })
+      expect(frameSettings()).toEqual([{ on: false }, { on: false }])
+
+      await r.unmount()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
 })

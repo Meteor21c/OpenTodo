@@ -32,6 +32,7 @@ import { openShellChannel, resetShellChannel, type ShellChannel } from '../lib/s
 import { shellTitlesEnabled } from '../lib/shellPublish'
 import { nativeTheme, probeRoles } from '../lib/theme/nativeRoles'
 import { frameActions, setFrameOut, setFrameState } from './nativeFrame'
+import { meteorDesktopBuild, meteorPhoneBuild } from '../lib/meteorRequest'
 import { routeDepth } from './pageTransition'
 import { navigate, parseRoute, routePath, routeStep, useRoute } from './router'
 import { shellCounts, useTabCounts } from './tabCounts'
@@ -247,7 +248,7 @@ export default function ShellChannelHost() {
     if (counts) for (const emit of s.emits) emit(counts as unknown as Record<string, unknown>)
   }, [counts])
 
-  const listDrawn = useFirstListDrawn(shell()?.capabilities.includes('frame') ?? false, route.view)
+  const listDrawn = useFirstListDrawn((shell()?.capabilities.includes('frame') ?? false) && !meteorOwnsFrame(), route.view)
   const loaded = counts !== null && listDrawn
   useEffect(() => {
     if (channel && loaded) channel.event('ready')
@@ -344,16 +345,36 @@ export default function ShellChannelHost() {
 
 const done = async () => ({ status: 'applied' as const })
 
+const meteorOwnsFrame = () => meteorPhoneBuild() || meteorDesktopBuild()
+
 /**
  * The native frame's side of the channel (native-chrome-android D3): its state in, the
  * tab bar's state and the setting out, and the requests that move the page. Returns the stop.
+ * In Meteor builds, automatically turns off upstream Native screens (`frame-setting: { on: false }`)
+ * once per activation so official iOS/Android apps (1.24+ where Native screens defaults to on)
+ * seamlessly render Meteor's unified mobile and tablet workspace instead of classic fallback UI.
  */
 export function frame(ch: ShellChannel, available: boolean): () => void {
   if (!available) return () => {}
   setFrameState({ available: true, setting: false, hosted: false, insetBottom: 0 })
+  let requestedDisable = false
   const off = ch.on('frame', (d) => {
     const f = d as unknown as ShellFrame | undefined
-    if (f) setFrameState({ available: true, setting: f.setting === true, hosted: f.hosted === true, insetBottom: Math.max(0, f.insetBottom ?? 0), ...(f.sidebar === true ? { sidebar: true } : {}) })
+    if (!f) return
+    const setting = f.setting === true
+    const hosted = f.hosted === true
+    const sidebar = f.sidebar === true
+    setFrameState({ available: true, setting, hosted, insetBottom: Math.max(0, f.insetBottom ?? 0), ...(sidebar ? { sidebar: true } : {}) })
+    if (meteorOwnsFrame()) {
+      if (setting || hosted || sidebar) {
+        if (!requestedDisable) {
+          requestedDisable = true
+          ch.event('frame-setting', { on: false })
+        }
+      } else {
+        requestedDisable = false
+      }
+    }
   })
   const offOut = setFrameOut({ chrome: (c) => ch.event('chrome', { ...c }), setting: (on) => ch.event('frame-setting', { on }) })
   // Only the frame decides where Back goes: one step back through the page's history (D3).

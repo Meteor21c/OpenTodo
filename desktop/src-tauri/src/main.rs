@@ -40,6 +40,7 @@ struct Desktop {
     panel_dirty: bool,
     panel: String,
     updating: bool,
+    update_progress: Option<Value>,
     confirmed_exit: bool,
 }
 type Store = Mutex<Desktop>;
@@ -53,6 +54,10 @@ fn panel_event(app: &AppHandle, label: &str, data: Value) {
     if let Some(w) = app.get_webview_window(label) {
         let _ = w.eval(format!("window.meteorPanel?.({data})"));
     }
+}
+pub(crate) fn report_update_progress(app: &AppHandle, data: Value) {
+    state(app).update_progress = Some(data.clone());
+    panel_event(app, "panel", data);
 }
 fn command(app: &AppHandle, data: &Value) -> Result<(), String> {
     let w = app.get_webview_window("main").ok_or("主窗口暂不可用。")?;
@@ -102,7 +107,8 @@ fn snapshot(app: &AppHandle, label: &str) -> Value {
     let s = state(app);
     json!({"kind":"show","page":s.panel,"state":s.calendar,"version":version(app),"mac":cfg!(target_os="macos"),
         "shortcut":s.preferences.shortcut,"registered":s.preferences.registered,"sound":s.preferences.sound,
-        "autostart":autostart,"permission":permission,"next":s.next,"painted":s.painted})
+        "autostart":autostart,"permission":permission,"next":s.next,"painted":s.painted,
+        "updating":s.updating,"updateProgress":s.update_progress})
 }
 fn show_panel(app: &AppHandle, page: &str) {
     state(app).panel = page.to_string();
@@ -413,7 +419,11 @@ async fn panel_action(window: WebviewWindow, action: String, data: Value) -> Res
                 s.updating = true;
             }
             let outcome = update::install(app, expected).await;
-            state(app).updating = false;
+            {
+                let mut s = state(app);
+                s.updating = false;
+                s.update_progress = None;
+            }
             outcome?;
         }
         "retry" if label == "panel" => {

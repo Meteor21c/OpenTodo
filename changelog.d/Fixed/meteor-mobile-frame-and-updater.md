@@ -1,0 +1,1 @@
+Automatically turn off upstream mobile Native screens (`frame-setting: { on: false }`) in Meteor builds so official iOS/Android 1.24+ apps stay on Meteor's unified mobile interface, and upgrade the desktop updater with separated check/download timeouts, hedged allowlisted GitHub Release mirror fallback, and live Chinese download/verification progress in Preferences.

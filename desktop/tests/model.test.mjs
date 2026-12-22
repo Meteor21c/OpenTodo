@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {clean,chord,displayKey,composing,dayName,applyEdit,reminderText,suggestions,targetQuery,accentColors} from '../ui/model.js'
+import {clean,chord,displayKey,composing,dayName,applyEdit,reminderText,suggestions,targetQuery,accentColors,formatUpdateProgress} from '../ui/model.js'
 import {readFileSync} from 'node:fs'
 import {runInNewContext} from 'node:vm'
 
@@ -48,6 +48,26 @@ test('custom accent retains contrast in both modes', () => {
   assert.notEqual(accentColors('#ffffff',false).button,'#ffffff')
   assert.notEqual(accentColors('#000000',true).text,'#000000')
   assert.equal(accentColors('url(bad)',true).text,accentColors('#176be4',true).text)
+})
+test('update progress formats Chinese stages, percentages and mirror fallback labels', () => {
+  assert.deepEqual(formatUpdateProgress({stage:'checking',downloaded:0,total:null}),{
+    button:'核对版本…',detail:'正在核对版本信息…',percent:null,
+  })
+  assert.deepEqual(formatUpdateProgress({stage:'downloading',source:'primary',fallback:false,downloaded:3670016,total:8945664}),{
+    button:'下载中 41%',detail:'下载中 41%（3.5 MB / 8.5 MB）',percent:41,
+  })
+  assert.deepEqual(formatUpdateProgress({stage:'downloading',source:'primary',fallback:true,downloaded:1048576,total:8388608}),{
+    button:'下载中 13%',detail:'下载中（已启用备用线路） 13%（1.0 MB / 8.0 MB）',percent:13,
+  })
+  assert.deepEqual(formatUpdateProgress({stage:'downloading',source:'backup',fallback:true,downloaded:8388608,total:8388608}),{
+    button:'下载中 99%',detail:'备用线路下载中 99%（8.0 MB / 8.0 MB）',percent:99,
+  })
+  assert.deepEqual(formatUpdateProgress({stage:'verifying',downloaded:8388608,total:8388608}),{
+    button:'验签中…',detail:'下载完成，正在核验数字签名…',percent:100,
+  })
+  assert.deepEqual(formatUpdateProgress({stage:'installing',downloaded:8388608,total:8388608}),{
+    button:'安装中…',detail:'验签通过，正在安装并重启…',percent:100,
+  })
 })
 test('only the configured top-level calendar receives the limited bridge', async () => {
   const src=readFileSync(new URL('../src-tauri/src/bridge.js',import.meta.url),'utf8').replace('__CALENDAR__','https://todo.example')
