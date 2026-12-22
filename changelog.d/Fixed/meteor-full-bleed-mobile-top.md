@@ -1,0 +1,1 @@
+Make Meteor mobile top sky/mountain backdrop render full-bleed from `y = 0` behind the iOS status bar and Dynamic Island without a flat opaque top band at rest, fading in a translucent frosted status-bar backdrop only while scrolled content passes beneath the safe area.

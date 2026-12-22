@@ -9,5 +9,5 @@ export const bootCopy = {
 
 export function meteorSystemBarHex(skyActive: boolean, dark: boolean): string {
   if (skyActive) return dark ? '#172755' : '#81bafa' // token-lint-allow
-  return dark ? '#131926' : '#eef5ff' // token-lint-allow
+  return dark ? '#10141d' : '#f3f7ff' // token-lint-allow
 }

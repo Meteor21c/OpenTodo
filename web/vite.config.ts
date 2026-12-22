@@ -53,6 +53,7 @@ function meteorIdentity(): Plugin {
         .replace('OpenTodo: your tasks, your server. Open-source, local-first task manager.', '用一句话整理今天的安排，手机与电脑随时同步。')
         .replace('#047857', '#397cf0')
         .replace('#0d0e10', '#10141d')
+        .replace('<meta name="mobile-web-app-capable" content="yes" />', '<meta name="mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />')
         .replace('</head>', `<style id="mt-boot-style">${METEOR_BOOT_CSS}</style></head>`)
         .replace('<div id="root"></div>', `<div id="root">${METEOR_BOOT_HTML}</div>`)
     },

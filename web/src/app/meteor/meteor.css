@@ -45,8 +45,13 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]) [data-meteor-mode=auto]{--mt-shine:.68;--mt-rock:.8}}
 html:has(body[data-meteor-mode]),body[data-meteor-mode],[data-meteor-workspace],[data-meteor-workspace] [data-main-scroller]{overscroll-behavior-y:none}
 body[data-meteor-mode]{background-color:light-dark(#f3f7ff,#10141d)}
-body[data-meteor-mode] [data-status-bar-backdrop]{background-color:light-dark(#eef5ff,#131926)}
-body[data-meteor-mode][data-meteor-sky=on]:has([data-meteor-home]) [data-status-bar-backdrop]{background-color:light-dark(#81bafa,#172755)}
+body[data-meteor-mode] [data-status-bar-backdrop]{
+  opacity:0;pointer-events:none;
+  background-color:light-dark(rgba(243,247,255,.82),rgba(16,20,29,.82));
+  backdrop-filter:blur(16px) saturate(130%);-webkit-backdrop-filter:blur(16px) saturate(130%);
+  transition:opacity .18s ease;
+}
+body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-status-bar-backdrop]{opacity:1}
 @media(pointer:coarse){
   :root[data-no-zoom] :where(*,*::before,*::after):not(.touch-none,.touch-pan-y,.notes-graph__canvas,.maplibregl-canvas){touch-action:pan-x pan-y}
 }
@@ -64,7 +69,8 @@ body[data-meteor-mode][data-meteor-sky=on]:has([data-meteor-home]) [data-status-
 .meteor-ui .mt-late,.meteor-ui .mt-late small{color:light-dark(#bd3c39,#ff9186);font-size:13px}
 .meteor-ui .mt-time.mt-late{font-size:15px}
 .meteor-ui .mt-mast{position:relative;isolation:isolate;padding:calc(var(--safe-top) + 10px) 17px 0}
-.meteor-ui .mt-backdrop{position:absolute;inset:-160px 0 auto;width:100%;height:calc(var(--safe-top) + 455px);padding-top:calc(160px + var(--safe-top));background:var(--mt-sky1);pointer-events:none;overflow:hidden;z-index:-1}
+.meteor-ui .mt-mast:has(.mt-land)::before{content:"";position:absolute;inset:-180px 0 auto;height:182px;background:var(--mt-sky1);pointer-events:none;z-index:-1}
+.meteor-ui .mt-backdrop{position:absolute;inset:0 0 auto;width:100%;height:calc(var(--safe-top) + 295px);background:linear-gradient(var(--tint),var(--plain));pointer-events:none;overflow:hidden;z-index:-1}
 .meteor-ui .mt-land{width:100%;height:100%;display:block}
 .meteor-ui .mt-intro{display:flex;align-items:flex-start;justify-content:space-between;padding:11px 5px 12px}
 .meteor-ui .mt-intro [data-page-header]{margin:0;padding:0;background:transparent;backdrop-filter:none}
@@ -241,7 +247,7 @@ body[data-meteor-mode][data-meteor-sky=on]:has([data-meteor-home]) [data-status-
 @media(max-height:720px){
   .meteor-ui .mt-mast{padding-top:calc(var(--safe-top) + 4px)}
   .meteor-ui .mt-intro{padding-block:8px 6px}
-  .meteor-ui .mt-backdrop{height:calc(var(--safe-top) + 294px)}
+  .meteor-ui .mt-backdrop{height:calc(var(--safe-top) + 250px)}
   .meteor-ui .mt-brief{margin-top:10px;min-height:83px;padding-block:11px}
   .meteor-ui .mt-section-top{margin-block:12px 0}
   .meteor-ui .mt-row{min-height:67px}

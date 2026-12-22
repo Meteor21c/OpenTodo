@@ -407,14 +407,30 @@ function useMeteorBack(meteor: boolean, route: ReturnType<typeof useRoute>): Pag
   }
 }
 
-function useMeteorTopClamp(meteor: boolean, scroller: RefObject<HTMLElement | null>) {
+function useMeteorTopClamp(
+  meteor: boolean,
+  scroller: RefObject<HTMLElement | null>,
+  meteorHome: boolean,
+  viewKey: string,
+) {
   useEffect(() => {
-    if (!meteor) return
+    if (!meteor) {
+      delete document.body.dataset.meteorScrolled
+      return
+    }
     takeOverPull()
     const onShow = () => { takeOverPull() }
     window.addEventListener('pageshow', onShow)
     const page = scroller.current
-    if (!page) return () => window.removeEventListener('pageshow', onShow)
+    if (!page) {
+      delete document.body.dataset.meteorScrolled
+      return () => window.removeEventListener('pageshow', onShow)
+    }
+    const syncScrolled = () => {
+      if (meteorHome && page.scrollTop > 18) document.body.dataset.meteorScrolled = '1'
+      else delete document.body.dataset.meteorScrolled
+    }
+    syncScrolled()
     let track: { id: number; x0: number; y0: number } | null = null
     const innerScrolled = (target: EventTarget | null): boolean => {
       for (let el = target instanceof Element ? target : null; el && el !== page; el = el.parentElement) {
@@ -438,18 +454,21 @@ function useMeteorTopClamp(meteor: boolean, scroller: RefObject<HTMLElement | nu
       if (dy > 4 && dy > Math.abs(dx) * 1.15 && e.cancelable) e.preventDefault()
     }
     const onEnd = () => { track = null }
+    page.addEventListener('scroll', syncScrolled, { passive: true })
     page.addEventListener('touchstart', onStart, { passive: true })
     page.addEventListener('touchmove', onMove, { passive: false })
     page.addEventListener('touchend', onEnd, { passive: true })
     page.addEventListener('touchcancel', onEnd, { passive: true })
     return () => {
+      delete document.body.dataset.meteorScrolled
       window.removeEventListener('pageshow', onShow)
+      page.removeEventListener('scroll', syncScrolled)
       page.removeEventListener('touchstart', onStart)
       page.removeEventListener('touchmove', onMove)
       page.removeEventListener('touchend', onEnd)
       page.removeEventListener('touchcancel', onEnd)
     }
-  }, [meteor, scroller])
+  }, [meteor, scroller, meteorHome, viewKey])
 }
 
 export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
@@ -566,7 +585,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // the step's own title takes focus, not the page heading (#2257).
   const focusKey = route.view === 'review' && route.step !== 'monthly' ? 'review' : route
   usePageFocus(focusKey, frame, content)
-  useMeteorTopClamp(meteor, content)
+  useMeteorTopClamp(meteor, content, meteorDay || !!hub, route.view)
   // The phone's bottom chrome: the tab bar minimises while scrolling down, the toast sits above it (phone-v2 D5, D6).
   const minimised = usePhoneChrome(content, phoneChrome, sidebarOpen) // in the native frame the app draws the bar and the add button (native-chrome-android D3)
 

@@ -182,7 +182,8 @@ body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-ove
 .mt-compact-blank .mt-link{margin-left:auto}
 .meteor-ui .mt-compact-blank strong{font-weight:480}
 /* Lists and collaboration use the same hierarchy and project controls. */
-.meteor-ui.mt-hub .mt-backdrop{height:335px}
+.meteor-ui.mt-hub .mt-backdrop{height:calc(var(--safe-top) + 245px)}
+.meteor-ui.mt-desktop.mt-hub .mt-backdrop{height:335px}
 .mt-hub .mt-hub-body{padding-inline:var(--gutter);position:relative}
 .mt-hub .mt-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .mt-hub .mt-shortcuts button{--hue:var(--blue);display:flex;gap:10px;align-items:center;position:relative;padding:18px 19px;min-height:87px;border-radius:20px;color:var(--fg);
