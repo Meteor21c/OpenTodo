@@ -1,0 +1,71 @@
+.mt-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+}
+
+.mt-boot-splash .mt-boot-orb {
+  display: inline-grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  box-shadow: 0 4px 14px #5b8ee236, inset .5px 1px 1.5px #ffffffbb;
+  background:
+    radial-gradient(ellipse at 40% 45%, #fff 2%, #d9eaff 23%, transparent 45%),
+    conic-gradient(from 215deg, #79c3ff, #a7f8ff 17%, #91c0ff 30%, #8173fc 48%, #e7aaff 68%, #ffb9c3 80%, #93a5ff 93%, #79c3ff);
+}
+
+.mt-boot-splash .mt-boot-orb > i {
+  display: block;
+  width: 20px;
+  height: 20px;
+  background: #fff;
+  clip-path: polygon(
+    50% 0, 56% 25%, 62% 36%, 75% 44%, 100% 50%, 75% 56%, 63% 63%, 56% 75%,
+    50% 100%, 44% 75%, 37% 63%, 25% 56%, 0 50%, 25% 44%, 37% 37%, 44% 25%
+  );
+}
+
+.mt-boot-splash .mt-boot-title {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--ot-text);
+}
+
+.mt-boot-splash .mt-boot-bar {
+  position: relative;
+  display: block;
+  width: min(208px, 60vw);
+  height: 4.5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ot-accent, #1871ee) 18%, transparent);
+}
+
+.mt-boot-splash .mt-boot-bar > i {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--ot-accent, #1871ee);
+  animation: mt-boot-slide 1.15s ease-in-out infinite;
+}
+
+.mt-boot-splash .mt-boot-sub {
+  font-size: 12.5px;
+  color: var(--ot-muted);
+}
+
+@keyframes mt-boot-slide {
+  0% { transform: translateX(-105%); }
+  100% { transform: translateX(255%); }
+}

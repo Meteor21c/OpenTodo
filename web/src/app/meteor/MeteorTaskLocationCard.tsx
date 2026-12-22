@@ -211,9 +211,15 @@ function DetailLocationPicker({
 
 export default function MeteorTaskLocationCard({
   task,
+  dueDate,
+  value,
+  onChange,
   readOnly,
 }: {
   task: Task
+  dueDate?: string
+  value?: TaskLocation | null
+  onChange?: (loc: TaskLocation | null) => void
   readOnly: boolean
 }) {
   const places = useLivePlaces()
@@ -223,7 +229,7 @@ export default function MeteorTaskLocationCard({
   const phone = !useMediaQuery(DESKTOP_HEADER_QUERY)
 
   const rawLoc = locationOf(task)
-  const currentLoc = rawLoc && rawLoc !== 'encrypted' ? rawLoc : null
+  const currentLoc = value !== undefined ? value : (rawLoc && rawLoc !== 'encrypted' ? rawLoc : null)
   const hasCoords = typeof currentLoc?.lat === 'number' && typeof currentLoc?.lon === 'number'
   const canMap = mapsOn && hasWebGL()
 
@@ -235,9 +241,10 @@ export default function MeteorTaskLocationCard({
   const [searching, setSearching] = useState(false)
   const [showMapModal, setShowMapModal] = useState(false)
 
+  const contextDay = dueDate !== undefined ? dueDate : task.due?.date
   const locationContext = useMemo(
-    () => inferLocationContext(allTasks ?? [], places, noteRows, task.due?.date),
-    [allTasks, places, noteRows, task.due?.date],
+    () => inferLocationContext(allTasks ?? [], places, noteRows, contextDay),
+    [allTasks, places, noteRows, contextDay],
   )
   const biasCity = locationContext.recentCity || locationContext.frequentCity
   const biasCoords = locationContext.recentCoords ?? locationContext.frequentCoords
@@ -279,7 +286,11 @@ export default function MeteorTaskLocationCard({
 
   function applyLocation(loc: TaskLocation | null) {
     if (readOnly) return
-    act(locationUndoable(task.id, loc))
+    if (onChange) {
+      onChange(loc)
+    } else {
+      act(locationUndoable(task.id, loc))
+    }
     setOpenPicker(false)
   }
 

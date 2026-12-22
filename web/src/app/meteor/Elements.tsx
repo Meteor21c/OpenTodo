@@ -1,9 +1,11 @@
-import { useLayoutEffect, type ComponentProps, type CSSProperties } from 'react'
-import { readAppearance } from '../../lib/appearance'
+import { useEffect, useLayoutEffect, type ComponentProps, type CSSProperties } from 'react'
+import { onAppearanceApplied, readAppearance } from '../../lib/appearance'
 import { useUserPrefsRow } from '../../lib/localData'
 import { colors, look, type Look } from '../../lib/meteorLook'
 import { resettable } from '../../lib/moduleState'
+import { setSystemBars } from '../../lib/shell'
 import { Dialog } from '../../ui'
+import { meteorSystemBarHex } from './bootCopy'
 import './meteor.css'
 
 // Reads the same appearance setting as the rest of the app. The device's
@@ -46,6 +48,28 @@ export function useWorkspaceLook() {
     }
   }, [mode, accent, sky])
   return theme
+}
+
+export function useMeteorSystemBars(skyHome: boolean) {
+  const theme = useLook()
+  useEffect(() => {
+    const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+    const syncBars = () => {
+      const htmlTheme = document.documentElement.dataset.theme
+      const dark =
+        theme.mode === 'dark' ||
+        (theme.mode === 'auto' &&
+          (htmlTheme === 'dark' || (htmlTheme !== 'light' && !!mq?.matches)))
+      setSystemBars(meteorSystemBarHex(skyHome && theme.sky, dark))
+    }
+    syncBars()
+    const offAppearance = onAppearanceApplied(syncBars)
+    mq?.addEventListener?.('change', syncBars)
+    return () => {
+      offAppearance()
+      mq?.removeEventListener?.('change', syncBars)
+    }
+  }, [skyHome, theme.mode, theme.sky])
 }
 
 export function Orb() {

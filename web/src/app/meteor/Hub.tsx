@@ -21,6 +21,7 @@ import { assigneeWithUndo } from '../undoable'
 import { useLook, meteorStyle, PhoneSheet } from './Elements'
 import { useAgenda, useAgendaPanel } from './useAgenda'
 import { Masthead } from './Masthead'
+import ReminderHealthCard from './ReminderHealthCard'
 import { hubCopy } from './waitlistCopy'
 import './desktop.css'
 
@@ -149,6 +150,7 @@ export default function Hub({ view, user, onMenu, onSearch }: {
             {!labels.length && <button onClick={() => navigate({ view: 'labels' })}><Icon name="plus" size={15} />{words.addTag}</button>}</div>
         </section>
       )}
+      {!team && <ReminderHealthCard userId={user.id} variant="hub" />}
     </div>
     {all && subset && <PhoneSheet title={links.find(([, , r]) => r.view === subset)?.[1]} onClose={() => setSubset(null)}>
       {!rows.length && <p className="mt-note">{words.emptySubset}</p>}

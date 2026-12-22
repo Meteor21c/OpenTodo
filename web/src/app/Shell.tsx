@@ -65,7 +65,7 @@ import { closeHelp, useHelpRequest } from '../lib/helpRequest'
 import { closeConnections, useConnectionsRequest } from './signals'
 import { assistantStatus, openAssistant, refreshAssistantStatus, showLauncher, useAssistantOpen, useAssistantStatus } from '../lib/assistantStatus'
 import { t } from '../lib/i18n'
-import { onRootBack } from '../lib/shell'
+import { onRootBack, takeOverPull } from '../lib/shell'
 import { meteorRequest, meteorSelection } from '../lib/meteorRequest'
 import { useRunningRepair } from '../lib/timeEntries'
 import { TrackingPill } from './TrackingIndicator'
@@ -407,6 +407,51 @@ function useMeteorBack(meteor: boolean, route: ReturnType<typeof useRoute>): Pag
   }
 }
 
+function useMeteorTopClamp(meteor: boolean, scroller: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!meteor) return
+    takeOverPull()
+    const onShow = () => { takeOverPull() }
+    window.addEventListener('pageshow', onShow)
+    const page = scroller.current
+    if (!page) return () => window.removeEventListener('pageshow', onShow)
+    let track: { id: number; x0: number; y0: number } | null = null
+    const innerScrolled = (target: EventTarget | null): boolean => {
+      for (let el = target instanceof Element ? target : null; el && el !== page; el = el.parentElement) {
+        if (el.matches('.maplibregl-canvas, .notes-graph__canvas, [data-allow-pinch]')) return true
+        const st = getComputedStyle(el)
+        if ((st.overflowY === 'auto' || st.overflowY === 'scroll') && el.scrollTop > 0) return true
+      }
+      return false
+    }
+    const onStart = (e: TouchEvent) => {
+      const first = e.touches[0]
+      if (!first || e.touches.length !== 1 || page.scrollTop > 0 || innerScrolled(e.target)) { track = null; return }
+      track = { id: first.identifier, x0: first.clientX, y0: first.clientY }
+    }
+    const onMove = (e: TouchEvent) => {
+      if (!track || e.touches.length !== 1 || page.scrollTop > 0) return
+      const cur = Array.from(e.touches).find((item) => item.identifier === track?.id)
+      if (!cur) return
+      const dx = cur.clientX - track.x0
+      const dy = cur.clientY - track.y0
+      if (dy > 4 && dy > Math.abs(dx) * 1.15 && e.cancelable) e.preventDefault()
+    }
+    const onEnd = () => { track = null }
+    page.addEventListener('touchstart', onStart, { passive: true })
+    page.addEventListener('touchmove', onMove, { passive: false })
+    page.addEventListener('touchend', onEnd, { passive: true })
+    page.addEventListener('touchcancel', onEnd, { passive: true })
+    return () => {
+      window.removeEventListener('pageshow', onShow)
+      page.removeEventListener('touchstart', onStart)
+      page.removeEventListener('touchmove', onMove)
+      page.removeEventListener('touchend', onEnd)
+      page.removeEventListener('touchcancel', onEnd)
+    }
+  }, [meteor, scroller])
+}
+
 export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) {
   const route = useRoute()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -521,6 +566,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
   // the step's own title takes focus, not the page heading (#2257).
   const focusKey = route.view === 'review' && route.step !== 'monthly' ? 'review' : route
   usePageFocus(focusKey, frame, content)
+  useMeteorTopClamp(meteor, content)
   // The phone's bottom chrome: the tab bar minimises while scrolling down, the toast sits above it (phone-v2 D5, D6).
   const minimised = usePhoneChrome(content, phoneChrome, sidebarOpen) // in the native frame the app draws the bar and the add button (native-chrome-android D3)
 
@@ -549,7 +595,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => void }) 
       <main ref={frame} className="flex min-w-0 flex-1 flex-col md:!pb-0 md:mt-[max(0.5rem,var(--safe-top))] md:mb-2 md:me-2 md:overflow-hidden md:rounded-surface md:border md:border-default md:bg-surface" data-app-frame data-phone-chrome={phoneChrome || undefined} inert={(drawer.open && !framed.sidebar) || panelCoversPage || undefined}
 >
         {/* Below 768 px: the bar with the menu button, the page's title and its actions (app-shell "No desktop top bar"). */}
-        {!meteorDay && !hub && <PhoneBar onMenu={() => setSidebarOpen(true)} />}<PullHost scroller={content} />
+        {!meteorDay && !hub && <PhoneBar onMenu={() => setSidebarOpen(true)} />}{!meteor && <PullHost scroller={content} />}
         {/* relative: the containing block of absolutely positioned content (every
             .sr-only label), which would otherwise be the page and stretch the
             document below the frame (issue #95). */}

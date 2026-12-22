@@ -7,14 +7,20 @@ import './release.css'
 
 function ReloadAction() {
   const [warn, setWarn] = useState(false)
+  const [reloading, setReloading] = useState(false)
   const apply = async () => {
+    if (reloading) return
     const draft = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('input[data-meteor-input],textarea[data-meteor-input]')
     const ready = window.meteorDesktop ? await window.meteorDesktop.publish({ kind: 'can-reload' }).catch(() => false) : true
     if (!ready || (!warn && (syncSnapshot().pending || draft?.value.trim()))) { setWarn(true); return }
-    window.location.reload()
+    setReloading(true)
+    requestAnimationFrame(() => window.location.reload())
   }
   return <>{warn && <p role="alert">{text.unsaved}</p>}
-    <button type="button" onClick={() => void apply()}>{warn && !window.meteorDesktop ? text.anyway : text.now}</button></>
+    {reloading && <div className="mt-release-progress" role="progressbar" aria-label={text.updatingHint}><i /></div>}
+    <button type="button" disabled={reloading} onClick={() => void apply()}>
+      {reloading ? text.updating : warn && !window.meteorDesktop ? text.anyway : text.now}
+    </button></>
 }
 
 function Notes({ release }: { release: Release }) {

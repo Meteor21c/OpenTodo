@@ -9,7 +9,7 @@ import type { User } from '../../lib/types'
 import { Icon } from '../../ui'
 import MeteorCapture from '../MeteorCapture'
 import type { Route } from '../router'
-import { useWorkspaceLook, meteorStyle } from './Elements'
+import { useMeteorSystemBars, useWorkspaceLook, meteorStyle } from './Elements'
 import { destinations, useDestinations } from './navigation'
 import * as words from './messages'
 
@@ -36,6 +36,8 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   const key = baseKey && baseKey + scopeSuffix
   const editor = baseEditor && baseEditor + scopeSuffix
   const theme = useWorkspaceLook()
+  const skyHome = route.view === 'today' || ((route.view === 'projects' || route.view === 'assigned') && !!route.overview)
+  useMeteorSystemBars(skyHome)
   const footer = useRef<HTMLElement>(null)
   // The keyboard, tabs, context chips and multiline draft can all change
   // the footer height. Keep reminder and undo actions clear of the input.

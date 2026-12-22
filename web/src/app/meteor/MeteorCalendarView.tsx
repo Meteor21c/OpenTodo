@@ -19,7 +19,7 @@ import { canEditTask } from '../../lib/sharing'
 import type { Label, Project, Task } from '../../lib/types'
 import { Button, DESKTOP_HEADER_QUERY, Icon, PageBody, PageHeader, useMediaQuery } from '../../ui'
 import { act } from '../actionError'
-import { setPanelTaskId } from '../panel'
+import { closePanel, setPanelTaskId, usePanel } from '../panel'
 import { navigate } from '../router'
 import { completeWithUndo, setDueWithUndo } from '../undoable'
 import { useLook, meteorStyle } from './Elements'
@@ -130,6 +130,7 @@ function MonthDayCell({
   selectedTaskIds,
   multiSelectMode,
   desktop,
+  compact,
   labelById,
   projectById,
   canEdit,
@@ -146,6 +147,7 @@ function MonthDayCell({
   selectedTaskIds: ReadonlySet<string>
   multiSelectMode: boolean
   desktop: boolean
+  compact: boolean
   labelById: ReadonlyMap<string, Label>
   projectById: ReadonlyMap<string, Project>
   canEdit: (t: Task) => boolean
@@ -172,7 +174,7 @@ function MonthDayCell({
       data-selection-tier={wholeSelected ? 'whole' : partialSelected ? 'partial' : 'none'}
       className={
         'mt-cal-cell' +
-        (!desktop ? ' is-phone-cell' : '') +
+        (!desktop ? ' is-phone-cell' : compact ? ' is-compact-desktop' : '') +
         (!inMonth ? ' is-outside' : '') +
         (isToday ? ' is-today' : '') +
         (wholeSelected ? ' is-day-selected' : '') +
@@ -185,20 +187,20 @@ function MonthDayCell({
     >
       <div className="mt-cal-cell-head">
         <span className="mt-cal-day-num">{Number(date.slice(8, 10))}</span>
-        {desktop && wholeSelected && (
+        {desktop && !compact && wholeSelected && (
           <span className="mt-cal-day-badge is-whole">
             <Icon name="check" size={11} />
             <span className="sr-only">{calendarUpgradeCopy.dayWholeSelectedAria}</span>
           </span>
         )}
-        {desktop && partialSelected && (
+        {desktop && !compact && partialSelected && (
           <span className="mt-cal-day-badge is-partial">
             {calendarUpgradeCopy.partialBadge(selectedInDayCount, dayTasks.length)}
           </span>
         )}
       </div>
 
-      {!desktop ? (
+      {compact ? (
         dayTasks.length > 0 && (
           <div className="mt-cal-dots" aria-hidden="true">
             {dayTasks.slice(0, 3).map((task) => {
@@ -282,6 +284,7 @@ function MeteorCalendarToolbar({
   anchor,
   today,
   desktop,
+  compact,
   selection,
   onSwitchScale,
   onStepRange,
@@ -292,6 +295,7 @@ function MeteorCalendarToolbar({
   anchor: string
   today: string
   desktop: boolean
+  compact: boolean
   selection: ReturnType<typeof meteorCalendarSelection.use>
   onSwitchScale: (next: 'month' | 'year', nextAnchor?: string) => void
   onStepRange: (dir: -1 | 1) => void
@@ -328,7 +332,7 @@ function MeteorCalendarToolbar({
             onClick={() => onStepRange(1)} />
         </div>
 
-        {desktop && scaleMode === 'month' && (
+        {desktop && !compact && scaleMode === 'month' && (
           <div className="mt-cal-mode-seg" role="group" aria-label={calendarUpgradeCopy.boxModeGroupAria}>
             <button type="button" aria-pressed={selection.boxMode === 'day'}
               onClick={() => meteorCalendarSelection.set({ ...selection, boxMode: 'day' })}>{calendarUpgradeCopy.boxModeDay}</button>
@@ -513,6 +517,7 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   const today = logicalToday()
   const zone = viewerZone()
   const desktop = useMediaQuery(DESKTOP_HEADER_QUERY)
+  const panelOpen = !!usePanel()
   const theme = useLook()
   const selection = meteorCalendarSelection.use()
 
@@ -521,11 +526,24 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   const [animStage, setAnimStage] = useState<string>('is-settled')
   const [lastClickedDay, setLastClickedDay] = useState<string | null>(null)
   const [expandedDay, setExpandedDay] = useState<string | null>(null)
+  const [gridWidth, setGridWidth] = useState(0)
+  const compact = !desktop || panelOpen || (gridWidth > 0 && gridWidth < 680)
   const { gridWrapRef, marquee, onPointerDown, onPointerMove, onPointerUp } = useDesktopMarquee(
     desktop,
     scaleMode,
-    selection.boxMode,
+    compact ? 'day' : selection.boxMode,
   )
+
+  useEffect(() => {
+    const el = gridWrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0
+      if (w > 0) setGridWidth(Math.round(w))
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [gridWrapRef, scaleMode])
 
   useEffect(() => {
     if (date && date !== anchor) setAnchor(date)
@@ -662,10 +680,12 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
         anchor={anchor}
         today={today}
         desktop={desktop}
+        compact={compact}
         selection={selection}
         onSwitchScale={switchWithSmoothTransition}
         onStepRange={stepRange}
         onJumpToday={() => {
+          closePanel()
           setAnchor(today)
           if (scaleMode === 'year') switchWithSmoothTransition('month', today)
           else navigate({ view: 'month' }, { replace: true })
@@ -681,13 +701,13 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
           data-drag-id="meteor-calendar-marquee"
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
           <div className="mt-cal-weekdays" role="row">
-            {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{desktop ? calendarUpgradeCopy.weekdayLabel(w) : w}</div>)}
+            {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{desktop && !compact ? calendarUpgradeCopy.weekdayLabel(w) : w}</div>)}
           </div>
           <div className="mt-cal-grid" role="grid" aria-label={calendarUpgradeCopy.monthGridAria(activeMonth)}>
             {monthGridDates.map((d) => (
               <MonthDayCell key={d} date={d} inMonth={d.slice(0, 7) === activeMonth} isToday={d === today}
                 dayTasks={tasksByDate.get(d) ?? []} wholeSelected={selectedDaysSet.has(d)} selectedTaskIds={selectedTasksSet}
-                multiSelectMode={selection.multiSelectMode} desktop={desktop} labelById={labelById} projectById={projectById}
+                multiSelectMode={selection.multiSelectMode} desktop={desktop} compact={compact} labelById={labelById} projectById={projectById}
                 canEdit={canEdit} onDayClick={handleDayClick} onTaskClick={handleTaskClick}
                 onDropTaskOnDay={dropTaskOnDay} onExpandDay={(day) => setExpandedDay(day)} />
             ))}
@@ -706,7 +726,7 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
           onClose={() => setExpandedDay(null)}
           testId="meteor-calendar-day-drawer" className="mt-cal-day-drawer" />
       )}
-      {!desktop && scaleMode === 'month' && (
+      {compact && !expandedDay && scaleMode === 'month' && (
         <DayAgendaCard heading={calendarUpgradeCopy.phoneDayAgendaHeading(focusedPhoneDay)} day={focusedPhoneDay} tasks={tasksByDate.get(focusedPhoneDay) ?? []}
           selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet}
           multiSelectMode={selection.multiSelectMode} canEdit={canEdit}

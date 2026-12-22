@@ -3,7 +3,7 @@
 // per-device switch, on by default, that writes the page viewport. On keeps the shipped
 // viewport; off adds maximum-scale/user-scalable so the browser does not pinch-zoom.
 import { act } from 'react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '../ui/test-utils'
 import { applyZoomViewport, setAllowZoom, useTouchZoom, VIEWPORT_ALLOW, VIEWPORT_NO_ZOOM, ZOOM_KEY, zoomViewport } from './touchZoom'
 
@@ -11,7 +11,13 @@ const meta = () => document.querySelector('meta[name="viewport"]')?.getAttribute
 
 beforeEach(() => {
   localStorage.clear()
+  document.documentElement.removeAttribute('data-no-zoom')
   document.head.innerHTML = '<meta name="viewport" content="placeholder">'
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  document.documentElement.removeAttribute('data-no-zoom')
 })
 
 function Harness() {
@@ -54,6 +60,14 @@ describe('the setting through the hook', () => {
     await act(async () => { setAllowZoom(true) })
     expect(meta()).toBe(VIEWPORT_ALLOW)
     expect(localStorage.getItem(ZOOM_KEY)).toBeNull()
+    await r.unmount()
+  })
+
+  it('locks pinch zoom off by default in Meteor builds', async () => {
+    vi.stubEnv('VITE_METEOR_STABLE', '1')
+    const r = await render(<Harness />)
+    expect(meta()).toBe(VIEWPORT_NO_ZOOM)
+    expect(document.documentElement.hasAttribute('data-no-zoom')).toBe(true)
     await r.unmount()
   })
 })

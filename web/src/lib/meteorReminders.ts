@@ -2,7 +2,7 @@
 // and collaborative shared-project urgent push (meteor-reminders-and-urgent-push).
 import { useLiveQuery } from 'dexie-react-hooks'
 import { dueToInstant, instantToLocalDue, viewerZone } from './dates'
-import { db, setMeta } from './db'
+import { db, getMeta, setMeta } from './db'
 import { readJSON, writeJSON } from './deviceStorage'
 import { uuid } from './ids'
 import {
@@ -410,4 +410,32 @@ export function findPendingCollabPushes(input: {
 /** Live reactive list of all stored personal reminders (for Meteor foreground sync notices). */
 export function useAllReminders(): Reminder[] | undefined {
   return useLiveQuery(() => db.reminders.toArray(), [])
+}
+
+export type DeviceNotifHealth = 'checking' | 'on' | 'off' | 'denied' | 'unsupported'
+
+/**
+ * Passive, zero-network local read of this device's ordinary notification status.
+ * Never prompts the OS or hits `/api/v1/push/key`.
+ */
+export async function readDeviceNotifHealth(inShell: boolean): Promise<DeviceNotifHealth> {
+  const browserPerm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
+  if (inShell) {
+    const [enabled, autoOff] = await Promise.all([
+      getMeta<boolean>('shell:notifications', true),
+      getMeta<boolean>('shell:notificationsAutoOff', false),
+    ])
+    if (autoOff || browserPerm === 'denied') return 'denied'
+    return enabled ? 'on' : 'off'
+  }
+  if (browserPerm === 'unsupported') return 'unsupported'
+  if (browserPerm === 'denied') return 'denied'
+  const pushEnabled = await getMeta<boolean>('push:enabled', false)
+  const hasSwController = typeof navigator !== 'undefined' && !!navigator.serviceWorker?.controller
+  if (browserPerm === 'granted' && (pushEnabled || !hasSwController)) return 'on'
+  return 'off'
+}
+
+export async function setLocalPushEnabledMeta(enabled: boolean): Promise<void> {
+  await setMeta('push:enabled', enabled)
 }

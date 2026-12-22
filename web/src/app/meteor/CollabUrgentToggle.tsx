@@ -10,23 +10,39 @@ import { Icon } from '../../ui'
 import { showBulkToast } from '../bulk/toastStore'
 import { collabLabels } from './reminderCopy'
 
-export default function CollabUrgentToggle({ task, readOnly = false }: { task: Task; readOnly?: boolean }) {
+export default function CollabUrgentToggle({
+  task,
+  projectId,
+  value,
+  onChange,
+  readOnly = false,
+}: {
+  task: Task
+  projectId?: string | null
+  value?: boolean
+  onChange?: (urgent: boolean) => void
+  readOnly?: boolean
+}) {
   const memberships = useMembershipMap()
   const [busy, setBusy] = useState(false)
 
-  if (!task.project_id || !memberships.has(task.project_id)) return null
-  const editable = !readOnly && canEditTask(task, memberships)
-  const activePush = readUrgentPush(task)
-  const isUrgent = !!activePush
+  const effectiveProjectId = projectId !== undefined ? projectId : task.project_id
+  if (!effectiveProjectId || !memberships.has(effectiveProjectId)) return null
+  const editable = !readOnly && canEditTask({ project_id: effectiveProjectId }, memberships)
+  const isUrgent = value !== undefined ? value : !!readUrgentPush(task)
 
   async function setMode(urgent: boolean) {
     if (!editable || busy || urgent === isUrgent) return
+    if (onChange) {
+      onChange(urgent)
+      return
+    }
     setBusy(true)
     try {
       const me = await currentUserId()
       if (!me) return
-      const value = urgent ? createUrgentPush(me) : ''
-      await mutate('task', task.id, { urgent_push: value })
+      const nextVal = urgent ? createUrgentPush(me) : ''
+      await mutate('task', task.id, { urgent_push: nextVal })
       showBulkToast(urgent ? collabLabels.pushedToast : collabLabels.revertedToast, null)
     } finally {
       setBusy(false)

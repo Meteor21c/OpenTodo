@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Icon, PAGE_FRAME, PageHeader } from '../../ui'
+import { DawnArt } from './DawnArt'
 import * as words from './messages'
-import dawn from './dawn.svg?inline'
 
 type Props = {
   title: string; sky: boolean; desktop: boolean; meta: ReactNode
@@ -12,7 +12,7 @@ type Props = {
 // the artwork on phones as well as desktop, even without the shell's top bar.
 export function Masthead({ title, sky, desktop, meta, onMenu, onSearch, today, children }: Props) {
   return <div className={PAGE_FRAME + ' mt-mast'}>
-    <div className="mt-backdrop">{sky && <img className="mt-land" src={dawn} alt="" />}</div>
+    <div className="mt-backdrop">{sky && <DawnArt />}</div>
     <div className="mt-intro">
       <div><PageHeader kind="day" title={title} sticky={false} />{meta}</div>
       <div className="mt-tools">

@@ -50,19 +50,20 @@
 .mt-desktop .mt-account{flex:none}
 .mt-desktop .mt-avatar{flex:none}
 .meteor-ui.mt-desktop .mt-mast{padding:22px var(--gutter) 0}
-.meteor-ui.mt-desktop .mt-backdrop{height:167px}
+.meteor-ui.mt-desktop .mt-backdrop{height:327px}
 .meteor-ui.mt-desktop .mt-land{height:100%}
 .meteor-ui.mt-desktop .mt-intro [data-page-title]{font-size:32px;letter-spacing:-1px}
 .meteor-ui.mt-desktop .mt-intro{padding:9px 0 21px}
 .meteor-ui.mt-desktop .mt-subdate{font-size:13px;font-weight:465}
 .meteor-ui.mt-desktop .mt-tools{position:relative;z-index:2}
-.meteor-ui.mt-desktop .mt-tools .mt-glass{width:31px;height:31px}
+  .meteor-ui.mt-desktop .mt-tools .mt-glass{width:31px;min-width:31px;height:31px;min-height:31px}
 .mt-desktop .mt-intro>div:first-child{min-width:0}
 .mt-desktop .mt-tools{flex:none;margin-left:8px}
 .mt-desktop .mt-week:not(.mt-month){margin:0 -10px;width:calc(100% + 20px);padding:0}
 .mt-desktop .mt-page-week{width:25px;flex:none}
 .meteor-ui.mt-desktop .mt-date{gap:5px}
 .meteor-ui.mt-desktop .mt-brief{width:calc(100% - 2 * var(--gutter));margin:18px var(--gutter) 0;border-radius:20px;min-height:92px;padding:16px 19px;gap:15px}
+.meteor-ui.mt-desktop .mt-rem-health.is-today{width:calc(100% - 2 * var(--gutter));margin:11px var(--gutter) 0}
 .meteor-ui.mt-desktop .mt-brief .mt-btxt strong{font-size:1rem}
 .meteor-ui.mt-desktop .mt-brief .mt-btxt>span{font-size:13.5px}
 .meteor-ui.mt-desktop .mt-schedules{padding:0 var(--gutter)}
@@ -107,7 +108,7 @@
   .mt-desktop .mt-mini-cal{margin-bottom:10px}
   .meteor-ui.mt-desktop .mt-mast{padding-top:12px}
   .meteor-ui.mt-desktop .mt-intro{padding-block:6px 12px}
-  .meteor-ui.mt-desktop .mt-backdrop{height:145px}
+  .meteor-ui.mt-desktop .mt-backdrop{height:305px}
   .meteor-ui.mt-desktop .mt-brief{min-height:79px;margin-top:12px;padding-block:11px}
   .meteor-ui.mt-desktop .mt-section-top{margin-block:15px 0}
   .meteor-ui.mt-desktop .mt-row{min-height:72px}
@@ -181,7 +182,7 @@ body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-ove
 .mt-compact-blank .mt-link{margin-left:auto}
 .meteor-ui .mt-compact-blank strong{font-weight:480}
 /* Lists and collaboration use the same hierarchy and project controls. */
-.meteor-ui.mt-hub .mt-backdrop{height:175px}
+.meteor-ui.mt-hub .mt-backdrop{height:335px}
 .mt-hub .mt-hub-body{padding-inline:var(--gutter);position:relative}
 .mt-hub .mt-shortcuts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 .mt-hub .mt-shortcuts button{--hue:var(--blue);display:flex;gap:10px;align-items:center;position:relative;padding:18px 19px;min-height:87px;border-radius:20px;color:var(--fg);
@@ -212,7 +213,8 @@ body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-ove
 .meteor-ui.mt-footer .mt-compose:focus-within{box-shadow:0 4px 22px #568dfe24,0 0 0 2px color-mix(in srgb,var(--blue) 15%,transparent)}
 .mt-footer .mt-compose textarea{display:block;min-height:24px;padding:0;flex:1;min-width:0;font:inherit;line-height:24px;color:var(--fg);background:transparent;border:none;box-shadow:none;outline:none;resize:none;max-height:120px;overflow-y:auto;overflow-wrap:anywhere;scrollbar-width:thin;overscroll-behavior:contain}
 .mt-footer .mt-compose textarea::placeholder{color:var(--dim)}
-.mt-footer .mt-entry-plus,.mt-footer .mt-cta{display:grid;place-items:center;width:38px;height:38px;flex:none;align-self:center;border-radius:50%;color:var(--blue);background:var(--tint)}
+.mt-footer .mt-entry-plus,.mt-footer .mt-cta{position:relative;display:grid;place-items:center;width:38px;min-width:38px;height:38px;min-height:38px;padding:0;aspect-ratio:1/1;flex:none;align-self:center;border-radius:50%;color:var(--blue);background:var(--tint)}
+.mt-footer :is(.mt-entry-plus,.mt-cta)::after{content:"";position:absolute;inset:-4px}
 .mt-footer .mt-cta:enabled{background:var(--solid);color:white}
 .mt-footer .mt-cta:disabled{color:var(--blue);opacity:1}
 .mt-footer .mt-entry-info,.mt-footer .mt-entry-info button,.mt-footer .mt-context,.mt-footer .mt-context button{display:flex;align-items:center;gap:6px}
@@ -259,7 +261,7 @@ body[data-meteor-mode] :is([data-meteor-workspace],[data-overlay-root],[data-ove
 .meteor-ui .mt-edit fieldset>.grid>*{grid-column:auto;min-width:0}
 body:has([data-meteor-workspace] [data-meteor-input]) [data-toast-region]{--toast-lift:var(--mt-footer-height,106px)}
 @media(pointer:coarse),(max-width:47.999rem){
-  .mt-footer .mt-entry-plus,.mt-footer .mt-cta{width:44px;height:44px}
+  .mt-footer .mt-entry-plus,.mt-footer .mt-cta{width:36px;min-width:36px;height:36px;min-height:36px}
 }
 @media(min-width:48rem){
   .meteor-ui.mt-footer .mt-bottom,.meteor-ui.mt-footer:has(.mt-entry-wrap[hidden]):not(:has(.mt-agent-wrap)){display:none}
@@ -288,7 +290,7 @@ body:has([data-meteor-workspace] [data-meteor-input]) [data-toast-region]{--toas
   .meteor-ui .mt-plan{font-size:12px;padding:8px 9px;margin-inline-start:6px}
   .meteor-ui.mt-footer{padding-inline:14px;padding-block:5px max(var(--safe-bottom),5px)}
   .meteor-ui.mt-footer .mt-compose{min-height:46px;border-radius:23px;padding:4px 6px 4px 13px;gap:7px;font-size:15px;box-shadow:0 3px 14px #658ce01a}
-  .meteor-ui.mt-footer .mt-compose :is(.mt-entry-plus,.mt-cta){width:34px;height:34px}
+  .meteor-ui.mt-footer .mt-compose :is(.mt-entry-plus,.mt-cta){width:36px;min-width:36px;height:36px;min-height:36px}
   .mt-footer .mt-entry-info{margin:2px 4px 0}
   .mt-footer .mt-entry-info button{min-height:34px}
   .mt-footer .mt-entry-mode{gap:9px}
@@ -314,10 +316,13 @@ body:has([data-meteor-workspace] [data-meteor-input]) [data-toast-region]{--toas
 
 /* Shared secondary screens keep one unified sky-blue header bar, consistent
    padding, and cohesive floating white cards across Lists & Collaboration. */
-[data-meteor-workspace] [data-main-scroller]:not([data-meteor-home]) [data-page-header]{margin-bottom:16px;padding-block:10px;border-radius:0;border-bottom:1px solid light-dark(color-mix(in srgb,var(--ot-accent) 12%,#dce7f7),#242d40);background:light-dark(color-mix(in srgb,#eef5ff 86%,transparent),color-mix(in srgb,#131926 88%,transparent));backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
-[data-meteor-workspace] [data-main-scroller]:not([data-meteor-home]) [data-page-header-row]{min-height:36px;padding-block:0;gap:10px}
+[data-meteor-workspace] [data-main-scroller]:not([data-meteor-home]) [data-page-header]:not(.mt-cal-toolbar [data-page-header]){margin-bottom:16px;padding-block:10px;border-radius:0;border-bottom:1px solid light-dark(color-mix(in srgb,var(--ot-accent) 12%,#dce7f7),#242d40);background:light-dark(color-mix(in srgb,#eef5ff 86%,transparent),color-mix(in srgb,#131926 88%,transparent));backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+[data-meteor-workspace] .mt-cal-toolbar [data-page-header]{margin:0;padding:0;border:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+[data-meteor-workspace] .mt-cal-toolbar [data-page-header-row]{min-height:0;padding:0}
+[data-meteor-workspace] .mt-cal-toolbar [data-page-title]{font-size:24px;font-weight:700;letter-spacing:-.7px;color:var(--fg)}
+[data-meteor-workspace] [data-main-scroller]:not([data-meteor-home]) [data-page-header-row]:not(.mt-cal-toolbar [data-page-header-row]){min-height:36px;padding-block:0;gap:10px}
 [data-meteor-workspace] [data-page-header] [data-page-actions]{gap:7px}
-[data-meteor-workspace] [data-page-header] :is(.ui-btn,button[aria-haspopup]){border-radius:999px;min-height:30px}
+[data-meteor-workspace] [data-page-header] :is(.ui-btn,button[aria-haspopup]):not(.mt-td-head-icon){border-radius:999px;min-height:30px}
 [data-meteor-workspace] [data-page-header] [data-page-back]{border-radius:999px;background:light-dark(color-mix(in srgb,var(--ot-accent) 9%,#ffffff),#21293b);border:1px solid light-dark(color-mix(in srgb,var(--ot-accent) 16%,#d8e4f7),#2e384e);padding-inline:11px;min-height:30px;font-size:12.5px;font-weight:560;color:var(--ot-text);margin-inline-start:0;margin-inline-end:2px}
 [data-meteor-workspace] [data-page-header] [data-page-back]:hover{background:var(--ot-selected);border-color:color-mix(in srgb,var(--ot-accent) 32%,transparent);color:var(--ot-accent-text)}
 [data-meteor-workspace] [data-empty-state]:not([data-empty-state=waitlist]):not([data-empty-state=trash]){border-radius:20px;background:var(--ot-raised);border:1px solid var(--ot-border);box-shadow:0 4px 20px light-dark(#18408a0b,#0003);padding:24px 18px;margin-top:4px}

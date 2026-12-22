@@ -12,11 +12,11 @@ export const available = createStore<Release | null>('meteorStableRelease', null
 export const releaseText = {
   desktop: '桌面客户端', settings: '桌面偏好设置', review: '查看桌面更新',
   nativeFound: (v: string) => '可更新桌面客户端至 ' + v,
-  okay: '好', updates: '更新内容', check: '检查更新', checking: '正在检查…', now: '刷新更新', later: '稍后',
+  okay: '好', updates: '更新内容', check: '检查更新', checking: '正在检查…', now: '刷新更新', updating: '正在更新界面…', later: '稍后',
   offline: '当前离线，联网后再试。', unknown: '暂时无法检查，请稍后重试。',
   current: '已是最新版本', refused: '未通过版本校验，请稍后重试。',
   anyway: '仍然刷新', unsaved: '还有草稿或未同步的修改。建议先保存并完成同步。',
-  hint: '请先保存正在编辑的内容。', source: '查看源码', collapse: '收起', brand: '流星日程',
+  hint: '请先保存正在编辑的内容。', updatingHint: '正在加载并切换至新版界面，请稍候…', source: '查看源码', collapse: '收起', brand: '流星日程',
   found: (v: string) => '流星日程 ' + v + ' 已就绪', installed: (v: string) => '已更新到 ' + v,
 }
 const DEFERRED = 'meteor.updateDeferred'

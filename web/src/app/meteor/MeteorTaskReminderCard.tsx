@@ -1,15 +1,13 @@
 // Meteor Task Reminder & Alarm card: 1:1 visual and functional parity with the
-// capture review card (DraftReminderBar), writing directly to `db.reminders`
-// with absolute date/time, per-device vs synced scope, target receiver preview,
-// mode guide/tutorial modal, extra reminders, snooze, and shared-project
-// collaborative urgent push (meteor-task-detail-and-subpages).
-import { Suspense, useMemo, useState } from 'react'
-import { dueToInstant, localDueOf, viewerZone } from '../../lib/dates'
+// capture review card (DraftReminderBar), buffered in MeteorTaskDetail draft
+// until "保存" (meteor-task-detail-and-subpages, meteor-mobile-polish-and-buffered-detail).
+import { Suspense, useState } from 'react'
+import { viewerZone } from '../../lib/dates'
+import { uuid } from '../../lib/ids'
 import { lazy } from '../../lib/lazy'
-import { useMembershipMap, useReminderRows } from '../../lib/localData'
+import { useMembershipMap } from '../../lib/localData'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import {
-  defaultCaptureReminderAt,
   detectDevicePlatform,
   dismissReminderGuide,
   eligibleUrgentDevices,
@@ -23,60 +21,39 @@ import {
   type ReminderMode,
   type ReminderScope,
 } from '../../lib/meteorReminders'
-import { getDeviceId, mutate } from '../../lib/ops'
-import { addReminder, deleteReminder, setReminderUrgent, snoozeReminder, sortReminders, updateReminder } from '../../lib/reminders'
-import type { Reminder, Task } from '../../lib/types'
+import { snoozeReminder } from '../../lib/reminders'
+import type { Due, Task } from '../../lib/types'
 import { Icon } from '../../ui'
 import { showBulkToast } from '../bulk/toastStore'
 import { navigate } from '../router'
 import CollabUrgentToggle from './CollabUrgentToggle'
 import { taskDetailCopy } from './meteorTaskDetailCopy'
+import { defaultReminderCivilForDue, type DraftReminderItem } from './meteorTaskDraft'
 import release from './release.json'
 import { deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
 
 const ReminderGuideModal = lazy(() => import('./ReminderGuideModal'))
 
-function defaultReminderCivilForTask(task: Task, zone: string, now = Date.now()): string {
-  const local = localDueOf(task.due, zone)
-  if (local?.date) {
-    if (local.time) {
-      const ms = dueToInstant(task.due!, zone)
-      if (Number.isFinite(ms)) return formatAbsoluteReminderAt(ms, zone)
-    }
-    return `${local.date}T09:00`
-  }
-  return defaultCaptureReminderAt(now, zone)
-}
-
-function reminderCivilOf(rem: Reminder, task: Task, zone: string): string {
-  if (typeof rem.fire_at === 'number' && Number.isFinite(rem.fire_at) && rem.fire_at > 0) {
-    return formatAbsoluteReminderAt(rem.fire_at, zone)
-  }
-  return defaultReminderCivilForTask(task, zone)
-}
-
 function ExtraReminderRow({
-  rem,
+  item,
   index,
-  task,
-  zone,
   readOnly,
-  busy,
+  onUpdateCivil,
+  onToggleUrgent,
+  onRemove,
 }: {
-  rem: Reminder
+  item: DraftReminderItem
   index: number
-  task: Task
-  zone: string
   readOnly: boolean
-  busy: boolean
+  onUpdateCivil: (civil: string) => void
+  onToggleUrgent: () => void
+  onRemove: () => void
 }) {
-  const [date = '', time = ''] = reminderCivilOf(rem, task, zone).split('T')
+  const [date = '', time = ''] = item.civil.split('T')
 
-  async function updateCivil(nextDate: string, nextTime: string) {
-    if (!nextDate || !nextTime || readOnly || busy) return
-    const ms = parseAbsoluteReminderAt(`${nextDate}T${nextTime}`, zone)
-    if (!ms) return
-    await updateReminder(rem.id, { kind: 'absolute', fire_at: ms })
+  function updateCivil(nextDate: string, nextTime: string) {
+    if (!nextDate || !nextTime || readOnly) return
+    onUpdateCivil(`${nextDate}T${nextTime}`)
   }
 
   return (
@@ -84,37 +61,36 @@ function ExtraReminderRow({
       <span className="text-meta text-muted">{taskDetailCopy.extraReminderHeading(index)}</span>
       <input
         type="date"
-        disabled={readOnly || busy}
+        disabled={readOnly}
         value={date}
         aria-label={inlineHints.reminderDateAria}
         className="mt-td-input"
-        onChange={(e) => void updateCivil(e.target.value, time || '09:00')}
+        onChange={(e) => updateCivil(e.target.value, time || '09:00')}
       />
       <input
         type="time"
-        disabled={readOnly || busy}
+        disabled={readOnly}
         value={time}
         aria-label={inlineHints.reminderTimeAria}
         className="mt-td-input"
-        onChange={(e) => void updateCivil(date, e.target.value)}
+        onChange={(e) => updateCivil(date, e.target.value)}
       />
       <button
         type="button"
-        disabled={readOnly || busy}
-        aria-pressed={!!rem.urgent}
-        className={'mt-chip' + (rem.urgent ? ' is-primary' : '')}
-        onClick={() => void setReminderUrgent(rem.id, !rem.urgent)}
+        disabled={readOnly}
+        aria-pressed={item.urgent}
+        className={'mt-chip' + (item.urgent ? ' is-primary' : '')}
+        onClick={onToggleUrgent}
       >
-        <Icon name={rem.urgent ? 'alarm-clock' : 'bell'} size={12} />
-        {rem.urgent ? taskDetailCopy.extraUrgentLabel : taskDetailCopy.extraNormalLabel}
+        <Icon name={item.urgent ? 'alarm-clock' : 'bell'} size={12} />
+        {item.urgent ? taskDetailCopy.extraUrgentLabel : taskDetailCopy.extraNormalLabel}
       </button>
       {!readOnly && (
         <button
           type="button"
           className="mt-td-icon-pill"
-          disabled={busy}
           aria-label={taskDetailCopy.removeReminderAria}
-          onClick={() => void deleteReminder(rem.id)}
+          onClick={onRemove}
         >
           <Icon name="x" size={13} />
         </button>
@@ -130,7 +106,6 @@ function ReminderReceiverHint({
   thisDeviceReady,
   urgentReceiverNames,
   userId,
-  busy,
   enabling,
   onEnableLocal,
 }: {
@@ -140,7 +115,6 @@ function ReminderReceiverHint({
   thisDeviceReady: boolean
   urgentReceiverNames: string[]
   userId?: string
-  busy: boolean
   enabling: boolean
   onEnableLocal: () => void
 }) {
@@ -166,11 +140,11 @@ function ReminderReceiverHint({
       <span>{inlineHints.urgentSyncEmpty}</span>
       <span className="mt-rem-warn-acts">
         {canUrgentHere && userId && (
-          <button type="button" disabled={busy || enabling} onClick={onEnableLocal}>
+          <button type="button" disabled={enabling} onClick={onEnableLocal}>
             {inlineHints.enableHere}
           </button>
         )}
-        <button type="button" disabled={busy} onClick={() => navigate({ view: 'settings', section: 'notifications', page: 'push' })}>
+        <button type="button" onClick={() => navigate({ view: 'settings', section: 'notifications', page: 'push' })}>
           {inlineHints.openSettings}
         </button>
       </span>
@@ -182,36 +156,34 @@ function ReminderModeAndScopeRow({
   mode,
   scope,
   readOnly,
-  busy,
   onPickMode,
   onPickScope,
 }: {
   mode: 'none' | ReminderMode
   scope: ReminderScope
   readOnly: boolean
-  busy: boolean
   onPickMode: (next: 'none' | ReminderMode) => void
   onPickScope: (next: ReminderScope) => void
 }) {
   return (
     <div className="mt-rem-row">
       <div className="mt-rem-seg" role="group" aria-label={inlineHints.reminderModeAria}>
-        <button type="button" disabled={readOnly || busy} aria-pressed={mode === 'none'} onClick={() => onPickMode('none')}>
+        <button type="button" disabled={readOnly} aria-pressed={mode === 'none'} onClick={() => onPickMode('none')}>
           {modeLabels.none}
         </button>
-        <button type="button" disabled={readOnly || busy} aria-pressed={mode === 'normal'} onClick={() => onPickMode('normal')}>
+        <button type="button" disabled={readOnly} aria-pressed={mode === 'normal'} onClick={() => onPickMode('normal')}>
           <Icon name="bell" size={13} />{modeLabels.normal}
         </button>
-        <button type="button" disabled={readOnly || busy} aria-pressed={mode === 'urgent'} className={mode === 'urgent' ? 'is-urgent' : ''} onClick={() => onPickMode('urgent')}>
+        <button type="button" disabled={readOnly} aria-pressed={mode === 'urgent'} className={mode === 'urgent' ? 'is-urgent' : ''} onClick={() => onPickMode('urgent')}>
           <Icon name="alarm-clock" size={13} />{modeLabels.urgent}
         </button>
       </div>
       {mode !== 'none' && (
         <div className="mt-rem-seg" role="group" aria-label={inlineHints.reminderScopeAria}>
-          <button type="button" disabled={readOnly || busy} aria-pressed={scope === 'device'} onClick={() => onPickScope('device')}>
+          <button type="button" disabled={readOnly} aria-pressed={scope === 'device'} onClick={() => onPickScope('device')}>
             {scopeLabels.device}
           </button>
-          <button type="button" disabled={readOnly || busy} aria-pressed={scope === 'sync'} onClick={() => onPickScope('sync')}>
+          <button type="button" disabled={readOnly} aria-pressed={scope === 'sync'} onClick={() => onPickScope('sync')}>
             {scopeLabels.sync}
           </button>
         </div>
@@ -222,110 +194,96 @@ function ReminderModeAndScopeRow({
 
 export default function MeteorTaskReminderCard({
   task,
+  due,
+  projectId,
+  reminders,
+  urgentPush,
+  onChangeReminders,
+  onChangeUrgentPush,
   userId,
   readOnly,
 }: {
   task: Task
+  due: Due | null
+  projectId: string | null
+  reminders: DraftReminderItem[]
+  urgentPush: boolean
+  onChangeReminders: (next: DraftReminderItem[]) => void
+  onChangeUrgentPush: (urgent: boolean) => void
   userId?: string
   readOnly: boolean
 }) {
   const zone = viewerZone()
   const prefs = useMeteorPrefs()
   const memberships = useMembershipMap()
-  const rows = useReminderRows(task.id)
-  const timeReminders = useMemo(
-    () => sortReminders(rows.filter((r) => !r.deleted_at && r.kind !== 'arrive' && r.kind !== 'leave')),
-    [rows],
-  )
-  const primary = timeReminders[0] ?? null
-  const extras = timeReminders.slice(1)
 
-  const [busy, setBusy] = useState(false)
+  const primary = reminders[0] ?? null
+  const extras = reminders.slice(1)
+
   const [enabling, setEnabling] = useState(false)
   const [guideState, setGuideState] = useState<{ view: 'guide' | 'tutorial'; mode: ReminderMode } | null>(null)
   const [preferredScope, setPreferredScope] = useState<ReminderScope>(() => (userId ? reminderScopePref(userId) : 'sync'))
 
   const mode: 'none' | ReminderMode = !primary ? 'none' : primary.urgent ? 'urgent' : 'normal'
-  const scope: ReminderScope = primary ? (primary.only_device ? 'device' : 'sync') : preferredScope
+  const scope: ReminderScope = primary ? primary.scope : preferredScope
   const platform = detectDevicePlatform()
   const canUrgentHere = supportsUrgentAlarms(platform)
   const urgentReceivers = eligibleUrgentDevices(prefs)
   const thisDeviceReady = Object.values(prefs.devices).some((d) => d.platform === platform && d.acceptUrgent)
-  const isShared = !!(task.project_id && memberships.has(task.project_id))
+  const isShared = !!(projectId && memberships.has(projectId))
 
-  const [remDate = '', remTime = ''] = (primary ? reminderCivilOf(primary, task, zone) : '').split('T')
+  const [remDate = '', remTime = ''] = (primary ? primary.civil : '').split('T')
 
-  async function pickMode(next: 'none' | ReminderMode) {
-    if (readOnly || busy || next === mode) return
-    setBusy(true)
-    try {
-      if (next === 'none') {
-        for (const r of timeReminders) await deleteReminder(r.id)
-        return
-      }
-      if (!primary) {
-        const civil = defaultReminderCivilForTask(task, zone)
-        const fireAt = parseAbsoluteReminderAt(civil, zone) ?? Date.now() + 3_600_000
-        const onlyDevice = scope === 'device' ? await getDeviceId() : ''
-        await addReminder(task.id, {
-          kind: 'absolute',
-          fire_at: fireAt,
+  function pickMode(next: 'none' | ReminderMode) {
+    if (readOnly || next === mode) return
+    if (next === 'none') {
+      onChangeReminders([])
+      return
+    }
+    if (!primary) {
+      const civil = defaultReminderCivilForDue(due, zone)
+      onChangeReminders([
+        {
+          key: uuid(),
+          civil,
           urgent: next === 'urgent',
-          only_device: onlyDevice,
-        })
-      } else {
-        const civil = reminderCivilOf(primary, task, zone)
-        const fireAt = parseAbsoluteReminderAt(civil, zone)
-        if (primary.kind !== 'absolute' && fireAt) {
-          await updateReminder(primary.id, { kind: 'absolute', fire_at: fireAt })
-        }
-        await setReminderUrgent(primary.id, next === 'urgent')
-      }
-      if (userId && needsReminderGuide(userId, next)) {
-        setGuideState({ view: 'guide', mode: next })
-      }
-    } finally {
-      setBusy(false)
+          scope,
+        },
+      ])
+    } else {
+      onChangeReminders(reminders.map((r, i) => (i === 0 ? { ...r, urgent: next === 'urgent' } : r)))
+    }
+    if (userId && needsReminderGuide(userId, next)) {
+      setGuideState({ view: 'guide', mode: next })
     }
   }
 
-  async function pickScope(next: ReminderScope) {
-    if (readOnly || busy || next === scope) return
+  function pickScope(next: ReminderScope) {
+    if (readOnly || next === scope) return
     setPreferredScope(next)
     if (userId) saveReminderScopePref(userId, next)
     if (!primary) return
-    setBusy(true)
-    try {
-      const onlyDevice = next === 'device' ? await getDeviceId() : ''
-      await mutate('reminder', primary.id, { only_device: onlyDevice })
-    } finally {
-      setBusy(false)
-    }
+    onChangeReminders(reminders.map((r, i) => (i === 0 ? { ...r, scope: next } : r)))
   }
 
-  async function changePrimaryCivil(nextDate: string, nextTime: string) {
-    if (!primary || !nextDate || !nextTime || readOnly || busy) return
-    const ms = parseAbsoluteReminderAt(`${nextDate}T${nextTime}`, zone)
-    if (!ms) return
-    await updateReminder(primary.id, { kind: 'absolute', fire_at: ms })
+  function changePrimaryCivil(nextDate: string, nextTime: string) {
+    if (!primary || !nextDate || !nextTime || readOnly) return
+    onChangeReminders(reminders.map((r, i) => (i === 0 ? { ...r, civil: `${nextDate}T${nextTime}` } : r)))
   }
 
-  async function addExtraReminder() {
-    if (readOnly || busy) return
-    setBusy(true)
-    try {
-      const baseMs = primary?.fire_at ?? Date.now()
-      const nextMs = Math.max(Date.now() + 1_800_000, baseMs + 3_600_000)
-      const onlyDevice = scope === 'device' ? await getDeviceId() : ''
-      await addReminder(task.id, {
-        kind: 'absolute',
-        fire_at: nextMs,
+  function addExtraReminder() {
+    if (readOnly) return
+    const baseMs = (primary ? parseAbsoluteReminderAt(primary.civil, zone) : null) ?? Date.now()
+    const nextMs = Math.max(Date.now() + 1_800_000, baseMs + 3_600_000)
+    onChangeReminders([
+      ...reminders,
+      {
+        key: uuid(),
+        civil: formatAbsoluteReminderAt(nextMs, zone),
         urgent: mode === 'urgent',
-        only_device: onlyDevice,
-      })
-    } finally {
-      setBusy(false)
-    }
+        scope,
+      },
+    ])
   }
 
   async function enableLocalUrgent() {
@@ -346,12 +304,11 @@ export default function MeteorTaskReminderCard({
           <Icon name={mode === 'urgent' ? 'alarm-clock' : 'bell'} size={15} />
           <strong>{taskDetailCopy.reminderCardTitle}</strong>
         </span>
-        {primary && primary.delivered_at && !primary.dismissed_at && !readOnly && (
+        {primary?.existingId && primary.deliveredAt && !primary.dismissedAt && !readOnly && (
           <button
             type="button"
             className="mt-td-pill-btn"
-            disabled={busy}
-            onClick={() => void snoozeReminder(primary.id, '10m').then(() => showBulkToast(taskDetailCopy.snoozedToast, null))}
+            onClick={() => void snoozeReminder(primary.existingId!, '10m').then(() => showBulkToast(taskDetailCopy.snoozedToast, null))}
           >
             {taskDetailCopy.snooze10mBtn}
           </button>
@@ -363,9 +320,8 @@ export default function MeteorTaskReminderCard({
           mode={mode}
           scope={scope}
           readOnly={readOnly}
-          busy={busy}
-          onPickMode={(m) => void pickMode(m)}
-          onPickScope={(s) => void pickScope(s)}
+          onPickMode={pickMode}
+          onPickScope={pickScope}
         />
 
         {mode !== 'none' && primary && (
@@ -373,22 +329,21 @@ export default function MeteorTaskReminderCard({
             <div className="mt-rem-inputs">
               <input
                 type="date"
-                disabled={readOnly || busy}
+                disabled={readOnly}
                 value={remDate}
                 aria-label={inlineHints.reminderDateAria}
-                onChange={(e) => void changePrimaryCivil(e.target.value, remTime || '09:00')}
+                onChange={(e) => changePrimaryCivil(e.target.value, remTime || '09:00')}
               />
               <input
                 type="time"
-                disabled={readOnly || busy}
+                disabled={readOnly}
                 value={remTime}
                 aria-label={inlineHints.reminderTimeAria}
-                onChange={(e) => void changePrimaryCivil(remDate, e.target.value)}
+                onChange={(e) => changePrimaryCivil(remDate, e.target.value)}
               />
               <button
                 type="button"
                 className="mt-rem-help"
-                disabled={busy}
                 onClick={() => setGuideState({ view: 'guide', mode })}
               >
                 <Icon name="circle-help" size={13} />
@@ -403,26 +358,29 @@ export default function MeteorTaskReminderCard({
               thisDeviceReady={thisDeviceReady}
               urgentReceiverNames={urgentReceivers.map((d) => d.name)}
               userId={userId}
-              busy={busy}
               enabling={enabling}
               onEnableLocal={() => void enableLocalUrgent()}
             />
 
             {extras.map((extra, idx) => (
               <ExtraReminderRow
-                key={extra.id}
-                rem={extra}
+                key={extra.key}
+                item={extra}
                 index={idx + 1}
-                task={task}
-                zone={zone}
                 readOnly={readOnly}
-                busy={busy}
+                onUpdateCivil={(civil) =>
+                  onChangeReminders(reminders.map((r) => (r.key === extra.key ? { ...r, civil } : r)))
+                }
+                onToggleUrgent={() =>
+                  onChangeReminders(reminders.map((r) => (r.key === extra.key ? { ...r, urgent: !r.urgent } : r)))
+                }
+                onRemove={() => onChangeReminders(reminders.filter((r) => r.key !== extra.key))}
               />
             ))}
 
             {!readOnly && (
               <div>
-                <button type="button" className="mt-td-quiet-add" disabled={busy} onClick={() => void addExtraReminder()}>
+                <button type="button" className="mt-td-quiet-add" onClick={addExtraReminder}>
                   <Icon name="plus" size={13} />
                   {taskDetailCopy.addExtraReminderBtn}
                 </button>
@@ -431,7 +389,15 @@ export default function MeteorTaskReminderCard({
           </>
         )}
 
-        {isShared && <CollabUrgentToggle task={task} readOnly={readOnly} />}
+        {isShared && (
+          <CollabUrgentToggle
+            task={task}
+            projectId={projectId}
+            value={urgentPush}
+            onChange={onChangeUrgentPush}
+            readOnly={readOnly}
+          />
+        )}
       </div>
 
       {guideState && (

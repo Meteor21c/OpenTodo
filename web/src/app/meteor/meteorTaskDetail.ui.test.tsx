@@ -102,12 +102,15 @@ describe('Meteor Task Detail drawer, single-level sub-page back & phone calendar
 
     await waitFor(() => document.querySelector('[data-testid="meteor-task-detail-drawer"]') !== null)
     const drawer = document.querySelector('[data-testid="meteor-task-detail-drawer"]')!
-    // Right-side completion circle & zero English timezone suffix
+    // Right-side completion circle, initial disabled Save button & zero English timezone suffix
     expect(drawer.querySelector('[data-panel-complete][data-meteor-check-right]')).not.toBeNull()
+    const saveBtn = drawer.querySelector<HTMLButtonElement>('[data-testid="meteor-task-save-btn"]')!
+    expect(saveBtn).toBeTruthy()
+    expect(saveBtn.disabled).toBe(true)
     expect(drawer.textContent).not.toContain('Shanghai')
     expect(drawer.textContent).not.toContain('去做')
 
-    // Enable urgent alarm scoped to this device directly inside task detail
+    // Enable urgent alarm scoped to this device inside task detail (buffered in draft!)
     const remCard = drawer.querySelector('[data-testid="meteor-task-reminder-card"]')!
     const urgentBtn = [...remCard.querySelectorAll('button')].find((b) => b.textContent?.includes('紧急闹钟'))!
     await click(urgentBtn)
@@ -119,26 +122,20 @@ describe('Meteor Task Detail drawer, single-level sub-page back & phone calendar
     const deviceBtn = [...remCard.querySelectorAll('button')].find((b) => b.textContent?.includes('仅本客户端'))!
     await click(deviceBtn)
 
-    const myDevId = await getDeviceId()
-    await waitFor(async () => {
-      const rems = (await db.reminders.where('task_id').equals(taskId).toArray()).filter((r) => !r.deleted_at)
-      return rems.length === 1 && rems[0].urgent === true && rems[0].kind === 'absolute' && rems[0].only_device === myDevId
-    })
+    // Edit notes in draft
+    const notesInput = drawer.querySelector<HTMLTextAreaElement>('[data-testid="meteor-task-notes-input"]')!
+    await type(notesInput, '提前 15 分钟签到')
 
-    // Save a text-only classroom venue without calling browser geolocation
+    // Pick a text-only classroom venue in draft without calling browser geolocation
     const addLocBtn = drawer.querySelector<HTMLButtonElement>('[data-testid="meteor-detail-location-add"]')!
     await click(addLocBtn)
     const locInput = drawer.querySelector<HTMLInputElement>('[data-testid="meteor-detail-location-picker"] input')!
     await type(locInput, '立人楼 B317')
     const textOnlyBtn = drawer.querySelector<HTMLButtonElement>('[data-testid="meteor-detail-location-textonly"]')!
     await click(textOnlyBtn)
-    await waitFor(async () => {
-      const updated = await db.tasks.get(taskId)
-      return updated?.location != null && (updated.location as { name?: string }).name === '立人楼 B317'
-    })
     expect(drawer.textContent).not.toContain('浏览器未共享位置信息')
 
-    // Move back to Waitlist and switch quadrant directly in the schedule card
+    // Move back to Waitlist and switch quadrant in draft
     const toWaitBtn = drawer.querySelector<HTMLButtonElement>('[data-testid="meteor-detail-to-waitlist"]')!
     await click(toWaitBtn)
     await waitFor(() => drawer.querySelector('[data-testid="meteor-detail-waitgroup"]') !== null)
@@ -146,10 +143,46 @@ describe('Meteor Task Detail drawer, single-level sub-page back & phone calendar
       b.textContent?.includes('紧急且重要'),
     )!
     await click(crimsonPill)
+
+    // BEFORE clicking Save: DB must still retain the untouched original task and zero reminders!
+    const beforeSaveTask = await db.tasks.get(taskId)
+    const beforeSaveRems = (await db.reminders.where('task_id').equals(taskId).toArray()).filter((r) => !r.deleted_at)
+    expect(beforeSaveRems.length).toBe(0)
+    expect(beforeSaveTask?.due?.date).toBe(today)
+    expect(beforeSaveTask?.location ?? null).toBeNull()
+    expect(beforeSaveTask?.description).toBe('提前 10 分钟到场')
+    expect(saveBtn.disabled).toBe(false)
+    expect(saveBtn.classList.contains('is-dirty')).toBe(true)
+
+    // Click Save -> commits all buffered draft edits atomically!
+    await click(saveBtn)
+
+    const myDevId = await getDeviceId()
     await waitFor(async () => {
+      const rems = (await db.reminders.where('task_id').equals(taskId).toArray()).filter((r) => !r.deleted_at)
       const updated = await db.tasks.get(taskId)
-      return updated?.due === null && updated?.wait_group === 'urgent_important'
+      return (
+        rems.length === 1 &&
+        rems[0].urgent === true &&
+        rems[0].kind === 'absolute' &&
+        rems[0].only_device === myDevId &&
+        updated?.location != null &&
+        (updated.location as { name?: string }).name === '立人楼 B317' &&
+        updated?.description === '提前 15 分钟签到' &&
+        updated?.due === null &&
+        updated?.wait_group === 'urgent_important'
+      )
     })
+
+    // Unsaved edits made after Save are discarded if the user closes the drawer without clicking Save
+    const notesAfter = drawer.querySelector<HTMLTextAreaElement>('[data-testid="meteor-task-notes-input"]')!
+    await type(notesAfter, '误触草稿不应保存')
+    expect(saveBtn.disabled).toBe(false)
+    const closeDrawerBtn = drawer.querySelector<HTMLButtonElement>('[data-overlay-close]')!
+    await click(closeDrawerBtn)
+    await waitFor(() => document.querySelector('[data-testid="meteor-task-detail-drawer"]') === null)
+    const afterCloseTask = await db.tasks.get(taskId)
+    expect(afterCloseTask?.description).toBe('提前 15 分钟签到')
 
     await unmount()
   })
@@ -224,9 +257,16 @@ describe('Meteor Task Detail drawer, single-level sub-page back & phone calendar
     // Phone agenda row has right-side completion circle instead of bulky "选入" button
     expect(container.querySelector('.mt-cal-phone-agenda [data-meteor-check-right]')).not.toBeNull()
     expect(container.querySelector('.mt-cal-phone-agenda')?.textContent).not.toContain('选入')
-    // Phone calendar agent bar uses mobile placeholder without "框选"
+    // Phone calendar agent bar uses mobile placeholder without "框选" and compact 1-line selection bar without quick-action rows
     const agentInput = container.querySelector<HTMLTextAreaElement>('[data-testid="meteor-calendar-agent-bar"] textarea')!
     expect(agentInput.placeholder).not.toContain('框选')
+    const todayCell = container.querySelector<HTMLElement>(`.mt-cal-cell[data-cal-day="${today}"]`)!
+    await click(todayCell)
+    await waitFor(() => container.querySelector('[data-testid="meteor-calendar-selection-bar"]') !== null)
+    const selBar = container.querySelector('[data-testid="meteor-calendar-selection-bar"]')!
+    expect(selBar.classList.contains('is-phone')).toBe(true)
+    expect(selBar.textContent).not.toContain('归入项目')
+    expect(selBar.textContent).not.toContain('顺延 1 天')
 
     await unmount()
   })

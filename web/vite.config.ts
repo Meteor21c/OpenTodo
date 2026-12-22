@@ -14,6 +14,29 @@ import { buildKeys } from './scripts/signingKeys.mjs'
 const signing = buildKeys()
 const meteorStable = process.env.VITE_METEOR_STABLE === '1'
 
+const METEOR_BOOT_CSS = [
+  ':root{--mtb-bg:#f3f7ff;--mtb-fg:#131926;--mtb-sub:#596882;--mtb-track:#dbe7f8;--mtb-bar:#1871ee}',
+  'html[data-theme="dark"]{--mtb-bg:#10141d;--mtb-fg:#f5f8ff;--mtb-sub:#aab6cc;--mtb-track:#253047;--mtb-bar:#4d94ff}',
+  '@media(prefers-color-scheme:dark){html:not([data-theme="light"]){--mtb-bg:#10141d;--mtb-fg:#f5f8ff;--mtb-sub:#aab6cc;--mtb-track:#253047;--mtb-bar:#4d94ff}}',
+  '.mt-boot-splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;background:var(--mtb-bg);color:var(--mtb-fg);font:500 14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased;z-index:9}',
+  '.mt-boot-orb{display:inline-grid;place-items:center;width:46px;height:46px;border-radius:50%;background:radial-gradient(ellipse at 40% 45%,#fff 2%,#d9eaff 23%,transparent 45%),conic-gradient(from 215deg,#79c3ff,#a7f8ff 17%,#91c0ff 30%,#8173fc 48%,#e7aaff 68%,#ffb9c3 80%,#93a5ff 93%,#79c3ff);box-shadow:inset .5px 1px 1.5px #fffb,0 4px 14px #5b8ee23b}',
+  '.mt-boot-orb i{display:block;width:44%;height:44%;background:#fff;clip-path:polygon(50% 0,56% 25%,62% 36%,75% 44%,100% 50%,75% 56%,63% 63%,56% 75%,50% 100%,44% 75%,37% 63%,25% 56%,0 50%,25% 44%,37% 37%,44% 25%)}',
+  '.mt-boot-title{font-size:17px;font-weight:670;letter-spacing:-.35px}',
+  '.mt-boot-bar{position:relative;display:block;width:min(208px,60vw);height:4.5px;border-radius:99px;background:var(--mtb-track);overflow:hidden}',
+  '.mt-boot-bar i{position:absolute;inset:0 auto 0 0;width:44%;border-radius:99px;background:linear-gradient(90deg,var(--mtb-bar),#7aaeff);animation:mt-boot-slide 1.25s ease-in-out infinite}',
+  '.mt-boot-sub{font-size:12.5px;color:var(--mtb-sub)}',
+  '@keyframes mt-boot-slide{0%{transform:translateX(-105%)}100%{transform:translateX(235%)}}',
+  '@media(prefers-reduced-motion:reduce){.mt-boot-bar i{width:62%;animation:none}}',
+].join('')
+
+const METEOR_BOOT_HTML =
+  '<div class="mt-boot-splash" data-testid="meteor-boot-splash" role="status" aria-label="正在加载流星日程">' +
+  '<span class="mt-boot-orb" aria-hidden="true"><i></i></span>' +
+  '<strong class="mt-boot-title">流星日程</strong>' +
+  '<span class="mt-boot-bar" aria-hidden="true"><i></i></span>' +
+  '<span class="mt-boot-sub">正在加载最新界面…</span>' +
+  '</div>'
+
 // Replace only the built assets. Standard OpenTodo and the task share page keep their defaults.
 function meteorIdentity(): Plugin {
   return {
@@ -22,9 +45,16 @@ function meteorIdentity(): Plugin {
     transformIndexHtml(html, ctx) {
       if (ctx.path !== '/index.html') return html
       return html.replace('<html lang="en">', '<html lang="zh-CN">')
+        .replace(
+          'content="width=device-width, initial-scale=1, viewport-fit=cover"',
+          'content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no"',
+        )
         .replace('<title>OpenTodo</title>', '<title>流星日程</title>')
         .replace('OpenTodo: your tasks, your server. Open-source, local-first task manager.', '用一句话整理今天的安排，手机与电脑随时同步。')
         .replace('#047857', '#397cf0')
+        .replace('#0d0e10', '#10141d')
+        .replace('</head>', `<style id="mt-boot-style">${METEOR_BOOT_CSS}</style></head>`)
+        .replace('<div id="root"></div>', `<div id="root">${METEOR_BOOT_HTML}</div>`)
     },
     writeBundle(options) {
       const dir = options.dir ?? ''

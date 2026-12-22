@@ -19,12 +19,15 @@ export function zoomViewport(allow: boolean): string {
   return allow ? VIEWPORT_ALLOW : VIEWPORT_NO_ZOOM
 }
 
-// Default on: only the literal "off" turns it off, and nothing stored reads as on, so a
-// device that never touched it keeps pinch zoom. Cross-tab so a change in one tab applies
-// in the others; `server` on, so static rendering never writes the no-zoom viewport.
+function meteorLocksZoom(): boolean {
+  return import.meta.env.VITE_METEOR_STABLE === '1' || import.meta.env.VITE_METEOR_PHONE === '1'
+}
+
+// Default on in upstream OpenTodo; locked off by default in Meteor app builds so
+// touch/mobile interfaces never pinch-scale like a raw web document.
 const allowZoom = createStoredValue<boolean>(ZOOM_KEY, {
-  parse: (raw) => raw !== 'off',
-  serialize: (on) => (on ? null : 'off'),
+  parse: (raw) => (raw === 'on' ? true : raw === 'off' ? false : !meteorLocksZoom()),
+  serialize: (on) => (on === !meteorLocksZoom() ? null : on ? 'on' : 'off'),
 }, { crossTab: true, server: true })
 
 export const useAllowZoom = allowZoom.use
@@ -38,6 +41,7 @@ export function setAllowZoom(on: boolean): void {
 export function applyZoomViewport(allow: boolean, doc: Document = document): void {
   const meta = doc.querySelector('meta[name="viewport"]')
   if (meta) meta.setAttribute('content', zoomViewport(allow))
+  doc.documentElement?.toggleAttribute?.('data-no-zoom', !allow)
 }
 
 /** The switch belongs on a touch device only: it is where the page's own pinch zoom is. */
@@ -45,8 +49,30 @@ export function canSetZoom(): boolean {
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 }
 
+function allowsCanvasPinch(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('[data-allow-pinch], .maplibregl-canvas, .notes-graph__canvas')
+}
+
 /** Keeps the page viewport in step with the device's "Allow pinch zoom" setting. */
 export function useTouchZoom(): void {
-  const allow = useAllowZoom()
-  useEffect(() => { applyZoomViewport(allow) }, [allow])
+  const storedAllow = useAllowZoom()
+  const allow = meteorLocksZoom() ? false : storedAllow
+  useEffect(() => {
+    applyZoomViewport(allow)
+    if (allow) return
+    const stopGesture = (e: Event) => {
+      if (!allowsCanvasPinch(e.target) && e.cancelable) e.preventDefault()
+    }
+    const stopMultiTouch = (e: TouchEvent) => {
+      if (e.touches.length > 1 && !allowsCanvasPinch(e.target) && e.cancelable) e.preventDefault()
+    }
+    document.addEventListener('gesturestart', stopGesture, { passive: false })
+    document.addEventListener('gesturechange', stopGesture, { passive: false })
+    document.addEventListener('touchmove', stopMultiTouch, { passive: false })
+    return () => {
+      document.removeEventListener('gesturestart', stopGesture)
+      document.removeEventListener('gesturechange', stopGesture)
+      document.removeEventListener('touchmove', stopMultiTouch)
+    }
+  }, [allow])
 }

@@ -110,9 +110,24 @@ export const calendarUpgradeCopy = {
         : `已选 ${tasks} 项日程`,
   singleDaySelectedHint: (day: string, count: number) =>
     count > 0 ? `已选中 ${day}（含 ${count} 项日程，可直接提问、管理或默认在该天新增）` : `已选中 ${day}（输入事项将默认安排在该天）`,
+  phoneSingleDaySelectedHint: (day: string, count: number) => {
+    const m = Number(day.slice(5, 7))
+    const d = Number(day.slice(8, 10))
+    const label = m && d ? `${m}月${d}日` : day
+    return count > 0 ? `已选 ${label} · ${count} 项` : `已选 ${label}（默认在此新增）`
+  },
+  phoneSelectionSummary: (days: number, tasks: number) =>
+    days > 0 && tasks > 0
+      ? `已选 ${days} 天 · ${tasks} 项`
+      : days > 0
+        ? `已选 ${days} 天`
+        : `已选 ${tasks} 项日程`,
   expandSelection: '查看已选明细',
   collapseSelection: '收起明细',
   clearSelection: '清空选择',
+  phoneExpandSelection: '明细',
+  phoneCollapseSelection: '收起',
+  phoneClearSelection: '清空',
   noTasksOnSelectedDay: '当天暂无已有日程',
   agentPlaceholderIdle: '选中日期或框选事项后可批量管理、询问准备清单，或直接提问本周安排…',
   agentPlaceholderPhoneIdle: '提问日程准备，或点选日期批量管理…',

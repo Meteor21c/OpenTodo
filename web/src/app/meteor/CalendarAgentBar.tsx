@@ -56,6 +56,7 @@ function SelectionSummaryBar({
   labels,
   memberships,
   zone,
+  phone,
   busy,
   onPreviewWorkflow,
 }: {
@@ -66,6 +67,7 @@ function SelectionSummaryBar({
   labels: readonly Label[]
   memberships: Map<string, Membership>
   zone: string
+  phone: boolean
   busy: boolean
   onPreviewWorkflow: (wf: CalendarWorkflowPreview) => void
 }) {
@@ -82,9 +84,14 @@ function SelectionSummaryBar({
   )
 
   const isSingleWholeDay = selection.selectedDays.length === 1 && selection.selectedTaskIds.length === 0
-  const summaryText = isSingleWholeDay
-    ? calendarUpgradeCopy.singleDaySelectedHint(selection.selectedDays[0], resolved.totalTasks)
-    : calendarUpgradeCopy.selectionSummary(resolved.totalDays, resolved.totalTasks)
+  const summaryText = phone
+    ? isSingleWholeDay
+      ? calendarUpgradeCopy.phoneSingleDaySelectedHint(selection.selectedDays[0], resolved.totalTasks)
+      : calendarUpgradeCopy.phoneSelectionSummary(resolved.totalDays, resolved.totalTasks)
+    : isSingleWholeDay
+      ? calendarUpgradeCopy.singleDaySelectedHint(selection.selectedDays[0], resolved.totalTasks)
+      : calendarUpgradeCopy.selectionSummary(resolved.totalDays, resolved.totalTasks)
+  const canExpandGroups = !phone || resolved.groups.length > 1 || selection.selectedTaskIds.length > 0
 
   function triggerQuick(kind: 'set_project' | 'set_labels' | 'shift_plus_1' | 'move_waitlist', param?: string) {
     const wf = buildDirectQuickWorkflow(
@@ -102,22 +109,30 @@ function SelectionSummaryBar({
   }
 
   return (
-    <div className="mt-agent-sel" data-testid="meteor-calendar-selection-bar">
+    <div className={'mt-agent-sel' + (phone ? ' is-phone' : '')} data-testid="meteor-calendar-selection-bar">
       <div className="mt-agent-sel-top">
         <span className="mt-agent-sel-title">
           <Icon name="calendar-check" size={14} />
           <strong>{summaryText}</strong>
         </span>
         <div className="mt-agent-sel-acts">
-          <button
-            type="button"
-            className="mt-agent-mini-btn"
-            aria-expanded={expanded}
-            data-testid="meteor-calendar-selection-expand"
-            onClick={() => setExpanded((v) => !v)}
-          >
-            {expanded ? calendarUpgradeCopy.collapseSelection : calendarUpgradeCopy.expandSelection}
-          </button>
+          {canExpandGroups && (
+            <button
+              type="button"
+              className="mt-agent-mini-btn"
+              aria-expanded={expanded}
+              data-testid="meteor-calendar-selection-expand"
+              onClick={() => setExpanded((v) => !v)}
+            >
+              {phone
+                ? expanded
+                  ? calendarUpgradeCopy.phoneCollapseSelection
+                  : calendarUpgradeCopy.phoneExpandSelection
+                : expanded
+                  ? calendarUpgradeCopy.collapseSelection
+                  : calendarUpgradeCopy.expandSelection}
+            </button>
+          )}
           <button
             type="button"
             className="mt-agent-mini-btn"
@@ -129,12 +144,12 @@ function SelectionSummaryBar({
               clearCalendarSelection()
             }}
           >
-            {calendarUpgradeCopy.clearSelection}
+            {phone ? calendarUpgradeCopy.phoneClearSelection : calendarUpgradeCopy.clearSelection}
           </button>
         </div>
       </div>
 
-      {resolved.totalTasks > 0 && (
+      {!phone && resolved.totalTasks > 0 && (
         <div className="mt-agent-quick" data-testid="meteor-calendar-quick-actions">
           {writableProjects.length > 0 && (
             <button
@@ -169,7 +184,7 @@ function SelectionSummaryBar({
         </div>
       )}
 
-      {quickKind === 'project' && (
+      {!phone && quickKind === 'project' && (
         <div className="mt-agent-quick-picker">
           <Select
             aria-label={calendarUpgradeCopy.quickMoveProject}
@@ -190,7 +205,7 @@ function SelectionSummaryBar({
         </div>
       )}
 
-      {quickKind === 'label' && (
+      {!phone && quickKind === 'label' && (
         <div className="mt-agent-quick-picker">
           <div className="mt-chip-row">
             {labelChoices.slice(0, 10).map((name) => (
@@ -719,6 +734,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
           labels={labels}
           memberships={memberships}
           zone={zone}
+          phone={phone}
           busy={busy}
           onPreviewWorkflow={(wf) => setOutcome({ mode: 'workflow', workflow: wf, source: 'local' })}
         />

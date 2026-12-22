@@ -117,6 +117,7 @@ export default function DesktopNav({ user, route, folded, toggle, close, search,
     navigateFromSidebar(target)
   }
   const options: [IconName, string, () => void][] = panel === 'profile' ? [
+    ['alarm-clock', '提醒与紧急闹钟', () => visit({ view: 'settings', section: 'notifications', page: 'push' })],
     ['settings', '账号与设置', () => visit({ view: 'settings' })],
     ['sparkles', onboardingCopy.replayShortBtn, () => requestMeteorOnboarding()],
     ['keyboard', '快捷键', onShortcuts], ['circle-help', '使用帮助', () => visit({ view: 'help' })],

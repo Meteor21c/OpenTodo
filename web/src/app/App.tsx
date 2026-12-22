@@ -2,6 +2,7 @@ import { type ReactNode, Suspense, useCallback, useEffect, useRef, useState } fr
 import { lazy, preloadable } from '../lib/lazy'
 import { Button, ErrorText, Skeleton } from '../ui'
 import { AppearanceProvider } from './AppearanceProvider'
+import { bootCopy } from './meteor/bootCopy'
 import { useMeteorPresentation } from './meteor/presentation'
 import { DateTimePrefsProvider } from './DateTimePrefsProvider'
 import { LanguageProvider } from './LanguageProvider'
@@ -132,7 +133,27 @@ function useRefreshOnEvent(event: string, refresh: () => void, subscribe?: (agai
 
 // Cold start (task-list-presentation "Skeleton loading"): rows in the row's shape until the local database answers.
 // On a phone that was signed in, with the bar and the tab bar in their places (shell-first-paint).
-function ColdStart({ route }: { route: Route }) {
+// In Meteor builds, render a cohesive brand + animated progress indicator matching index.html's Frame-0 boot splash.
+function ColdStart({ route, meteor = false }: { route: Route; meteor?: boolean }) {
+  if (meteor || import.meta.env.VITE_METEOR_STABLE === '1') {
+    return (
+      <div
+        className="mt-boot-splash"
+        data-testid="meteor-boot-splash"
+        role="status"
+        aria-label={bootCopy.aria}
+      >
+        <span aria-hidden="true" className="mt-boot-orb">
+          <i />
+        </span>
+        <strong className="mt-boot-title">{bootCopy.brand}</strong>
+        <span aria-hidden="true" className="mt-boot-bar">
+          <i />
+        </span>
+        <span className="mt-boot-sub">{bootCopy.subtitle}</span>
+      </div>
+    )
+  }
   return (
     <PhoneFrameSkeleton route={route} signedIn={localStorage.getItem('opentodo.user') !== null}>
       <div className="w-full max-w-[62rem] px-page-gutter pt-page-top pb-6 md:max-w-[64rem]"><Skeleton shape="row" count={8} label={t('Loading your tasks')} /></div>
@@ -281,7 +302,7 @@ export function App() {
 
   // A sign-in or invite screen from its own chunk: the cold-start skeleton while it loads, and a chunk error stays in its boundary.
   function authScreen(node: ReactNode) {
-    return <PanelBoundary><Suspense fallback={<ColdStart route={route} />}>{node}</Suspense></PanelBoundary>
+    return <PanelBoundary><Suspense fallback={<ColdStart route={route} meteor={meteor} />}>{node}</Suspense></PanelBoundary>
   }
 
   // The screen for the current phase and route; ReauthHost above serves all of them.
@@ -289,7 +310,7 @@ export function App() {
     // A public link (public-links) needs no account and never syncs: it renders
     // before the sign-in state is even known.
     if (route.view === 'public') return <Suspense fallback={null}><PublicListScreen token={route.token} /></Suspense>
-    if (phase.kind === 'loading') return <ColdStart route={route} />
+    if (phase.kind === 'loading') return <ColdStart route={route} meteor={meteor} />
     if (route.view === 'reset') {
       return (
         <ResetScreen

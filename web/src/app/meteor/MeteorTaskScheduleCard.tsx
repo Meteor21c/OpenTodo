@@ -1,25 +1,17 @@
 // Meteor Task Schedule & Waitlist card: Chinese planned date (with YearMonthPicker
 // & quick chips), wall-clock time without English timezone suffixes, Chinese repeat
 // presets, optional deadline, and one-tap bidirectional switching with Eisenhower
-// 4-quadrant Waitlist categories (meteor-task-detail-and-subpages).
+// 4-quadrant Waitlist categories — buffered in MeteorTaskDetail draft until "保存"
+// (meteor-task-detail-and-subpages, meteor-mobile-polish-and-buffered-detail).
 import { useState } from 'react'
 import { addDaysISO, dueFromView, localDueOf, logicalToday, viewerZone } from '../../lib/dates'
 import { compactDate, dayIndex, weekNames } from '../../lib/meteorAgenda'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
-import {
-  allWaitCategories,
-  moveTaskToWaitlist,
-  resolveWaitGroupId,
-  scheduleWaitlistTask,
-  setTaskWaitGroup,
-} from '../../lib/meteorWaitlist'
-import type { Task } from '../../lib/types'
-import { deadlineUndoable, recurrenceUndoable } from '../../lib/undoActions'
+import { allWaitCategories, resolveWaitGroupId } from '../../lib/meteorWaitlist'
+import type { Due } from '../../lib/types'
 import { Icon } from '../../ui'
-import { act } from '../actionError'
-import { showBulkToast } from '../bulk/toastStore'
-import { setDueWithUndo } from '../undoable'
 import { taskDetailCopy } from './meteorTaskDetailCopy'
+import type { TaskDetailDraft } from './meteorTaskDraft'
 import { YearMonthPicker } from './YearMonthPicker'
 
 const REPEAT_PRESETS = [
@@ -60,10 +52,20 @@ function formatChineseDueSummary(date: string, time: string | undefined, today: 
 }
 
 export default function MeteorTaskScheduleCard({
-  task,
+  due,
+  waitGroup,
+  recurrence,
+  deadline,
+  completed,
+  onChange,
   readOnly,
 }: {
-  task: Task
+  due: Due | null
+  waitGroup: string
+  recurrence: string | null
+  deadline: string | null
+  completed: boolean
+  onChange: (patch: Partial<Pick<TaskDetailDraft, 'due' | 'waitGroup' | 'recurrence' | 'deadline'>>) => void
   readOnly: boolean
 }) {
   const today = logicalToday()
@@ -72,9 +74,9 @@ export default function MeteorTaskScheduleCard({
   const zone = viewerZone()
   const prefs = useMeteorPrefs()
   const waitCategories = allWaitCategories(prefs)
-  const activeWaitGroup = resolveWaitGroupId(task.wait_group, prefs)
+  const activeWaitGroup = resolveWaitGroupId(waitGroup, prefs)
 
-  const localDue = localDueOf(task.due, zone)
+  const localDue = localDueOf(due, zone)
   const hasDue = !!localDue?.date
   const dueDate = localDue?.date ?? ''
   const dueTime = localDue?.time ?? ''
@@ -82,49 +84,41 @@ export default function MeteorTaskScheduleCard({
   const [showYm, setShowYm] = useState(false)
   const [showDeadlineInput, setShowDeadlineInput] = useState(false)
 
-  const rawRule = task.recurrence ?? ''
+  const rawRule = recurrence ?? ''
   const normalizedRule = normalizeRepeatPreset(rawRule)
   const isKnownPreset = REPEAT_PRESETS.some((p) => p.value === normalizedRule)
 
   function applyDate(nextDate: string, keepTime = dueTime) {
     if (!nextDate || readOnly) return
-    const nextDue = dueFromView(task.due, { date: nextDate, ...(keepTime ? { time: keepTime } : {}) }, zone)
+    const nextDue = dueFromView(due, { date: nextDate, ...(keepTime ? { time: keepTime } : {}) }, zone)
     if (!nextDue) return
-    if (!hasDue) {
-      act(scheduleWaitlistTask(task.id, nextDue).then(() => showBulkToast(taskDetailCopy.scheduledToast, null)))
-      return
-    }
-    act(setDueWithUndo(task.id, nextDue))
+    onChange({ due: nextDue })
   }
 
   function applyTime(nextTime: string) {
     if (!dueDate || readOnly) return
-    const nextDue = dueFromView(task.due, { date: dueDate, ...(nextTime ? { time: nextTime } : {}) }, zone)
-    act(setDueWithUndo(task.id, nextDue))
+    const nextDue = dueFromView(due, { date: dueDate, ...(nextTime ? { time: nextTime } : {}) }, zone)
+    onChange({ due: nextDue })
   }
 
   function moveBackToWaitlist() {
     if (readOnly) return
     setShowYm(false)
-    act(
-      moveTaskToWaitlist(task.id, activeWaitGroup).then(() =>
-        showBulkToast(taskDetailCopy.movedToWaitlistToast, null),
-      ),
-    )
+    onChange({ due: null, recurrence: null })
   }
 
   function changeRepeat(nextVal: string) {
     if (readOnly) return
-    act(recurrenceUndoable(task.id, nextVal || null, { today }))
+    onChange({ recurrence: nextVal || null })
   }
 
   function changeDeadline(nextDeadline: string | null) {
     if (readOnly) return
-    act(deadlineUndoable(task.id, nextDeadline || null))
+    onChange({ deadline: nextDeadline || null })
     if (!nextDeadline) setShowDeadlineInput(false)
   }
 
-  const deadlineShown = !!task.deadline || showDeadlineInput
+  const deadlineShown = !!deadline || showDeadlineInput
 
   return (
     <section className="mt-td-card" data-testid="meteor-task-schedule-card" aria-label={hasDue ? taskDetailCopy.scheduleCardTitle : taskDetailCopy.waitlistCardTitle}>
@@ -135,10 +129,10 @@ export default function MeteorTaskScheduleCard({
         </span>
         {hasDue ? (
           <div className="mt-td-head-end">
-            <span className={'mt-td-badge' + (dueDate < today && !task.completed_at ? ' is-overdue' : '')}>
+            <span className={'mt-td-badge' + (dueDate < today && !completed ? ' is-overdue' : '')}>
               {formatChineseDueSummary(dueDate, dueTime, today)}
             </span>
-            {!readOnly && !task.recurrence && (
+            {!readOnly && !recurrence && (
               <button
                 type="button"
                 className="mt-td-pill-btn"
@@ -257,7 +251,7 @@ export default function MeteorTaskScheduleCard({
                 aria-checked={chosen}
                 data-wait-color={cat.color}
                 className={'mt-wait-pill' + (chosen ? ' is-active' : '')}
-                onClick={() => act(setTaskWaitGroup(task.id, cat.id))}
+                onClick={() => onChange({ waitGroup: cat.id })}
               >
                 <i className="mt-wait-dot" aria-hidden="true" />
                 <span>{cat.name}</span>
@@ -278,7 +272,7 @@ export default function MeteorTaskScheduleCard({
               <input
                 type="date"
                 disabled={readOnly}
-                value={task.deadline ?? ''}
+                value={deadline ?? ''}
                 aria-label={taskDetailCopy.deadlineLabel}
                 className="mt-td-input"
                 onChange={(e) => changeDeadline(e.target.value || null)}

@@ -18,6 +18,7 @@ import CollabUrgentToggle from './CollabUrgentToggle'
 import DraftReminderBar from './DraftReminderBar'
 import ReminderDeviceSection from './ReminderDeviceSection'
 import ReminderGuideModal from './ReminderGuideModal'
+import ReminderHealthCard from './ReminderHealthCard'
 import ReminderSyncHost from './ReminderSyncHost'
 import { USER_PREFS_ID } from '../../lib/userPrefs'
 import type { User } from '../../lib/types'
@@ -239,5 +240,36 @@ describe('R23 reminder UI components', () => {
     await click(gotIt)
     await waitFor(() => !document.querySelector('[data-testid="meteor-urgent-arrived-dialog"]'))
     await act(async () => { await r.unmount() })
+  })
+
+  it('detects disabled urgent alarm / notifications in ReminderHealthCard, shows risk hint, and enables in one tap', async () => {
+    await db.meta.put({ key: 'userId', value: user.id })
+    window.opentodoShell = { bridge: 1, platform: 'ios', app: '1.21.1', capabilities: ['reminders'] }
+    const did = await getDeviceId()
+
+    const r = await render(<ReminderHealthCard userId={user.id} variant="hub" />)
+    await waitFor(() => !!r.container.querySelector('[data-testid="meteor-reminder-health-hub"]'))
+    const card = r.container.querySelector('[data-testid="meteor-reminder-health-hub"]')!
+    expect(card.classList.contains('is-warn')).toBe(true)
+    expect(card.textContent).toContain('紧急闹钟：未开启')
+    expect(card.textContent).toContain('未开启影响')
+
+    // One-tap enable urgent alarm on this device
+    const enableBtn = card.querySelector<HTMLButtonElement>('[data-testid="meteor-health-enable-urgent"]')!
+    expect(enableBtn).toBeTruthy()
+    await click(enableBtn)
+
+    await waitFor(async () => readMeteorPrefs(await db.userPrefs.get(USER_PREFS_ID)).devices[did]?.acceptUrgent === true)
+    await waitFor(() => card.classList.contains('is-ready'))
+    expect(card.textContent).toContain('本机通知与紧急闹钟接收已开启')
+
+    // Still accessible in Lists via inline Quick Settings drawer to toggle off/on anytime
+    const drawerBtn = card.querySelector<HTMLButtonElement>('[data-testid="meteor-health-toggle-drawer"]')!
+    await click(drawerBtn)
+    await waitFor(() => !!card.querySelector('[data-testid="meteor-reminder-quick-drawer"]'))
+    const urgentSw = card.querySelector<HTMLButtonElement>('[data-testid="meteor-quick-urgent-switch"]')!
+    expect(urgentSw.getAttribute('aria-checked')).toBe('true')
+
+    await r.unmount()
   })
 })
