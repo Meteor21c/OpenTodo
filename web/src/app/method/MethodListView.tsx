@@ -17,11 +17,13 @@ import { AddNext, PlaceRow } from './placeRows'
 import { QuickAdd } from '../QuickAdd'
 import { QUICK_ADD_DRAFT_KEYS } from '../quickadd/draft'
 import { ViewsCrumb } from '../views/ViewsCrumb'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
+import { meteorSubpageCopy } from '../meteor/meteorTaskDetailCopy'
 import { nextGroups, waitingGroups, type MethodGroup } from '../../lib/method/groups'
 import { MethodRules } from '../../lib/method/rules'
 import { AnytimeFirstItem } from '../anytimeFirst'
 import { completeWithUndo } from '../undoable'
-import { EmptyState, type EmptyStateAction, ListGroupHeader, PageBody, PageHeader, Skeleton } from '../../ui'
+import { EmptyState, ListGroupHeader, PageBody, PageHeader, Skeleton } from '../../ui'
 import { act } from '../actionError'
 import { useBulkList } from '../bulk/useBulkList'
 import { useWithMethod } from '../help/MethodLink'
@@ -42,8 +44,8 @@ interface Props {
   move: 'do' | 'place'
   help: string
   groups: MethodGroup[] | null
-  /** The empty view (task-list-presentation "Empty views"): one sentence, one action. */
-  empty: EmptyStateAction & { title: string }
+  /** The empty view (task-list-presentation "Empty views"): one sentence, optional action. */
+  empty: { title: string; label?: string; onClick?: () => void; shortcut?: string }
   /** The line above the list (loop-next-structure D6), or nothing. */
   summary: (count: number) => ReactNode
   /** What a group bar's count is read as. */
@@ -119,12 +121,23 @@ export function NextActions() {
 export function WaitingView() {
   const input = useMethodInput()
   const groups = useMemo(() => (input ? waitingGroups(input) : null), [input])
-  const name = t('Waiting', { context: 'method' })
+  const meteorStable = isMeteorStableBuild()
+  const name = meteorStable ? meteorSubpageCopy.waitingTitle : t('Waiting', { context: 'method' })
   return (
-    <MethodList title={<ViewsCrumb name={name} />} label={name} move="place" help="waiting" groups={groups}
-      empty={{ title: t('Nothing is waiting on anyone.'), label: t('Open Anytime'), onClick: () => navigate({ view: 'anytime' }), shortcut: keysOf('go.anytime') }}
-      summary={(n) => t('{n, plural, one {# task waiting} other {# tasks waiting}}', { n })}
-      countLabel={(n) => t('{n, plural, one {# task} other {# tasks}}', { n })} />
+    <MethodList
+      title={meteorStable ? name : <ViewsCrumb name={name} />}
+      label={name}
+      move="place"
+      help="waiting"
+      groups={groups}
+      empty={
+        meteorStable
+          ? { title: meteorSubpageCopy.waitingEmpty }
+          : { title: t('Nothing is waiting on anyone.'), label: t('Open Anytime'), onClick: () => navigate({ view: 'anytime' }), shortcut: keysOf('go.anytime') }
+      }
+      summary={(n) => (meteorStable ? meteorSubpageCopy.waitingSummary(n) : t('{n, plural, one {# task waiting} other {# tasks waiting}}', { n }))}
+      countLabel={(n) => t('{n, plural, one {# task} other {# tasks}}', { n })}
+    />
   )
 }
 
@@ -146,7 +159,8 @@ function MethodList({ title, label, move, help, groups, empty, summary, countLab
   useEffect(() => { if (selected && !rows.some((r) => r.key === selected)) setSelected(null) }, [rows, selected, setSelected])
   const count = new Set(rows.map((r) => r.task.id)).size
   // The count is said in the line above the list, never as a bare number beside the title (D6).
-  const meta = useWithMethod(move)
+  const rawMeta = useWithMethod(move)
+  const meta = isMeteorStableBuild() ? undefined : rawMeta
   const lead = summary(count)
 
   return (
@@ -155,7 +169,7 @@ function MethodList({ title, label, move, help, groups, empty, summary, countLab
       {quickAdd}
       {!groups ? <Skeleton shape="row" count={4} /> : rows.length === 0 && !after ? (
         <div data-empty-state={move === 'do' ? 'anytime-first' : 'waiting'}>
-          <EmptyState title={empty.title} action={{ label: empty.label, onClick: empty.onClick, shortcut: empty.shortcut }} />
+          <EmptyState title={empty.title} action={empty.label && empty.onClick ? { label: empty.label, onClick: empty.onClick, shortcut: empty.shortcut } : undefined} />
         </div>
       ) : (
         <>

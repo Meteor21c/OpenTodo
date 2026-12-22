@@ -12,6 +12,8 @@ import { isActivationTarget, useShortcutScope } from './shortcuts'
 import { useDateTimeFormat } from './DateTimePrefsProvider'
 import { Button, DESKTOP_HEADER_QUERY, ErrorText, hueFor, Icon, ListGroupHeader, Menu, MenuGroup, MenuItem, PageBody, PageHeader, Skeleton, Tooltip, useMediaQuery } from '../ui'
 import { t } from '../lib/i18n'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
+import { meteorSubpageCopy } from './meteor/meteorTaskDetailCopy'
 import { ProjectMark } from './ProjectMark'
 
 /**
@@ -129,7 +131,7 @@ export function FeedView() {
   return (
     <PageBody width="list">
       {/* Project, Person and Kind are one Filter menu in the header (a sheet on a phone), never a row of selects (header-diet). */}
-      <PageHeader title={t('Updates')} help="updates" barActions={!desktop}
+      <PageHeader title={isMeteorStableBuild() ? meteorSubpageCopy.feedTitle : t('Updates')} help="updates" barActions={!desktop}
         actions={(
           <Menu kind="menu" label={t('Filter')} align="end" width="sm:w-64" triggerProps={{ 'data-feed-filter': true }}
             triggerClassName={`ui-btn ui-btn--ghost ui-btn--sm touch-target px-2 py-1 ${project || actor || kinds.length ? 'text-accent' : ''}`}
@@ -152,9 +154,13 @@ export function FeedView() {
           </Menu>
         )} />
       {loading ? <Skeleton shape="row" count={6} label={t('Loading activity')} /> : shared.length === 0 ? (
-        <p className="py-12 text-center text-body text-faint">{t('Share a project to see what others change here.')}</p>
+        <div data-empty-state={isMeteorStableBuild() ? 'feed' : undefined}>
+          <p className="py-10 text-center text-body text-faint">{t('Share a project to see what others change here.')}</p>
+        </div>
       ) : shown.length === 0 && local ? (
-        <p className="py-12 text-center text-body text-faint">{project || actor || kinds.length ? t('No activity matches these filters.') : t('No activity on this device yet.')}</p>
+        <div data-empty-state={isMeteorStableBuild() ? 'feed' : undefined}>
+          <p className="py-10 text-center text-body text-faint">{project || actor || kinds.length ? t('No activity matches these filters.') : t('No activity on this device yet.')}</p>
+        </div>
       ) : null}
       <div className="space-y-4">
         {!loading && groups.map((g) => (

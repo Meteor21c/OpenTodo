@@ -27,10 +27,14 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
   const { active, go } = useDestinations(route)
   const enc = useEncryption()
   const protectedAccount = enc.enabled || enc.recordMissing || !!enc.migration
-  const key = state && reviewKey(user.id, state.current, state.all)
+  const baseKey = state && reviewKey(user.id, state.current, state.all)
   // First sync gives the default workspace its ID. Keep the same field
   // mounted across that transition, while saving against the real scope.
-  const editor = state && !state.all && state.current === state.defaultId ? reviewKey(user.id, '') : key
+  const baseEditor = state && !state.all && state.current === state.defaultId ? reviewKey(user.id, '') : baseKey
+  // Isolate personal Today drafts from Collaboration capture bars.
+  const scopeSuffix = route.view === 'assigned' ? ':collab' : ''
+  const key = baseKey && baseKey + scopeSuffix
+  const editor = baseEditor && baseEditor + scopeSuffix
   const theme = useWorkspaceLook()
   const footer = useRef<HTMLElement>(null)
   // The keyboard, tabs, context chips and multiline draft can all change

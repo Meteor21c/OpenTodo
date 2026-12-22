@@ -1,0 +1,8 @@
+# Tasks: Meteor Task Detail Drawer, Single-Level Navigation, Phone Calendar & Subpage Shell
+
+- [x] 1.1 Create `meteorTaskDetailCopy.ts`, `MeteorTaskScheduleCard.tsx`, `MeteorTaskReminderCard.tsx`, `MeteorTaskLocationCard.tsx`, and `MeteorTaskDetail.tsx` with right-side completion circles, inline absolute reminders, Amap/built-in location search + map picker, Eisenhower Waitlist toggle, subtasks/attachments/more-options, and compact normal-flow comments/activity
+- [x] 1.2 Wire `MeteorTaskDetail` into `PanelHost.tsx`, `TaskPage.tsx`, and desktop split docking in `Shell.tsx` (gated on `isMeteorStableBuild()`) and fix `.mt-rem-extra` spacing on `DraftReminderBar`
+- [x] 2.1 Suppress `<ViewsCrumb>` and legacy empty-state buttons in Meteor builds (`ListHeader.tsx`, `ListChrome.tsx`, `MethodListView.tsx`, `FilterView.tsx`, `SavedViewView.tsx`), enforce deterministic single-level parent back navigation in `Shell.tsx`, and isolate personal vs collaboration inline draft storage in `Footer.tsx`
+- [x] 3.1 De-crowd phone `< 768px` calendar month cells into colored dot indicators, replace the wide `选入` agenda button with a right-side completion circle + multi-select checkbox, and slim/inset the phone bottom compose & Calendar Agent bar
+- [x] 4.1 Apply unified Meteor Subpage Shell styling (`meteor.css`, `desktop.css`, `WaitlistView.tsx`, `MeteorTrashView.tsx`) across `待安排`, `回收站`, and Lists/Collaboration sub-pages
+- [x] 5.1 Add `meteorTaskDetail.ui.test.tsx`, pass `typecheck`, `lint`, `openspec-validate`, `ui-lint`, `i18n-check`, Vitest suites, and `bundle-budget`, and verify Desktop & Phone light/dark screenshots via Playwright

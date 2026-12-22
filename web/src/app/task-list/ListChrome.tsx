@@ -9,6 +9,7 @@ import type { ProjectViewMode } from '../../lib/sections'
 import { keysOf } from '../../lib/shortcuts'
 import { logicalToday } from '../../lib/dates'
 import { useUserPrefsRow } from '../../lib/localData'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 import type { AccountRole, Label, Place, Project, Task } from '../../lib/types'
 import { Button, DESKTOP_HEADER_QUERY, EmptyState as EmptyStatePattern, type EmptyStateAction, type EmptyStateLink, Icon, type IconName, type IllustrationName, IconButton, MenuGroup, MenuItem, Switch, Tooltip, useMediaQuery, useNarrow, type ActionGroup, type ActionItem, Kbd } from '../../ui'
 import { TodayAskAction, useTodayAsk } from '../assistant/AskEntry'
@@ -287,7 +288,9 @@ export function EmptyState({ view, waiting = 0, readOnly = false, completed = 0,
 }) {
   const copy = EMPTY_COPY[view]
   const blocked = view === 'today' && waiting > 0
-  const action = emptyAction(view === 'project' && readOnly ? 'inbox' : copy.action)
+  const meteorStable = isMeteorStableBuild()
+  const suppressInboxCta = meteorStable && (view === 'assigned' || (view === 'project' && readOnly))
+  const action = suppressInboxCta ? undefined : emptyAction(view === 'project' && readOnly ? 'inbox' : copy.action)
   const secondary: EmptyStateLink | undefined = blocked
     ? { label: t('{n, plural, one {# waiting for other tasks} other {# waiting for other tasks}}', { n: waiting }), onClick: () => navigate({ view: 'waiting' }) }
     : view === 'today'

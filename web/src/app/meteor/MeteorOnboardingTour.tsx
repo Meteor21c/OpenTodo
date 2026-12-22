@@ -8,7 +8,7 @@ import type { User } from '../../lib/types'
 import { DESKTOP_HEADER_QUERY, Icon, useMediaQuery, useOverlay } from '../../ui'
 import { navigate, type Route } from '../router'
 import { useWelcome } from '../WelcomeDialog'
-import { meteorStyle, useWorkspaceLook } from './Elements'
+import { meteorStyle, useLook } from './Elements'
 import {
   isMeteorOnboardingDone,
   markMeteorOnboardingDone,
@@ -231,7 +231,7 @@ function TourOverlayCard({
   onFinish: () => void
   onTrySample: () => void
 }) {
-  const theme = useWorkspaceLook()
+  const theme = useLook()
   const maskId = useId()
   const cardRef = useRef<HTMLDivElement>(null)
   const total = METEOR_ONBOARDING_STEPS.length

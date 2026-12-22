@@ -24,6 +24,7 @@ import { act } from './actionError'
 import { FilterBuilder } from './filter/FilterBuilder'
 import { useBuilderOpen } from './filter/builderToggle'
 import { ViewsCrumb } from './views/ViewsCrumb'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 import { FilterPanel, ViewToolbar } from './views/ViewToolbar'
 import { useFoldedGroups } from './views/ViewResults'
 import { QueryInput, QueryResults, useQueryList, useRowFacts } from './views/QueryResults'
@@ -248,7 +249,7 @@ export function FilterView({ initialQuery = '' }: { initialQuery?: string } = {}
   return (
     <UrgencyContext.Provider value={urgency}><PageBody width="list">
       {saving ? <SaveViewCard onSave={save} onCancel={() => setSaving(false)} /> : (
-        <PageHeader title={<ViewsCrumb name={t('New view')} />} meta={count ?? undefined} help="filter"
+        <PageHeader title={isMeteorStableBuild() ? t('New view') : <ViewsCrumb name={t('New view')} />} meta={count ?? undefined} help="filter"
           actions={<Button variant="secondary" size="sm" disabled={!canSave} onClick={() => setSaving(true)}>{t('Save as view')}</Button>} />
       )}
       <ViewToolbar query={query} filterOpen={filterOpen} setFilterOpen={setFilterOpen} display={{ ...display, rowLayout: display.rowLayout ?? account }} sortOptions={NEW_VIEW_SORT_OPTIONS} sortFields={fieldDefs} groupOptions={viewGroupOptions(ws.workspaces?.length ?? 0, display.groupBy)}

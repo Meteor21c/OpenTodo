@@ -13,11 +13,13 @@ import type { Task, User } from '../lib/types'
 import { useMediaQuery } from '../ui'
 import { closePanel, closeTaskPanel, openTaskPanel, setTaskDialogChosen, SPLIT_EMPTY_QUERY, SPLIT_QUERY, usePanel, usePanelHandlers, usePanelInDialog, useSplitEmptyPane, useSplitKind } from './panel'
 import { navigate } from './router'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 import { PanelResizeHandle, SidePanelClose } from './sidePanel'
 import { TaskDetail } from './TaskDetail'
 
 // The centred dialog's frame (task-dialog), loaded the first time a task opens in it.
 const TaskDialog = lazy(() => import('./task-detail/TaskDialog'))
+const MeteorTaskDetail = lazy(() => import('./meteor/MeteorTaskDetail'))
 
 /** The data every task detail needs (the panel and the expanded page share it). */
 export function useTaskDetailData() {
@@ -93,6 +95,27 @@ export function PanelHost({ user }: { user?: Pick<User, 'id'> }) {
   // is about to leave: the pane stays until a task replaces it in one step, so the slot
   // never disappears for a frame (GitHub issue 442).
   if (!shownTask || habit) return emptyPane
+  if (isMeteorStableBuild() && !inDialog) {
+    return (
+      <Suspense fallback={null}>
+        <MeteorTaskDetail
+          key={shownTask.id}
+          taskId={shownTask.id}
+          initial={shownTask}
+          userId={user?.id}
+          readOnly={readOnly(shownTask)}
+          projects={projects}
+          labelMap={labelMap}
+          onClose={closePanel}
+          onDismiss={closeTaskPanel}
+          onOpen={openTaskPanel}
+          onToggleComplete={handlers.toggleComplete}
+          entering={shownTask.id === enteredFor}
+          variant="drawer"
+        />
+      </Suspense>
+    )
+  }
   const detail = (
     <TaskDetail
       // Remount per task so pickers and drafts never show the previous task's data.

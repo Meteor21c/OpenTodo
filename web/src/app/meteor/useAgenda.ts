@@ -3,6 +3,7 @@ import { assignedToSomeoneElse, withoutArchived } from '../../lib/dayLists'
 import { useLiveTasks } from '../../lib/liveTasks'
 import { useMembershipMapOrLoading, useProjectsLoaded, useUserPrefsRow } from '../../lib/localData'
 import { schedule } from '../../lib/meteorAgenda'
+import { isMeteorStableBuild } from '../../lib/meteorReminderFilter'
 import { meteorSelection } from '../../lib/meteorRequest'
 import { readTaskOpen } from '../../lib/userPrefs'
 import { setTaskSplit } from '../panel'
@@ -22,6 +23,6 @@ export function useAgenda(userId: string) {
 export function useAgendaPanel(desktop: boolean) {
   const choice = readTaskOpen(useUserPrefsRow())
   useEffect(() => {
-    if (desktop && choice === 'panel') return setTaskSplit(true)
+    if (!isMeteorStableBuild() && desktop && choice === 'panel') return setTaskSplit(true)
   }, [desktop, choice])
 }

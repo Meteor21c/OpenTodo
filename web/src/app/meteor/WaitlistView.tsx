@@ -32,6 +32,7 @@ import { act } from '../actionError'
 import { showBulkToast } from '../bulk/toastStore'
 import { openTaskPanel } from '../panel'
 import { completeWithUndo, deleteWithUndo } from '../undoable'
+import { meteorStyle, useLook } from './Elements'
 import { waitlistCreateCopy } from './r25Copy'
 import { actionDialogCopy, captureExtraCopy, waitlistCopy } from './waitlistCopy'
 
@@ -487,14 +488,14 @@ function WaitlistFilterBar({
   onToggleDeadline: () => void; onToggleReminder: () => void; onClear: () => void
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2 rounded-card border border-default bg-surface p-2.5" data-testid="meteor-waitlist-filters">
+    <div className="mt-subpage-filters" data-testid="meteor-waitlist-filters">
       <Input type="search" value={query} aria-label={waitlistCopy.searchAria} placeholder={waitlistCopy.searchPlaceholder}
-        className="min-w-44 flex-1" onChange={(e) => onQuery(e.target.value)} />
-      <Select aria-label={waitlistCopy.allLabels} value={labelFilter} onChange={(e) => onLabel(e.target.value)} className="w-36">
+        className="mt-subpage-search min-w-44 flex-1" onChange={(e) => onQuery(e.target.value)} />
+      <Select aria-label={waitlistCopy.allLabels} value={labelFilter} onChange={(e) => onLabel(e.target.value)} className="mt-subpage-select w-36">
         <option value="">{waitlistCopy.allLabels}</option>
         {labels.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </Select>
-      <Select aria-label={waitlistCopy.allProjects} value={projectFilter} onChange={(e) => onProject(e.target.value)} className="w-36">
+      <Select aria-label={waitlistCopy.allProjects} value={projectFilter} onChange={(e) => onProject(e.target.value)} className="mt-subpage-select w-36">
         <option value="">{waitlistCopy.allProjects}</option>
         <option value="__none__">{waitlistCopy.noProjectOnly}</option>
         {projects.filter((p) => !p.archived && !p.deleted_at).map((p) => (
@@ -519,7 +520,7 @@ function WaitlistBatchBar({
   onToggleAll: () => void; onBatchCategory: (id: string) => void; onBatchSchedule: () => void; onBatchDelete: () => void
 }) {
   return (
-    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control border border-soft bg-subtle px-3 py-2" data-testid="meteor-waitlist-batch">
+    <div className="mt-subpage-batch" data-testid="meteor-waitlist-batch">
       <div className="flex items-center gap-2">
         <Button size="sm" variant="ghost" onClick={onToggleAll}>
           {allSelected ? waitlistCopy.clearSelect : waitlistCopy.selectAll}
@@ -571,6 +572,7 @@ function WaitlistCategoryTabs({
 }
 
 export default function WaitlistView() {
+  const theme = useLook()
   const prefs = useMeteorPrefs()
   const allTasks = useLiveTasks()
   const projects = useProjectsLoaded()
@@ -683,26 +685,15 @@ export default function WaitlistView() {
   }
 
   return (
-    <PageBody width="list" data-testid="meteor-waitlist-view">
-      <PageHeader
-        title={waitlistCopy.title}
-        meta={waitlistTasks.length}
-        help="inbox"
+    <PageBody width="list" className="meteor-ui mt-subpage" data-meteor-mode={theme.mode} style={meteorStyle(theme)} data-testid="meteor-waitlist-view">
+      <PageHeader title={waitlistCopy.title} meta={waitlistTasks.length} help="inbox"
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="primary" icon="plus" data-testid="meteor-waitlist-new-btn" onClick={() => setShowCreate(true)}>
-              {waitlistCreateCopy.newBtn}
-            </Button>
-            <Button size="sm" variant="secondary" icon="sliders-horizontal" onClick={() => setShowManageCats(true)}>
-              {waitlistCopy.addCategory}
-            </Button>
+            <Button size="sm" variant="primary" icon="plus" data-testid="meteor-waitlist-new-btn" onClick={() => setShowCreate(true)}>{waitlistCreateCopy.newBtn}</Button>
+            <Button size="sm" variant="secondary" icon="sliders-horizontal" onClick={() => setShowManageCats(true)}>{waitlistCopy.addCategory}</Button>
           </div>
-        )}
-      />
-
-      <p className="mb-4 rounded-card border border-soft bg-subtle px-3.5 py-2.5 text-meta text-muted" data-testid="meteor-waitlist-note">
-        {waitlistCopy.description}
-      </p>
+        )} />
+      <p className="mt-subpage-desc" data-testid="meteor-waitlist-note">{waitlistCopy.description}</p>
 
       <WaitlistCategoryTabs
         activeGroup={activeGroup}
@@ -731,9 +722,11 @@ export default function WaitlistView() {
       )}
 
       {filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-card border border-soft bg-surface px-6 py-12 text-center" data-empty-state="waitlist">
-          <Icon name="inbox" size={32} className="text-faint" />
-          <p className="text-body font-medium text-default">
+        <div className="mt-subpage-empty" data-empty-state="waitlist">
+          <span className="mt-subpage-empty-icon" aria-hidden="true">
+            <Icon name="inbox" size={26} />
+          </span>
+          <p className="text-body font-semibold text-strong">
             {hasFilters || activeGroup !== 'all' ? waitlistCopy.emptyFiltered : waitlistCopy.emptyTitle}
           </p>
           <Button variant="primary" size="sm" icon="plus" onClick={() => setShowCreate(true)}>

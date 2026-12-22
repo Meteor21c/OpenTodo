@@ -13,11 +13,13 @@ import { useTaskDetailData } from './PanelHost'
 import { navigate, parseRoute } from './router'
 import { selectTask } from './signals'
 import { leaveTaskPage, openTaskPage, stepTask, trailNeighbour, trailPosition, useTaskTrail } from './taskTrail'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 import { TaskPageView } from './task-detail/TaskPageView'
 import type { TaskPageViewProps } from './task-detail/taskPageProps'
 import { t } from '../lib/i18n'
 
 const HabitPage = lazy(() => import('./habits/HabitPage').then((m) => ({ default: m.HabitPage })))
+const MeteorTaskDetail = lazy(() => import('./meteor/MeteorTaskDetail'))
 
 export function TaskPage({ id, user, asTask = false, View = TaskPageView }: {
   id: string; user?: Pick<User, 'id'>; asTask?: boolean
@@ -36,10 +38,10 @@ export function TaskPage({ id, user, asTask = false, View = TaskPageView }: {
   // The page replaces the panel; nothing stays open in the slot behind it.
   useEffect(() => closePanel(), [id])
 
-  // Without a trail: the task's list (its project, or the Inbox) with the task selected.
+  // Without a trail: the task's list (its project, or Today/Inbox) with the task selected.
   const back = () => leaveTaskPage(id, () => {
     selectTask.set(id)
-    navigate(task?.project_id ? { view: 'project', id: task.project_id } : { view: 'inbox' })
+    navigate(task?.project_id ? { view: 'project', id: task.project_id } : isMeteorStableBuild() && task?.due ? { view: 'today' } : { view: 'inbox' })
   })
 
   // Opened from the task's own project: that crumb is the way back, not a second one before it.
@@ -57,18 +59,38 @@ export function TaskPage({ id, user, asTask = false, View = TaskPageView }: {
   if (openedAs?.id !== id) setOpenedAs({ id, habit: !!task.habit })
   // An open habit series shows its habit page (habits-polish D3); ?as=task, the page's Open as a task, the task page.
   if (habitsOn && !asTask && (openedAs?.id === id ? openedAs.habit : !!task.habit) && task.habit && !task.series_id) return <Suspense fallback={null}><HabitPage key={id} id={id} /></Suspense>
+  const nav = siblingNav(id, trailPosition(id), siblings, {
+    position: trailPosition(id),
+    hasPrev: !!trailNeighbour(id, -1),
+    hasNext: !!trailNeighbour(id, 1),
+    onStep: (step) => { stepTask(id, step) },
+    onBack: back,
+    backLabel: trail?.label ?? '',
+    fromProject,
+  })
+  if (isMeteorStableBuild()) {
+    return (
+      <Suspense fallback={null}>
+        <MeteorTaskDetail
+          key={id}
+          taskId={id}
+          initial={task}
+          userId={user?.id}
+          readOnly={data.readOnly(task)}
+          projects={data.projects}
+          labelMap={data.labelMap}
+          variant="page"
+          nav={nav}
+          onClose={back}
+          onOpen={(next) => openTaskPage(next)}
+        />
+      </Suspense>
+    )
+  }
   return (
     <View key={id} taskId={id} userId={user?.id} readOnly={data.readOnly(task)} projects={data.projects} labelMap={data.labelMap}
       onOpen={(next) => openTaskPage(next)}
-      nav={siblingNav(id, trailPosition(id), siblings, {
-        position: trailPosition(id),
-        hasPrev: !!trailNeighbour(id, -1),
-        hasNext: !!trailNeighbour(id, 1),
-        onStep: (step) => { stepTask(id, step) },
-        onBack: back,
-        backLabel: trail?.label ?? '',
-        fromProject,
-      })} />
+      nav={nav} />
   )
 }
 

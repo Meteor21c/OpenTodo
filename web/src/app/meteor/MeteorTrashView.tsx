@@ -23,6 +23,7 @@ import { showBulkToast } from '../bulk/toastStore'
 import { useDateTimeFormat } from '../DateTimePrefsProvider'
 import { messageOf } from '../../lib/errorText'
 import { ProjectMark } from '../ProjectMark'
+import { meteorStyle, useLook } from './Elements'
 import { actionDialogCopy, trashCopy } from './waitlistCopy'
 
 const NO_PURGES: PurgeRequest[] = []
@@ -177,6 +178,7 @@ function buildEnrichedTrash(
 }
 
 export default function MeteorTrashView() {
+  const theme = useLook()
   const dt = useDateTimeFormat()
   const tasks = useDeletedTasks()
   const projects = useAllProjects()
@@ -286,9 +288,15 @@ export default function MeteorTrashView() {
   }
 
   return (
-    <PageBody width="list" data-testid="meteor-trash-view">
+    <PageBody
+      width="list"
+      className="meteor-ui mt-subpage"
+      data-meteor-mode={theme.mode}
+      style={meteorStyle(theme)}
+      data-testid="meteor-trash-view"
+    >
       <PageHeader title={trashCopy.title} meta={allEnriched.length} help="trash" />
-      <p className="mb-4 text-meta text-muted">{trashCopy.subtitle}</p>
+      <p className="mt-subpage-desc">{trashCopy.subtitle}</p>
       {error && <ErrorText size="body" className="mb-3">{error}</ErrorText>}
 
       <div className="mb-3 flex flex-wrap items-center gap-1.5" role="tablist" aria-label={trashCopy.title}>
@@ -369,9 +377,11 @@ export default function MeteorTrashView() {
       )}
 
       {groups.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 rounded-card border border-soft bg-surface px-6 py-12 text-center" data-empty-state="trash">
-          <Icon name="trash-2" size={32} className="text-faint" />
-          <p className="text-body font-medium text-default">{trashCopy.emptyTitle}</p>
+        <div className="mt-subpage-empty" data-empty-state="trash">
+          <span className="mt-subpage-empty-icon" aria-hidden="true">
+            <Icon name="trash-2" size={26} />
+          </span>
+          <p className="text-body font-semibold text-strong">{trashCopy.emptyTitle}</p>
           <p className="text-meta text-muted">{trashCopy.emptyTabDesc}</p>
         </div>
       ) : (

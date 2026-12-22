@@ -21,7 +21,7 @@ import { Button, DESKTOP_HEADER_QUERY, Icon, PageBody, PageHeader, useMediaQuery
 import { act } from '../actionError'
 import { setPanelTaskId } from '../panel'
 import { navigate } from '../router'
-import { setDueWithUndo } from '../undoable'
+import { completeWithUndo, setDueWithUndo } from '../undoable'
 import { useLook, meteorStyle } from './Elements'
 import { calendarUpgradeCopy, chipClockLabel } from './r25Copy'
 
@@ -158,7 +158,7 @@ function MonthDayCell({
     ? dayTasks.length
     : dayTasks.filter((t) => selectedTaskIds.has(t.id)).length
   const partialSelected = !wholeSelected && selectedInDayCount > 0
-  const maxVisible = desktop ? 3 : 2
+  const maxVisible = 3
   const shown = dayTasks.slice(0, maxVisible)
   const overflowCount = Math.max(0, dayTasks.length - shown.length)
   const dayTaskIds = useMemo(() => dayTasks.map((t) => t.id), [dayTasks])
@@ -172,6 +172,7 @@ function MonthDayCell({
       data-selection-tier={wholeSelected ? 'whole' : partialSelected ? 'partial' : 'none'}
       className={
         'mt-cal-cell' +
+        (!desktop ? ' is-phone-cell' : '') +
         (!inMonth ? ' is-outside' : '') +
         (isToday ? ' is-today' : '') +
         (wholeSelected ? ' is-day-selected' : '') +
@@ -184,19 +185,39 @@ function MonthDayCell({
     >
       <div className="mt-cal-cell-head">
         <span className="mt-cal-day-num">{Number(date.slice(8, 10))}</span>
-        {wholeSelected && (
+        {desktop && wholeSelected && (
           <span className="mt-cal-day-badge is-whole">
             <Icon name="check" size={11} />
             <span className="sr-only">{calendarUpgradeCopy.dayWholeSelectedAria}</span>
           </span>
         )}
-        {partialSelected && (
+        {desktop && partialSelected && (
           <span className="mt-cal-day-badge is-partial">
             {calendarUpgradeCopy.partialBadge(selectedInDayCount, dayTasks.length)}
           </span>
         )}
       </div>
 
+      {!desktop ? (
+        dayTasks.length > 0 && (
+          <div className="mt-cal-dots" aria-hidden="true">
+            {dayTasks.slice(0, 3).map((task) => {
+              const firstLabel = task.labels.map((id) => labelById.get(id)?.name).find(Boolean) ?? ''
+              const projName = task.project_id ? projectById.get(task.project_id)?.name : ''
+              const color = categoryColor(firstLabel || projName || '')
+              const isTaskSel = wholeSelected || selectedTaskIds.has(task.id)
+              return (
+                <i
+                  key={task.id}
+                  className={'mt-cal-dot' + (isTaskSel ? ' is-sel' : '')}
+                  style={{ '--chip-color': color } as React.CSSProperties}
+                />
+              )
+            })}
+            {dayTasks.length > 3 && <small className="mt-cal-dot-more">+</small>}
+          </div>
+        )
+      ) : (
       <div className="mt-cal-cell-body">
         {shown.map((task) => {
           const isTaskSel = wholeSelected || selectedTaskIds.has(task.id)
@@ -250,6 +271,7 @@ function MonthDayCell({
           </button>
         )}
       </div>
+      )}
     </div>
   )
 }
@@ -339,6 +361,8 @@ function DayAgendaCard({
   tasks,
   selectedDaysSet,
   selectedTasksSet,
+  multiSelectMode,
+  canEdit,
   onClose,
   testId,
   className,
@@ -348,32 +372,69 @@ function DayAgendaCard({
   tasks: Task[]
   selectedDaysSet: ReadonlySet<string>
   selectedTasksSet: ReadonlySet<string>
+  multiSelectMode: boolean
+  canEdit: (t: Task) => boolean
   onClose?: () => void
   testId?: string
   className: string
 }) {
+  const showLeftSelect = multiSelectMode || selectedDaysSet.has(day) || tasks.some((t) => selectedTasksSet.has(t.id))
+  const dayTaskIds = tasks.map((x) => x.id)
   return (
     <section className={className} data-testid={testId} aria-label={heading}>
       <div className="flex items-center justify-between gap-2">
-        <strong className="text-body font-medium">{heading}</strong>
-        {onClose ? <Button size="sm" variant="ghost" onClick={onClose}>{calendarUpgradeCopy.collapseBtn}</Button> : <span className="text-meta text-muted">{calendarUpgradeCopy.itemCountBadge(tasks.length)}</span>}
+        <strong className="text-body font-semibold">{heading}</strong>
+        {onClose ? (
+          <Button size="sm" variant="ghost" onClick={onClose}>{calendarUpgradeCopy.collapseBtn}</Button>
+        ) : (
+          <span className="text-meta text-muted">{calendarUpgradeCopy.itemCountBadge(tasks.length)}</span>
+        )}
       </div>
       {tasks.length === 0 ? (
         <p className="mt-2 text-meta text-muted">{calendarUpgradeCopy.noTasksOnSelectedDay}</p>
       ) : (
-        <ul className="mt-2 space-y-1.5">
+        <ul className="mt-2.5 space-y-2">
           {tasks.map((t) => {
             const isSel = selectedDaysSet.has(day) || selectedTasksSet.has(t.id)
             const clock = chipClockLabel(t.due)
+            const editable = canEdit(t)
             return (
-              <li key={t.id} className="flex items-center justify-between gap-2 rounded-control border border-default bg-surface px-3 py-2">
-                <button type="button" className="min-w-0 flex-1 truncate text-start" onClick={() => setPanelTaskId(t.id)}>
-                  {clock && <span className="me-1.5 font-medium text-accent">{clock}</span>}
-                  <span>{t.title}</span>
+              <li
+                key={t.id}
+                className={'mt-cal-agenda-row' + (isSel ? ' is-selected' : '')}
+              >
+                {showLeftSelect && (
+                  <label className="mt-cal-agenda-select">
+                    <input
+                      type="checkbox"
+                      checked={isSel}
+                      aria-label={calendarUpgradeCopy.selectTaskAria(t.title)}
+                      onChange={() => toggleCalendarTaskSelection(t.id, day, dayTaskIds, true)}
+                    />
+                  </label>
+                )}
+                <button
+                  type="button"
+                  className="mt-cal-agenda-open"
+                  onClick={() =>
+                    multiSelectMode
+                      ? toggleCalendarTaskSelection(t.id, day, dayTaskIds, true)
+                      : setPanelTaskId(t.id)
+                  }
+                >
+                  {clock && <time className="mt-cal-agenda-time">{clock}</time>}
+                  <span className="mt-cal-agenda-title">{t.title}</span>
                 </button>
-                <button type="button" className="mt-chip" aria-pressed={isSel}
-                  onClick={() => toggleCalendarTaskSelection(t.id, day, tasks.map((x) => x.id), true)}>
-                  {isSel ? calendarUpgradeCopy.chosenLabel : calendarUpgradeCopy.pickIntoLabel}
+                <button
+                  type="button"
+                  className="mt-wait-check"
+                  data-meteor-check-right=""
+                  disabled={!editable}
+                  aria-pressed={!!t.completed_at}
+                  aria-label={calendarUpgradeCopy.completeTaskAria(t.title)}
+                  onClick={() => act(completeWithUndo(t.id, !t.completed_at))}
+                >
+                  <span aria-hidden="true" className="mt-wait-check-ring" />
                 </button>
               </li>
             )
@@ -620,7 +681,7 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
           data-drag-id="meteor-calendar-marquee"
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
           <div className="mt-cal-weekdays" role="row">
-            {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{calendarUpgradeCopy.weekdayLabel(w)}</div>)}
+            {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{desktop ? calendarUpgradeCopy.weekdayLabel(w) : w}</div>)}
           </div>
           <div className="mt-cal-grid" role="grid" aria-label={calendarUpgradeCopy.monthGridAria(activeMonth)}>
             {monthGridDates.map((d) => (
@@ -640,12 +701,16 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
 
       {expandedDay && (
         <DayAgendaCard heading={calendarUpgradeCopy.dayAllAgendaHeading(expandedDay, expandedTasks.length)} day={expandedDay} tasks={expandedTasks}
-          selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet} onClose={() => setExpandedDay(null)}
+          selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet}
+          multiSelectMode={selection.multiSelectMode} canEdit={canEdit}
+          onClose={() => setExpandedDay(null)}
           testId="meteor-calendar-day-drawer" className="mt-cal-day-drawer" />
       )}
       {!desktop && scaleMode === 'month' && (
         <DayAgendaCard heading={calendarUpgradeCopy.phoneDayAgendaHeading(focusedPhoneDay)} day={focusedPhoneDay} tasks={tasksByDate.get(focusedPhoneDay) ?? []}
-          selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet} className="mt-cal-phone-agenda" />
+          selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet}
+          multiSelectMode={selection.multiSelectMode} canEdit={canEdit}
+          className="mt-cal-phone-agenda" />
       )}
     </PageBody>
   )

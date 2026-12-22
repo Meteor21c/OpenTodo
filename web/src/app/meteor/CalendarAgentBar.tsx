@@ -35,7 +35,7 @@ import { isReusable } from '../../lib/reusable'
 import { canEditTask } from '../../lib/sharing'
 import type { Label, Membership, Project, Task, User } from '../../lib/types'
 import type { CaptureTask } from '../../meteor/parse'
-import { Button, Icon, Input, Select, Tooltip } from '../../ui'
+import { Button, DESKTOP_HEADER_QUERY, Icon, Input, Select, Tooltip, useMediaQuery } from '../../ui'
 import { showBulkToast } from '../bulk/toastStore'
 import { navigate, type Route } from '../router'
 import { connectionRoute } from './connection'
@@ -597,13 +597,16 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   )
 
   const useAI = access.available && access.choice === 'ai'
+  const phone = !useMediaQuery(DESKTOP_HEADER_QUERY)
   const hasSelection = selection.selectedDays.length > 0 || selection.selectedTaskIds.length > 0
   const placeholder =
     selection.selectedDays.length === 1 && selection.selectedTaskIds.length === 0
-      ? calendarUpgradeCopy.agentPlaceholderSingleDay(selection.selectedDays[0])
+      ? (phone
+          ? calendarUpgradeCopy.agentPlaceholderPhoneSingleDay(selection.selectedDays[0])
+          : calendarUpgradeCopy.agentPlaceholderSingleDay(selection.selectedDays[0]))
       : hasSelection
-        ? calendarUpgradeCopy.agentPlaceholderMulti
-        : calendarUpgradeCopy.agentPlaceholderIdle
+        ? (phone ? calendarUpgradeCopy.agentPlaceholderPhoneMulti : calendarUpgradeCopy.agentPlaceholderMulti)
+        : (phone ? calendarUpgradeCopy.agentPlaceholderPhoneIdle : calendarUpgradeCopy.agentPlaceholderIdle)
 
   async function handleSubmit() {
     if (!text.trim() || busy) return

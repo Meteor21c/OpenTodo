@@ -1,0 +1,123 @@
+// Centralized pure-Chinese copy for the redesigned Meteor Task Detail drawer & page
+// (meteor-task-detail-and-subpages).
+
+export const taskDetailCopy = {
+  drawerAria: '事项详情面板',
+  pageTitleFallback: '事项详情',
+  expandWideAria: '宽屏展开详情页',
+  expandWideLabel: '宽屏查看',
+  closeAria: '关闭详情',
+  backFallback: '返回',
+  untitledPlaceholder: '输入事项名称…',
+  completeAria: (done: boolean) => (done ? '重新打开事项' : '标记完成事项'),
+  linkCopied: '链接已复制',
+  readOnlyBanner: '只读：你是该共享项目的查看者，仍可在下方发表评论。',
+
+  // Meta bar (labels, project, assignee)
+  addLabelBtn: '标签',
+  labelPopoverTitle: '选择或新建分类标签',
+  noProjectOption: '不归入项目（普通日程）',
+  projectSelectAria: '选择归属项目',
+  sharedPrefix: '共享 · ',
+  assigneeBtnPrefix: '负责人：',
+  unassignedLabel: '待认领',
+  youLabel: '自己',
+  formerMemberLabel: '原成员',
+  assignDialogTitle: '分派负责人',
+  notesHeading: '备注',
+
+  // Schedule & Waitlist card
+  scheduleCardTitle: '时间与周期',
+  waitlistCardTitle: '待安排分类',
+  allDayBadge: '全天',
+  quickToday: '今天',
+  quickTomorrow: '明天',
+  quickNextWeek: '下周一',
+  ymFastPick: '年月快选',
+  plannedDateAria: '计划日期',
+  plannedTimeAria: '计划时间',
+  clearTimeAllDay: '设为全天',
+  moveToWaitlistBtn: '移回待安排',
+  scheduleDateBtn: '安排日期',
+  repeatLabel: '重复周期',
+  repeatNone: '不重复',
+  repeatDaily: '每天',
+  repeatWeekday: '工作日',
+  repeatWeekly: '每周',
+  repeatMonthly: '每月',
+  repeatYearly: '每年',
+  repeatCustomPrefix: '自定义：',
+  deadlineLabel: '截止日期',
+  addDeadlineBtn: '设置截止日期',
+  clearDeadlineAria: '清除截止日期',
+  movedToWaitlistToast: '已移回待安排',
+  scheduledToast: '已安排到日程',
+
+  // Reminder card
+  reminderCardTitle: '提醒与闹钟',
+  snooze10mBtn: '延后 10 分钟',
+  snoozedToast: '已延后 10 分钟再次提醒',
+  addExtraReminderBtn: '再加一条提醒',
+  extraReminderHeading: (idx: number) => `附加提醒 ${idx}`,
+  removeReminderAria: '删除此提醒',
+  extraUrgentLabel: '闹钟',
+  extraNormalLabel: '通知',
+
+  // Location card
+  locationCardTitle: '地点',
+  savedPlacesQuickLabel: '常用地点：',
+  openExternalMapBtn: '在地图中打开',
+
+  // Subtasks, Attachments & More options
+  subtasksAndFilesTitle: '子步骤与附件',
+  attachFileBtn: '添加附件',
+  attachLinkBtn: '添加链接',
+  moreOptionsTitle: '更多属性',
+  moreOptionsSummary: '优先级、预计耗时、前置依赖',
+  priorityLabel: '优先级',
+  priorityChoices: [
+    { p: 1 as const, label: '紧急重要 P1' },
+    { p: 2 as const, label: '高优先 P2' },
+    { p: 3 as const, label: '中优先 P3' },
+    { p: 4 as const, label: '普通' },
+  ],
+  estimateLabel: '预计耗时',
+  estimatePresets: [
+    { minutes: 15, label: '15 分钟' },
+    { minutes: 30, label: '30 分钟' },
+    { minutes: 60, label: '1 小时' },
+    { minutes: 120, label: '2 小时' },
+  ],
+  clearEstimateBtn: '清除',
+  blockerLabel: '前置事项',
+  addBlockerBtn: '添加前置依赖',
+  blockerDialogTitle: '选择前置依赖事项',
+  blockerPlaceholder: '搜索需要先完成的事项…',
+  blockerEmpty: '暂无可选的前置事项',
+
+  // Header actions menu
+  actionsMenuAria: '更多事项操作',
+  prevTaskAria: '上一项',
+  nextTaskAria: '下一项',
+  actionStartFocus: '开始专注计时',
+  actionDuplicate: '复制一份事项',
+  actionCopyLink: '复制事项链接',
+  actionHistory: '查看修改历史',
+  actionDelete: '删除至回收站',
+  duplicatedToast: '已复制事项',
+}
+
+export const meteorSubpageCopy = {
+  hubCollaboration: '协作',
+  hubLists: '清单',
+  hubToday: '今天',
+  hubCalendar: '日历',
+  backPrefix: (hub: string) => `返回${hub}`,
+  assignedTitle: '分给我的',
+  upcomingTitle: '近期安排',
+  waitingTitle: '待跟进',
+  waitingEmpty: '当前没有正在等待他人跟进或受阻的事项。',
+  waitingSummary: (n: number) => `共 ${n} 项待跟进`,
+  feedTitle: '项目动态',
+}
+

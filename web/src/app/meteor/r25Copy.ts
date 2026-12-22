@@ -115,8 +115,11 @@ export const calendarUpgradeCopy = {
   clearSelection: '清空选择',
   noTasksOnSelectedDay: '当天暂无已有日程',
   agentPlaceholderIdle: '选中日期或框选事项后可批量管理、询问准备清单，或直接提问本周安排…',
+  agentPlaceholderPhoneIdle: '提问日程准备，或点选日期批量管理…',
   agentPlaceholderSingleDay: (day: string) => `围绕 ${day} 提问、批量管理，或直接输入新增到该天…`,
+  agentPlaceholderPhoneSingleDay: (day: string) => `围绕 ${day} 提问，或输入新增到该天…`,
   agentPlaceholderMulti: '批量归入项目 / 改标签 / 顺延 / 询问所选日程需要准备什么…',
+  agentPlaceholderPhoneMulti: '批量改期 / 归项目 / 改标签，或询问准备清单…',
   agentSubmitAria: '发送给日历管理助手',
   quickMoveProject: '归入项目',
   quickSetLabel: '改标签',
@@ -163,6 +166,8 @@ export const calendarUpgradeCopy = {
   collapseBtn: '收起',
   chosenLabel: '已选',
   pickIntoLabel: '选入',
+  completeTaskAria: (title: string) => `完成 ${title}`,
+  selectTaskAria: (title: string) => `选中 ${title}`,
 }
 
 export function chipClockLabel(due?: { time?: string } | null): string {

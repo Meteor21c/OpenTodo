@@ -28,6 +28,7 @@ import { ListReorderContext, type ListReorder } from './bulk/BulkActions'
 import { FilterBuilder } from './filter/FilterBuilder'
 import { useBuilderOpen } from './filter/builderToggle'
 import { ViewsCrumb } from './views/ViewsCrumb'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 import { FilterPanel, ViewToolbar } from './views/ViewToolbar'
 import { BOARD_COLOR_BY_KEY } from '../lib/colorBy'
 import { useColorBy } from './calendar/colorByControls'
@@ -238,7 +239,7 @@ export function SavedViewView({ view, data }: { view: View; data: ViewData }) {
   return (
     <ListReorderContext.Provider value={listReorder}><UrgencyContext.Provider value={urgency}>
     <PageBody width="list">
-          <PageHeader title={<ViewsCrumb name={view.name} />} meta={count !== null ? count : undefined} help="saved-filter"
+          <PageHeader title={isMeteorStableBuild() ? view.name : <ViewsCrumb name={view.name} />} meta={count !== null ? count : undefined} help="saved-filter"
             leading={view.icon ? <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted" aria-hidden="true"><ViewMark view={view} /></span> : undefined}
             // Pin and Unpin are items of the view's menu: no button of their own (header-diet).
             menu={<ViewMenu view={view} print={display.layout !== 'board'} />} />

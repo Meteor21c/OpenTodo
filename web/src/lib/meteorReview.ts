@@ -66,9 +66,12 @@ export function createReview(text = '', user = '', key?: string) {
   return {
     subscribe, read: () => value,
     resolveDefault(workspace: string) {
-      if (!key || !workspace || key !== reviewKey(user, '')) return
+      const emptyPrefix = reviewKey(user, '')
+      if (!key || !workspace || !key.startsWith(emptyPrefix)) return
+      const suffix = key.slice(emptyPrefix.length)
+      if (suffix && !suffix.startsWith(':')) return
       const before = key
-      key = reviewKey(user, workspace)
+      key = reviewKey(user, workspace) + suffix
       if (protectedAccount()) return
       const drafts = readScopes(user)
       if (drafts[before] && !drafts[key]) {

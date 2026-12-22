@@ -2,6 +2,7 @@ import { useLayoutEffect, type ComponentProps, type CSSProperties } from 'react'
 import { readAppearance } from '../../lib/appearance'
 import { useUserPrefsRow } from '../../lib/localData'
 import { colors, look, type Look } from '../../lib/meteorLook'
+import { resettable } from '../../lib/moduleState'
 import { Dialog } from '../../ui'
 import './meteor.css'
 
@@ -23,18 +24,25 @@ function workspaceAccent(accent: string) {
     : `light-dark(var(--ot-al-accent, ${colors[0]}),var(--ot-ad-accent,var(--ot-al-accent, ${colors[0]})))`
 }
 
+let workspaceLookOwners = 0
+resettable('meteor.workspaceLook', () => { workspaceLookOwners = 0 })
+
 export function useWorkspaceLook() {
   const theme = useLook()
   const { mode, accent, sky } = theme
   useLayoutEffect(() => {
+    workspaceLookOwners += 1
     const root = document.body
     root.dataset.meteorMode = mode
     root.dataset.meteorSky = sky ? 'on' : 'off'
     root.style.setProperty('--mt-accent', workspaceAccent(accent))
     return () => {
-      delete root.dataset.meteorMode
-      delete root.dataset.meteorSky
-      root.style.removeProperty('--mt-accent')
+      workspaceLookOwners = Math.max(0, workspaceLookOwners - 1)
+      if (workspaceLookOwners === 0) {
+        delete root.dataset.meteorMode
+        delete root.dataset.meteorSky
+        root.style.removeProperty('--mt-accent')
+      }
     }
   }, [mode, accent, sky])
   return theme

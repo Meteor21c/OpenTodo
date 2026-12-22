@@ -35,10 +35,11 @@ import { WelcomeDialog } from './WelcomeDialog'
 import { ArchivePrompt } from './ArchivePrompt'
 import { notificationsOpen, sidebarFind } from './signals'
 import { hasScope, useShortcutDispatcher, useShortcutScope } from './shortcuts'
-import { closePanelIfStale, panelTaskId, usePanel, usePanelCovering } from './panel'
+import { closePanelIfStale, panelTaskId, setTaskSplit, usePanel, usePanelCovering } from './panel'
 import { currentAddress, openTaskPage, settleTrail } from './taskTrail'
 import { AddButton, FramedChrome, TAB_BAR_ROOM, TabBar } from './TabBar'
 import { useMeteorPresentation } from './meteor/presentation'
+import { meteorSubpageCopy } from './meteor/meteorTaskDetailCopy'
 import { PHONE_BAR_FRAME, PHONE_BAR_LINE, hasPhoneChrome } from './phoneFrame'
 import { usePhoneOwnBar } from '../phone/chrome'
 import { usePhoneChrome } from './useScrollDirection'
@@ -47,7 +48,8 @@ import { PanelHost } from './PanelHost'
 import { useRoomFold } from './useRoomFold'
 import { TaskPage } from './TaskPage'
 import { logicalToday, watchViewerZone } from '../lib/dates'
-import { useUserPrefsRow, useWorkspaceState } from '../lib/localData'
+import { useMembershipMap, useUserPrefsRow, useWorkspaceState } from '../lib/localData'
+import { isMeteorStableBuild } from '../lib/meteorReminderFilter'
 import { ActionToasts } from './ActionToasts'
 import { showActionToast } from './bulk/toastStore'
 import { PanelBoundary } from './PanelBoundary'
@@ -297,6 +299,12 @@ function useMeteorHome(user: User, route: ReturnType<typeof useRoute>) {
   useEffect(() => {
     if (meteor && route.view === 'theme-editor') navigate({ view: 'settings', section: 'appearance', page: 'theme' }, { replace: true })
   }, [meteor, route.view])
+  // Desktop Meteor views dock task details in the floating right-side drawer instead of replacing the page.
+  useEffect(() => {
+    if (meteor && isMeteorStableBuild() && !phoneUi && route.view !== 'task') {
+      return setTaskSplit(true)
+    }
+  }, [meteor, phoneUi, route.view])
   const hub = meteor && (route.view === 'projects' || route.view === 'assigned') && route.overview ? route.view : null
   const meteorBack = useMeteorBack(meteor, route)
   return { phoneUi, framed, meteor, meteorDay: meteor && today, hub, meteorBack }
@@ -327,37 +335,75 @@ function useStartView(preferDay: boolean) {
 
 const METEOR_TOP_VIEWS = new Set(['today', 'day', 'week', 'month', 'quarter', 'plan', 'task'])
 
-function meteorHubFallback(route: ReturnType<typeof useRoute>): Parameters<typeof navigate>[0] {
-  if (route.view === 'assigned' || route.view === 'waiting' || route.view === 'feed' || route.view === 'workspace-activity') {
-    return { view: 'assigned', overview: true }
+function isMeteorTopHub(r: ReturnType<typeof useRoute>): boolean {
+  return METEOR_TOP_VIEWS.has(r.view) || ((r.view === 'projects' || r.view === 'assigned') && !!r.overview)
+}
+
+function meteorParentDestination(
+  route: ReturnType<typeof useRoute>,
+  sharedProjects: ReadonlyMap<string, unknown>,
+  lastTopHub: ReturnType<typeof useRoute> | null,
+): { label: string; target: Parameters<typeof navigate>[0] } {
+  if (
+    route.view === 'assigned' ||
+    route.view === 'waiting' ||
+    route.view === 'feed' ||
+    route.view === 'workspace-activity' ||
+    (route.view === 'project' && sharedProjects.has(route.id))
+  ) {
+    return { label: meteorSubpageCopy.hubCollaboration, target: { view: 'assigned', overview: true } }
   }
-  if (route.view === 'settings' || route.view === 'import' || route.view === 'help' || route.view === 'ask') {
-    return { view: 'today' }
+  if (
+    route.view === 'upcoming' ||
+    route.view === 'inbox' ||
+    route.view === 'views' ||
+    route.view === 'triage' ||
+    route.view === 'completed' ||
+    route.view === 'trash' ||
+    route.view === 'projects' ||
+    route.view === 'labels' ||
+    route.view === 'label' ||
+    route.view === 'filter' ||
+    route.view === 'view' ||
+    route.view === 'someday' ||
+    route.view === 'anytime' ||
+    route.view === 'project'
+  ) {
+    return { label: meteorSubpageCopy.hubLists, target: { view: 'projects', overview: true } }
   }
-  return { view: 'projects', overview: true }
+  if (lastTopHub) {
+    const hubLabel =
+      lastTopHub.view === 'projects'
+        ? meteorSubpageCopy.hubLists
+        : lastTopHub.view === 'assigned'
+          ? meteorSubpageCopy.hubCollaboration
+          : lastTopHub.view === 'today'
+            ? meteorSubpageCopy.hubToday
+            : meteorSubpageCopy.hubCalendar
+    return { label: hubLabel, target: lastTopHub }
+  }
+  return { label: meteorSubpageCopy.hubToday, target: { view: 'today' } }
 }
 
 function useMeteorBack(meteor: boolean, route: ReturnType<typeof useRoute>): PageHeaderProps['back'] {
-  const stackRef = useRef<Array<{ key: string; route: ReturnType<typeof useRoute> }>>([])
-  const key = JSON.stringify(route)
+  const memberships = useMembershipMap()
+  const lastTopHubRef = useRef<ReturnType<typeof useRoute> | null>(null)
   useEffect(() => {
-    if (!meteor) { stackRef.current = []; return }
-    const stack = stackRef.current
-    if (stack.at(-1)?.key === key) return
-    if (stack.length >= 2 && stack.at(-2)?.key === key) { stack.pop(); return }
-    stack.push({ key, route })
-    if (stack.length > 20) stack.shift()
-  }, [meteor, key, route])
-  if (!meteor || METEOR_TOP_VIEWS.has(route.view) || ((route.view === 'projects' || route.view === 'assigned') && route.overview)) {
+    if (!meteor) {
+      lastTopHubRef.current = null
+      return
+    }
+    if (isMeteorTopHub(route)) {
+      lastTopHubRef.current = route
+    }
+  }, [meteor, route])
+  if (!meteor || isMeteorTopHub(route)) {
     return undefined
   }
+  const parent = meteorParentDestination(route, memberships, lastTopHubRef.current)
   return {
-    label: t('Back'),
-    onClick: () => {
-      const stack = stackRef.current
-      const prev = stack.length >= 2 ? stack[stack.length - 2].route : meteorHubFallback(route)
-      navigate(prev)
-    },
+    label: meteorSubpageCopy.backPrefix(parent.label),
+    onClick: () => navigate(parent.target),
   }
 }
 
