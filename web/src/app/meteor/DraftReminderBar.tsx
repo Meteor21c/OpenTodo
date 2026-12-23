@@ -25,6 +25,7 @@ import { Icon } from '../../ui'
 import { showBulkToast } from '../bulk/toastStore'
 import { navigate } from '../router'
 import { scopedAiCopy } from './r25Copy'
+import { r31Copy } from './r31Copy'
 import release from './release.json'
 import { collabLabels, deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
 import { captureExtraCopy } from './waitlistCopy'
@@ -115,6 +116,65 @@ function DraftProjectAndWaitRow({
   )
 }
 
+function DraftReminderInputs({
+  isRecurring,
+  activeLead,
+  remDate,
+  remTime,
+  mode,
+  busy,
+  onChangeLead,
+  onChangeDate,
+  onChangeTime,
+  onOpenGuide,
+}: {
+  isRecurring: boolean
+  activeLead: number
+  remDate: string
+  remTime: string
+  mode: ReminderMode
+  busy: boolean
+  onChangeLead: (minutes: number) => void
+  onChangeDate: (d: string) => void
+  onChangeTime: (t: string) => void
+  onOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
+}) {
+  return (
+    <>
+      <div className="mt-rem-inputs">
+        {isRecurring ? (
+          <select
+            disabled={busy}
+            aria-label={r31Copy.relativeLeadAria}
+            className="mt-td-select"
+            value={r31Copy.relativeLeadPresets.some((p) => p.value === activeLead) ? String(activeLead) : 'custom'}
+            onChange={(e) => {
+              const n = Number(e.target.value)
+              if (Number.isInteger(n) && n >= 0) onChangeLead(n)
+            }}
+          >
+            {!r31Copy.relativeLeadPresets.some((p) => p.value === activeLead) && (
+              <option value="custom">{r31Copy.relativeLeadShort(activeLead)}</option>
+            )}
+            {r31Copy.relativeLeadPresets.map((p) => (
+              <option key={p.value} value={String(p.value)}>{p.label}</option>
+            ))}
+          </select>
+        ) : (
+          <>
+            <input type="date" disabled={busy} value={remDate} aria-label={inlineHints.reminderDateAria} onChange={(e) => onChangeDate(e.target.value)} />
+            <input type="time" disabled={busy} value={remTime} aria-label={inlineHints.reminderTimeAria} onChange={(e) => onChangeTime(e.target.value)} />
+          </>
+        )}
+        <button type="button" className="mt-rem-help" disabled={busy} onClick={() => onOpenGuide('guide', mode)}>
+          <Icon name="circle-help" size={13} />{inlineHints.guideTrigger}
+        </button>
+      </div>
+      {isRecurring && <p className="mt-rem-hint">{r31Copy.relativeReminderHint}</p>}
+    </>
+  )
+}
+
 export default function DraftReminderBar({
   task,
   userId,
@@ -151,7 +211,11 @@ export default function DraftReminderBar({
   const activeWaitGroup = resolveWaitGroupId(task.waitGroup, prefs)
   const [enabling, setEnabling] = useState(false)
   const resolved = resolveCaptureReminder(task)
-  const mode: 'none' | ReminderMode = resolved.at === null ? 'none' : task.urgent ? 'urgent' : 'normal'
+  const isRecurring = !!task.recurrence?.trim()
+  const activeLead = task.reminderMinutes ?? 0
+  const mode: 'none' | ReminderMode = isRecurring
+    ? (task.reminderMinutes === null && !task.reminderAt?.trim() ? 'none' : task.urgent ? 'urgent' : 'normal')
+    : (resolved.at === null ? 'none' : task.urgent ? 'urgent' : 'normal')
   const scope: ReminderScope = task.reminderScope ?? reminderScopePref(userId)
   const platform = detectDevicePlatform()
   const canUrgentHere = supportsUrgentAlarms(platform)
@@ -164,6 +228,16 @@ export default function DraftReminderBar({
     if (busy || next === mode) return
     if (next === 'none') {
       onChange({ reminderMinutes: null, reminderAt: undefined, urgent: false })
+      return
+    }
+    if (isRecurring) {
+      onChange({
+        reminderMinutes: task.reminderMinutes ?? 15,
+        reminderAt: undefined,
+        urgent: next === 'urgent',
+        reminderScope: scope,
+      })
+      onSelectMode(next)
       return
     }
     const at = resolveInitialReminderAt(task, now)
@@ -245,30 +319,18 @@ export default function DraftReminderBar({
 
       {mode !== 'none' && (
         <>
-          <div className="mt-rem-inputs">
-            <input
-              type="date"
-              disabled={busy}
-              value={remDate}
-              aria-label={inlineHints.reminderDateAria}
-              onChange={(e) => changeDate(e.target.value)}
-            />
-            <input
-              type="time"
-              disabled={busy}
-              value={remTime}
-              aria-label={inlineHints.reminderTimeAria}
-              onChange={(e) => changeTime(e.target.value)}
-            />
-            <button
-              type="button"
-              className="mt-rem-help"
-              disabled={busy}
-              onClick={() => onOpenGuide('guide', mode)}
-            >
-              <Icon name="circle-help" size={13} />{inlineHints.guideTrigger}
-            </button>
-          </div>
+          <DraftReminderInputs
+            isRecurring={isRecurring}
+            activeLead={activeLead}
+            remDate={remDate}
+            remTime={remTime}
+            mode={mode}
+            busy={busy}
+            onChangeLead={(n) => onChange({ reminderMinutes: n, reminderAt: undefined })}
+            onChangeDate={changeDate}
+            onChangeTime={changeTime}
+            onOpenGuide={onOpenGuide}
+          />
 
           {mode === 'normal' ? (
             <p className="mt-rem-hint">

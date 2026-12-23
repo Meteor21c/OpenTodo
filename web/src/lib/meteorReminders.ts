@@ -412,11 +412,12 @@ export function useAllReminders(): Reminder[] | undefined {
   return useLiveQuery(() => db.reminders.toArray(), [])
 }
 
-export type DeviceNotifHealth = 'checking' | 'on' | 'off' | 'denied' | 'unsupported'
+export type DeviceNotifHealth = 'checking' | 'on' | 'local-only' | 'off' | 'denied' | 'unsupported'
 
 /**
  * Passive, zero-network local read of this device's ordinary notification status.
  * Never prompts the OS or hits `/api/v1/push/key`.
+ * Distinguishes unsupported browsers, foreground-only fallback, and full push/shell readiness (P1-3).
  */
 export async function readDeviceNotifHealth(inShell: boolean): Promise<DeviceNotifHealth> {
   const browserPerm = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission
@@ -431,11 +432,16 @@ export async function readDeviceNotifHealth(inShell: boolean): Promise<DeviceNot
   if (browserPerm === 'unsupported') return 'unsupported'
   if (browserPerm === 'denied') return 'denied'
   const pushEnabled = await getMeta<boolean>('push:enabled', false)
-  const hasSwController = typeof navigator !== 'undefined' && !!navigator.serviceWorker?.controller
-  if (browserPerm === 'granted' && (pushEnabled || !hasSwController)) return 'on'
+  if (browserPerm === 'granted') {
+    return pushEnabled ? 'on' : 'local-only'
+  }
   return 'off'
 }
 
 export async function setLocalPushEnabledMeta(enabled: boolean): Promise<void> {
   await setMeta('push:enabled', enabled)
+}
+
+export async function readStoredPushIncludeContent(): Promise<boolean> {
+  return getMeta<boolean>('push:includeContent', false)
 }

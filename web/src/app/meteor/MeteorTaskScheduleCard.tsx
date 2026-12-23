@@ -12,32 +12,13 @@ import type { Due } from '../../lib/types'
 import { Icon } from '../../ui'
 import { taskDetailCopy } from './meteorTaskDetailCopy'
 import type { TaskDetailDraft } from './meteorTaskDraft'
+import RecurrenceRuleEditor from './RecurrenceRuleEditor'
 import { YearMonthPicker } from './YearMonthPicker'
-
-const REPEAT_PRESETS = [
-  { value: '', label: taskDetailCopy.repeatNone },
-  { value: 'every day', label: taskDetailCopy.repeatDaily },
-  { value: 'every weekday', label: taskDetailCopy.repeatWeekday },
-  { value: 'every week', label: taskDetailCopy.repeatWeekly },
-  { value: 'every month', label: taskDetailCopy.repeatMonthly },
-  { value: 'every year', label: taskDetailCopy.repeatYearly },
-] as const
 
 function nextMonday(fromIso: string): string {
   const idx = dayIndex(fromIso)
   const delta = idx === 0 ? 7 : 7 - idx
   return addDaysISO(fromIso, delta)
-}
-
-function normalizeRepeatPreset(rule: string | null | undefined): string {
-  const clean = (rule ?? '').trim().toLowerCase()
-  if (!clean) return ''
-  if (clean === 'daily' || clean === 'every day') return 'every day'
-  if (clean === 'every weekday' || clean === 'weekdays') return 'every weekday'
-  if (clean === 'weekly' || clean === 'every week') return 'every week'
-  if (clean === 'monthly' || clean === 'every month') return 'every month'
-  if (clean === 'yearly' || clean === 'annually' || clean === 'every year') return 'every year'
-  return clean
 }
 
 function formatChineseDueSummary(date: string, time: string | undefined, today: string): string {
@@ -84,10 +65,6 @@ export default function MeteorTaskScheduleCard({
   const [showYm, setShowYm] = useState(false)
   const [showDeadlineInput, setShowDeadlineInput] = useState(false)
 
-  const rawRule = recurrence ?? ''
-  const normalizedRule = normalizeRepeatPreset(rawRule)
-  const isKnownPreset = REPEAT_PRESETS.some((p) => p.value === normalizedRule)
-
   function applyDate(nextDate: string, keepTime = dueTime) {
     if (!nextDate || readOnly) return
     const nextDue = dueFromView(due, { date: nextDate, ...(keepTime ? { time: keepTime } : {}) }, zone)
@@ -107,7 +84,7 @@ export default function MeteorTaskScheduleCard({
     onChange({ due: null, recurrence: null })
   }
 
-  function changeRepeat(nextVal: string) {
+  function changeRepeat(nextVal: string | null) {
     if (readOnly) return
     onChange({ recurrence: nextVal || null })
   }
@@ -215,28 +192,12 @@ export default function MeteorTaskScheduleCard({
             )}
           </div>
 
-          <div className="mt-td-field-row">
-            <span className="mt-td-field-label">
-              <Icon name="repeat" size={13} />
-              {taskDetailCopy.repeatLabel}
-            </span>
-            <select
-              disabled={readOnly}
-              aria-label={taskDetailCopy.repeatLabel}
-              value={isKnownPreset ? normalizedRule : rawRule}
-              className="mt-td-select"
-              onChange={(e) => changeRepeat(e.target.value)}
-            >
-              {!isKnownPreset && rawRule && (
-                <option value={rawRule}>{taskDetailCopy.repeatCustomPrefix}{rawRule}</option>
-              )}
-              {REPEAT_PRESETS.map((opt) => (
-                <option key={opt.value || 'none'} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <RecurrenceRuleEditor
+            value={recurrence}
+            dueDate={dueDate}
+            disabled={readOnly}
+            onChange={changeRepeat}
+          />
         </div>
       ) : (
         <div className="mt-rem-wait" role="radiogroup" aria-label={taskDetailCopy.waitlistCardTitle} data-testid="meteor-detail-waitgroup">

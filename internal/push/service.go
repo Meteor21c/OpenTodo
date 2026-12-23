@@ -103,6 +103,7 @@ type DueReminder struct {
 	FireAt             int64
 	Title              string
 	Due                json.RawMessage
+	OnlyDevice         string
 }
 
 // SetReminderHook installs a consumer called for every eligible due reminder on
@@ -176,12 +177,19 @@ type Payload struct {
 	FireAt     int64           `json:"fireAt"`
 	Title      string          `json:"title,omitempty"`
 	Due        json.RawMessage `json:"due,omitempty"`
+	OnlyDevice string          `json:"onlyDevice,omitempty"`
 }
 
 // BuildPayload encodes the push message for one subscription. due is the
 // task's due field, or nil to send none.
 func BuildPayload(reminderID, taskID string, fireAt int64, title string, due json.RawMessage, includeContent bool) []byte {
-	p := Payload{Type: "reminder", ReminderID: reminderID, TaskID: taskID, FireAt: fireAt}
+	return BuildPayloadForDevice(reminderID, taskID, fireAt, title, due, includeContent, "")
+}
+
+// BuildPayloadForDevice encodes a reminder push payload, carrying onlyDevice
+// when the reminder is restricted to one device so the worker can re-verify it.
+func BuildPayloadForDevice(reminderID, taskID string, fireAt int64, title string, due json.RawMessage, includeContent bool, onlyDevice string) []byte {
+	p := Payload{Type: "reminder", ReminderID: reminderID, TaskID: taskID, FireAt: fireAt, OnlyDevice: strings.TrimSpace(onlyDevice)}
 	if includeContent {
 		p.Title = textutil.TruncateEllipsis(title, 200)
 		p.Due = due
@@ -349,6 +357,7 @@ type dueReminder struct {
 	FireAt             int64
 	Title              string
 	Due                json.RawMessage
+	OnlyDevice         string
 }
 
 // dueQuery selects reminders whose firing time has passed and that are not
@@ -368,7 +377,8 @@ type dueReminder struct {
 // device to notify, and sync refuses writes in its name until it is
 // reactivated.
 const dueQuery = `
-SELECT f.scope_id, f.entity_id, CAST(f.value AS REAL), COALESCE(json_extract(tid.value, '$'), '')
+SELECT f.scope_id, f.entity_id, CAST(f.value AS REAL), COALESCE(json_extract(tid.value, '$'), ''),
+  COALESCE((SELECT json_extract(x.value, '$') FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'only_device' AND x.value <> 'null'), '')
 FROM scope_fields f
 JOIN scope_fields tid ON tid.scope_id = f.scope_id AND tid.entity = 'reminder' AND tid.entity_id = f.entity_id AND tid.field = 'task_id'
 WHERE f.entity = 'reminder' AND f.field = 'fire_at' AND f.scope_id LIKE 'user:%' AND f.value <> 'null' AND CAST(f.value AS REAL) <= ?
@@ -493,9 +503,10 @@ func (s *Service) candidates(ctx context.Context, maxFireMs int64, limit int, af
 	cands, err := store.AppendRows(ctx, s.db, nil, func(row store.Scanner) (d dueReminder, err error) {
 		var scope string
 		var fire float64
-		err = row.Scan(&scope, &d.ID, &fire, &d.TaskID)
+		err = row.Scan(&scope, &d.ID, &fire, &d.TaskID, &d.OnlyDevice)
 		d.UserID = strings.TrimPrefix(scope, "user:")
 		d.FireAt = int64(fire)
+		d.OnlyDevice = strings.TrimSpace(d.OnlyDevice)
 		return d, err
 	}, q+dueOrder+" LIMIT ?", append(args, limit)...)
 	if err != nil {
@@ -689,7 +700,10 @@ func (s *Service) tickUser(ctx context.Context, now time.Time, userID string, du
 	start := time.Now()
 	recorded := 0
 	for _, d := range due {
-		if s.onDue != nil {
+		onlyDevice := strings.TrimSpace(d.OnlyDevice)
+		// Device-scoped reminders ("仅此设备") must never fan out to external
+		// broadcast channels or other devices' push subscriptions (P0-3).
+		if s.onDue != nil && onlyDevice == "" {
 			s.onDue(ctx, DueReminder(d))
 		}
 		attempted, transient, deferred := 0, 0, false
@@ -699,12 +713,15 @@ func (s *Service) tickUser(ctx context.Context, now time.Time, userID string, du
 			if sub.Disabled(now) || !sub.Notify.Reminder {
 				continue
 			}
+			if onlyDevice != "" && strings.TrimSpace(sub.DeviceID) != onlyDevice {
+				continue
+			}
 			if time.Since(start) >= s.userBudget {
 				deferred = true
 				break
 			}
 			attempted++
-			res, err := s.Send(ctx, sub, BuildPayload(d.ID, d.TaskID, d.FireAt, d.Title, d.Due, sub.IncludeContent), topicFor(d.ID))
+			res, err := s.Send(ctx, sub, BuildPayloadForDevice(d.ID, d.TaskID, d.FireAt, d.Title, d.Due, sub.IncludeContent, onlyDevice), topicFor(d.ID))
 			if res == Failed {
 				transient++
 				s.log.Warn("push send failed", "subscription", sub.ID, "err", err)

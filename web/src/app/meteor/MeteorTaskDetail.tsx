@@ -12,7 +12,7 @@ import { messageOf } from '../../lib/errorText'
 import { FeatureScopeProvider } from '../../lib/features'
 import { t } from '../../lib/i18n'
 import { createLabel } from '../../lib/labels'
-import { useLabels, useReminderRows } from '../../lib/localData'
+import { useLabels, useLoadedReminderRows } from '../../lib/localData'
 import { categoryColor } from '../../lib/meteorAgenda'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import { MOVE_TO_WAITLIST_LABEL, requestConfirmDelete } from '../../lib/meteorTaskActions'
@@ -67,12 +67,23 @@ import { TaskTimeline } from '../task-detail/TaskTimeline'
 import { usePropertiesModel } from '../task-detail/usePropertiesModel'
 import { useTaskDetail, type TaskDetailModel } from '../task-detail/useTaskDetail'
 import { TitleField } from '../TitleField'
+import { markMeteorWorkDirty } from './dirtyGuard'
 import { meteorStyle, useLook } from './Elements'
 import { taskDetailCopy } from './meteorTaskDetailCopy'
 import {
+  applyLocalDraftPatch,
   areTaskDetailDraftsEqual,
   buildTaskDetailDraft,
   commitTaskDetailDraft,
+  consumeDetailDraftHandoff,
+  createDraftSession,
+  rebaseDraftSession,
+  resolveDraftConflict,
+  stashDetailDraftHandoff,
+  validateTaskDetailDraft,
+  type DetailDraftSession,
+  type DraftFieldConflict,
+  type DraftFieldKey,
   type TaskDetailDraft,
 } from './meteorTaskDraft'
 import MeteorTaskLocationCard from './MeteorTaskLocationCard'
@@ -821,6 +832,7 @@ function MeteorTaskDetailCards({
       <MeteorTaskReminderCard
         task={task}
         due={draft.due}
+        recurrence={draft.recurrence}
         projectId={draft.projectId}
         reminders={draft.reminders}
         urgentPush={draft.urgentPush}
@@ -1066,6 +1078,124 @@ function MeteorTaskPageShell({
   )
 }
 
+const EMPTY_REMINDERS: readonly import('../../lib/types').Reminder[] = []
+
+function DetailConflictBanner({
+  conflicts,
+  onResolve,
+}: {
+  conflicts: readonly DraftFieldConflict[]
+  onResolve: (field: DraftFieldKey, choice: 'remote' | 'local') => void
+}) {
+  if (!conflicts.length) return null
+  return (
+    <section className="mt-td-card is-conflict" role="alert" data-testid="meteor-task-conflict-banner">
+      <strong>{taskDetailCopy.conflictTitle}</strong>
+      <p className="text-meta text-muted">{taskDetailCopy.conflictHint}</p>
+      <div className="space-y-2 mt-2">
+        {conflicts.map((c) => (
+          <div key={c.field} className="flex flex-wrap items-center justify-between gap-2" data-conflict-field={c.field}>
+            <span className="text-body">{taskDetailCopy.conflictItemLine(c.label, c.remoteSummary)}</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                className="mt-chip"
+                data-conflict-use-remote={c.field}
+                onClick={() => onResolve(c.field, 'remote')}
+              >
+                {taskDetailCopy.conflictUseRemoteBtn}
+              </button>
+              <button
+                type="button"
+                className="mt-chip is-primary"
+                data-conflict-keep-mine={c.field}
+                onClick={() => onResolve(c.field, 'local')}
+              >
+                {taskDetailCopy.conflictKeepMineBtn}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function useDetailDraftSession(
+  taskId: string,
+  task: Task | null | undefined,
+  liveDraft: TaskDetailDraft | null,
+  remindersLoaded: boolean,
+  zone: string,
+) {
+  const [session, setSession] = useState<DetailDraftSession | null>(() => {
+    const handed = consumeDetailDraftHandoff(taskId)
+    if (handed && handed.taskId === taskId) return handed
+    return task && liveDraft ? createDraftSession(task.id, liveDraft, remindersLoaded) : null
+  })
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+
+  useEffect(() => {
+    if (!task || !liveDraft) return
+    setSession((prev) => {
+      if (!prev || prev.taskId !== task.id) {
+        const handed = consumeDetailDraftHandoff(task.id)
+        if (handed && handed.taskId === task.id) {
+          return rebaseDraftSession(handed, liveDraft, remindersLoaded, zone)
+        }
+        return createDraftSession(task.id, liveDraft, remindersLoaded)
+      }
+      return rebaseDraftSession(prev, liveDraft, remindersLoaded, zone)
+    })
+  }, [task, liveDraft, remindersLoaded, zone])
+
+  const activeSession = session && task && session.taskId === task.id ? session : null
+  const activeDraft = activeSession ? activeSession.draft : liveDraft
+  const conflicts = activeSession ? activeSession.conflicts : []
+  const validationError = activeDraft ? validateTaskDetailDraft(activeDraft, zone) : ''
+  const isDirty = !!(
+    activeSession &&
+    activeSession.dirtyFields.length > 0 &&
+    !areTaskDetailDraftsEqual(activeSession.draft, activeSession.baseline)
+  )
+
+  useEffect(() => {
+    const key = `detail:${taskId}`
+    markMeteorWorkDirty(key, isDirty || saving)
+    return () => markMeteorWorkDirty(key, false)
+  }, [taskId, isDirty, saving])
+
+  function patchDraft(patch: Partial<TaskDetailDraft>) {
+    if (!task || !liveDraft) return
+    setSaveError('')
+    setSession((prev) => {
+      const cur = prev && prev.taskId === task.id ? prev : createDraftSession(task.id, liveDraft, remindersLoaded)
+      return applyLocalDraftPatch(cur, patch)
+    })
+  }
+
+  function handleResolveConflict(field: DraftFieldKey, choice: 'remote' | 'local') {
+    setSaveError('')
+    setSession((prev) => (prev ? resolveDraftConflict(prev, field, choice) : null))
+  }
+
+  return {
+    activeSession,
+    activeDraft,
+    conflicts,
+    validationError,
+    isDirty,
+    saving,
+    setSaving,
+    saveError,
+    setSaveError,
+    setSession,
+    patchDraft,
+    handleResolveConflict,
+  }
+}
+
 function MeteorTaskDetailInner({
   taskId,
   initial,
@@ -1088,7 +1218,9 @@ function MeteorTaskDetailInner({
   const closeFn = onClose ?? nav?.onBack ?? (() => navigate({ view: 'today' }))
   const zone = viewerZone()
   const prefs = useMeteorPrefs()
-  const reminderRows = useReminderRows(taskId)
+  const loadedRems = useLoadedReminderRows(taskId)
+  const remindersLoaded = loadedRems?.taskId === taskId
+  const reminderRows = remindersLoaded ? loadedRems.rows : EMPTY_REMINDERS
 
   const m = useTaskDetail({
     taskId,
@@ -1106,39 +1238,24 @@ function MeteorTaskDetailInner({
   const following = useFollowing(m.task)
   const locked = readOnly || !!following
 
-  const baseline = useMemo(
+  const liveDraft = useMemo(
     () => (m.task ? buildTaskDetailDraft(m.task, reminderRows, prefs, zone) : null),
     [m.task, reminderRows, prefs, zone],
   )
-
-  const [draftState, setDraftState] = useState<{ taskId: string; draft: TaskDetailDraft; touched: boolean } | null>(
-    () => (m.task && baseline ? { taskId: m.task.id, draft: baseline, touched: false } : null),
-  )
-  const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    if (!m.task || !baseline) return
-    setDraftState((prev) => {
-      if (!prev || prev.taskId !== m.task!.id) {
-        return { taskId: m.task!.id, draft: baseline, touched: false }
-      }
-      if (!prev.touched || areTaskDetailDraftsEqual(prev.draft, baseline)) {
-        return { taskId: m.task!.id, draft: baseline, touched: false }
-      }
-      return prev
-    })
-  }, [m.task, baseline])
-
-  const activeDraft =
-    draftState && m.task && draftState.taskId === m.task.id ? draftState.draft : baseline
-  const isDirty = !!(activeDraft && baseline && !areTaskDetailDraftsEqual(activeDraft, baseline))
-
-  function patchDraft(patch: Partial<TaskDetailDraft>) {
-    if (!m.task || !activeDraft) return
-    const nextDraft = { ...activeDraft, ...patch }
-    const stillDirty = baseline ? !areTaskDetailDraftsEqual(nextDraft, baseline) : true
-    setDraftState({ taskId: m.task.id, draft: nextDraft, touched: stillDirty })
-  }
+  const {
+    activeSession,
+    activeDraft,
+    conflicts,
+    validationError,
+    isDirty,
+    saving,
+    setSaving,
+    saveError,
+    setSaveError,
+    setSession,
+    patchDraft,
+    handleResolveConflict,
+  } = useDetailDraftSession(taskId, m.task, liveDraft, remindersLoaded, zone)
 
   useLayoutEffect(() => {
     const el = rootRef.current
@@ -1174,26 +1291,33 @@ function MeteorTaskDetailInner({
   if (!task || !activeDraft) return null
   const openTask = (id: string) => (onOpen ? onOpen(id) : navigate({ view: 'task', id }))
   const expandWide = () => {
+    if (activeSession && isDirty) stashDetailDraftHandoff(activeSession)
     closePanel()
     navigate({ view: 'task', id: task.id })
   }
 
   async function handleSave() {
-    if (!task || !activeDraft || !isDirty || locked || saving) return
+    if (!task || !activeDraft || !activeSession || !isDirty || locked || saving || conflicts.length > 0 || !!validationError) return
     setSaving(true)
+    setSaveError('')
     try {
-      await commitTaskDetailDraft({
+      const savedId = await commitTaskDetailDraft({
         task,
         reminderRows,
         draft: activeDraft,
+        baseline: activeSession.baseline,
+        dirtyFields: activeSession.dirtyFields,
+        remindersLoaded: activeSession.baselineRemindersLoaded,
         prefs,
         zone,
         projects,
         toggleComplete: m.toggle,
         onMovedId: (movedId) => openTask(movedId),
       })
-      setDraftState((prev) => (prev ? { ...prev, touched: false } : null))
+      setSession(createDraftSession(savedId, activeDraft, activeSession.baselineRemindersLoaded))
       showBulkToast(taskDetailCopy.savedToast, null)
+    } catch (err) {
+      setSaveError(messageOf(err))
     } finally {
       setSaving(false)
     }
@@ -1209,10 +1333,10 @@ function MeteorTaskDetailInner({
   const saveButton = !locked && (
     <button
       type="button"
-      disabled={!isDirty || saving}
+      disabled={!isDirty || saving || conflicts.length > 0 || !!validationError}
       aria-label={taskDetailCopy.saveAria}
       data-testid="meteor-task-save-btn"
-      className={'mt-td-save-btn' + (isDirty ? ' is-dirty' : '')}
+      className={'mt-td-save-btn' + (isDirty && !conflicts.length && !validationError ? ' is-dirty' : '')}
       onClick={() => void handleSave()}
     >
       {saving ? taskDetailCopy.savingBtn : taskDetailCopy.saveBtn}
@@ -1220,20 +1344,28 @@ function MeteorTaskDetailInner({
   )
 
   const cards = (
-    <MeteorTaskDetailCards
-      m={m}
-      task={task}
-      draft={activeDraft}
-      patchDraft={patchDraft}
-      userId={userId}
-      viewer={viewer}
-      readOnly={readOnly}
-      locked={locked}
-      projects={projects}
-      labelMap={labelMap}
-      rootRef={rootRef}
-      openTask={openTask}
-    />
+    <>
+      <DetailConflictBanner conflicts={conflicts} onResolve={handleResolveConflict} />
+      {saveError && (
+        <p className="mt-late px-3" role="alert" data-testid="meteor-task-save-error">
+          {saveError}
+        </p>
+      )}
+      <MeteorTaskDetailCards
+        m={m}
+        task={task}
+        draft={activeDraft}
+        patchDraft={patchDraft}
+        userId={userId}
+        viewer={viewer}
+        readOnly={readOnly}
+        locked={locked}
+        projects={projects}
+        labelMap={labelMap}
+        rootRef={rootRef}
+        openTask={openTask}
+      />
+    </>
   )
 
   const actionsMenu = (

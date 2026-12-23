@@ -2,12 +2,12 @@
 // defaults to Month view with a smooth animated 12-month Year overview expand/exit,
 // two-tier visual selection highlighting (whole-day selected vs partial tasks selected),
 // desktop empty-space pointer marquee box-selection, and task drag-to-reschedule.
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { useCalendarLiveTasks } from '../../lib/allWorkspaces'
-import { dueFromView, logicalToday, viewerZone, viewedTask } from '../../lib/dates'
+import { addDaysISO, dueFromView, localDueOf, logicalToday, viewerZone, viewedTask } from '../../lib/dates'
 import { beginDrag } from '../../lib/dnd'
 import { useLabels, useMembershipMap, useProjectsLoaded } from '../../lib/localData'
-import { categoryColor, monthDays, moveMonth, weekNames } from '../../lib/meteorAgenda'
+import { categoryColor, compactDate, dayIndex, monthDays, moveMonth, weekDays, weekNames } from '../../lib/meteorAgenda'
 import {
   applyMarqueeSelection,
   meteorCalendarSelection,
@@ -15,8 +15,10 @@ import {
   toggleCalendarTaskSelection,
   toggleWholeDaySelection,
 } from '../../lib/meteorCalendarAgent'
+import { walkOccurrences } from '../../lib/occurrences'
+import { pieceRule, seriesBudget, seriesRule } from '../../lib/recurring'
 import { canEditTask } from '../../lib/sharing'
-import type { Label, Project, Task } from '../../lib/types'
+import type { Due, Label, Project, Task } from '../../lib/types'
 import { Button, DESKTOP_HEADER_QUERY, Icon, PageBody, PageHeader, useMediaQuery } from '../../ui'
 import { act } from '../actionError'
 import { closePanel, setPanelTaskId, usePanel } from '../panel'
@@ -24,8 +26,15 @@ import { navigate } from '../router'
 import { completeWithUndo, setDueWithUndo } from '../undoable'
 import { useLook, meteorStyle } from './Elements'
 import { calendarUpgradeCopy, chipClockLabel } from './r25Copy'
+import { r31Copy } from './r31Copy'
+import './meteorCalendarPolish.css'
 
 const MONTH_NUMS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'] as const
+type DayModifiers = Pick<MouseEvent, 'metaKey' | 'ctrlKey' | 'shiftKey'>
+
+function calendarDayHeading(day: string) {
+  return `${compactDate(day)} ${calendarUpgradeCopy.weekdayLabel(weekNames[dayIndex(day)])}`
+}
 
 interface MarqueeRect {
   x1: number
@@ -126,7 +135,10 @@ function MonthDayCell({
   inMonth,
   isToday,
   dayTasks,
+  projectedKeys,
   wholeSelected,
+  agendaFocused,
+  keyboardEntry,
   selectedTaskIds,
   multiSelectMode,
   desktop,
@@ -143,7 +155,10 @@ function MonthDayCell({
   inMonth: boolean
   isToday: boolean
   dayTasks: Task[]
+  projectedKeys: ReadonlySet<string>
   wholeSelected: boolean
+  agendaFocused: boolean
+  keyboardEntry: boolean
   selectedTaskIds: ReadonlySet<string>
   multiSelectMode: boolean
   desktop: boolean
@@ -151,7 +166,7 @@ function MonthDayCell({
   labelById: ReadonlyMap<string, Label>
   projectById: ReadonlyMap<string, Project>
   canEdit: (t: Task) => boolean
-  onDayClick: (date: string, e: MouseEvent) => void
+  onDayClick: (date: string, e: DayModifiers) => void
   onTaskClick: (task: Task, date: string, dayTaskIds: string[], e: MouseEvent) => void
   onDropTaskOnDay: (taskId: string, targetDate: string) => void
   onExpandDay: (date: string) => void
@@ -169,6 +184,9 @@ function MonthDayCell({
     <div
       role="gridcell"
       aria-selected={wholeSelected || partialSelected}
+      aria-current={isToday ? 'date' : undefined}
+      aria-label={desktop ? undefined : `${calendarDayHeading(date)} · ${calendarUpgradeCopy.itemCountBadge(dayTasks.length)}`}
+      tabIndex={desktop ? undefined : keyboardEntry ? 0 : -1}
       data-cal-day={date}
       data-drop-target={`day:${date}`}
       data-selection-tier={wholeSelected ? 'whole' : partialSelected ? 'partial' : 'none'}
@@ -177,11 +195,17 @@ function MonthDayCell({
         (!desktop ? ' is-phone-cell' : compact ? ' is-compact-desktop' : '') +
         (!inMonth ? ' is-outside' : '') +
         (isToday ? ' is-today' : '') +
+        (agendaFocused ? ' is-agenda-focused' : '') +
         (wholeSelected ? ' is-day-selected' : '') +
         (partialSelected ? ' is-partial-selected' : '')
       }
       onClick={(e) => {
         if ((e.target as HTMLElement | null)?.closest('[data-cal-task],[data-cal-more]')) return
+        onDayClick(date, e)
+      }}
+      onKeyDown={desktop ? undefined : (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return
+        e.preventDefault()
         onDayClick(date, e)
       }}
     >
@@ -223,6 +247,7 @@ function MonthDayCell({
       <div className="mt-cal-cell-body">
         {shown.map((task) => {
           const isTaskSel = wholeSelected || selectedTaskIds.has(task.id)
+          const isProjected = projectedKeys.has(`${task.id}@${date}`)
           const firstLabel = task.labels.map((id) => labelById.get(id)?.name).find(Boolean) ?? ''
           const projName = task.project_id ? projectById.get(task.project_id)?.name : ''
           const color = categoryColor(firstLabel || projName || '')
@@ -230,15 +255,17 @@ function MonthDayCell({
           const clock = chipClockLabel(task.due)
           return (
             <button
-              key={task.id}
+              key={isProjected ? `${task.id}@${date}` : task.id}
               type="button"
               data-cal-task={task.id}
+              data-cal-projected={isProjected ? '1' : undefined}
               data-drag-id="month-task"
               aria-pressed={isTaskSel}
+              aria-label={isProjected ? r31Copy.projectedChipTitle(task.title) : undefined}
               style={{ '--chip-color': color } as React.CSSProperties}
-              className={'mt-cal-chip' + (isTaskSel ? ' is-task-selected' : '')}
+              className={'mt-cal-chip' + (isTaskSel ? ' is-task-selected' : '') + (isProjected ? ' is-projected' : '')}
               onPointerDown={(e) => {
-                if (!desktop || multiSelectMode || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || !editable) return
+                if (isProjected || !desktop || multiSelectMode || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || !editable) return
                 e.stopPropagation()
                 beginDrag(e, {
                   label: task.title,
@@ -255,6 +282,7 @@ function MonthDayCell({
               <i className="mt-cal-chip-bar" aria-hidden="true" />
               {clock && <time className="mt-cal-chip-time">{clock}</time>}
               <span className="mt-cal-chip-title">{task.title}</span>
+              {(isProjected || task.recurrence) && <Icon name="repeat" size={10} className="shrink-0 text-muted" />}
               {isTaskSel && !wholeSelected && <Icon name="check" size={11} className="shrink-0" />}
             </button>
           )
@@ -285,6 +313,7 @@ function MeteorCalendarToolbar({
   today,
   desktop,
   compact,
+  weekOnly,
   selection,
   onSwitchScale,
   onStepRange,
@@ -296,6 +325,7 @@ function MeteorCalendarToolbar({
   today: string
   desktop: boolean
   compact: boolean
+  weekOnly: boolean
   selection: ReturnType<typeof meteorCalendarSelection.use>
   onSwitchScale: (next: 'month' | 'year', nextAnchor?: string) => void
   onStepRange: (dir: -1 | 1) => void
@@ -324,11 +354,11 @@ function MeteorCalendarToolbar({
       <div className="mt-cal-controls">
         <div className="mt-cal-nav-group" role="group" aria-label={calendarUpgradeCopy.title}>
           <Button variant="ghost" size="sm" icon="chevron-left"
-            aria-label={scaleMode === 'year' ? calendarUpgradeCopy.prevYearAria : calendarUpgradeCopy.prevMonthAria}
+            aria-label={scaleMode === 'year' ? calendarUpgradeCopy.prevYearAria : weekOnly ? calendarUpgradeCopy.prevWeekAria : calendarUpgradeCopy.prevMonthAria}
             onClick={() => onStepRange(-1)} />
           <Button variant="ghost" size="sm" onClick={onJumpToday}>{calendarUpgradeCopy.todayBtn}</Button>
           <Button variant="ghost" size="sm" icon="chevron-right"
-            aria-label={scaleMode === 'year' ? calendarUpgradeCopy.nextYearAria : calendarUpgradeCopy.nextMonthAria}
+            aria-label={scaleMode === 'year' ? calendarUpgradeCopy.nextYearAria : weekOnly ? calendarUpgradeCopy.nextWeekAria : calendarUpgradeCopy.nextMonthAria}
             onClick={() => onStepRange(1)} />
         </div>
 
@@ -349,7 +379,7 @@ function MeteorCalendarToolbar({
         </button>
 
         <div className="mt-cal-mode-seg" role="group" aria-label={calendarUpgradeCopy.viewSwitchGroupAria}>
-          <button type="button" aria-pressed={scaleMode === 'year'} onClick={() => onSwitchScale('year')}>{calendarUpgradeCopy.modeYear}</button>
+          {scaleMode === 'year' && <button type="button" aria-pressed="true" onClick={() => onSwitchScale('year')}>{calendarUpgradeCopy.modeYear}</button>}
           <button type="button" aria-pressed={scaleMode === 'month'} onClick={() => onSwitchScale('month')}>{calendarUpgradeCopy.modeMonth}</button>
           <button type="button" aria-pressed={false} onClick={() => navigate({ view: 'week', date: anchor === today ? undefined : anchor })}>{calendarUpgradeCopy.modeWeek}</button>
           <button type="button" aria-pressed={false} onClick={() => navigate({ view: 'day', date: anchor === today ? undefined : anchor })}>{calendarUpgradeCopy.modeDay}</button>
@@ -363,35 +393,52 @@ function DayAgendaCard({
   heading,
   day,
   tasks,
+  projectedKeys,
   selectedDaysSet,
   selectedTasksSet,
   multiSelectMode,
   canEdit,
   onClose,
+  gridToggle,
   testId,
   className,
 }: {
   heading: string
   day: string
   tasks: Task[]
+  projectedKeys: ReadonlySet<string>
   selectedDaysSet: ReadonlySet<string>
   selectedTasksSet: ReadonlySet<string>
   multiSelectMode: boolean
   canEdit: (t: Task) => boolean
   onClose?: () => void
+  gridToggle?: { id: string; weekOnly: boolean; onToggle: () => void }
   testId?: string
   className: string
 }) {
   const showLeftSelect = multiSelectMode || selectedDaysSet.has(day) || tasks.some((t) => selectedTasksSet.has(t.id))
   const dayTaskIds = tasks.map((x) => x.id)
   return (
-    <section className={className} data-testid={testId} aria-label={heading}>
-      <div className="flex items-center justify-between gap-2">
-        <strong className="text-body font-semibold">{heading}</strong>
+    <section className={className} data-testid={testId} aria-label={`${heading} · ${calendarUpgradeCopy.itemCountBadge(tasks.length)}`}>
+      <div className="mt-cal-agenda-head">
+        <div className="mt-cal-agenda-caption">
+          <strong className="text-body font-semibold">{heading}</strong>
+          <span className="text-meta text-muted">· {calendarUpgradeCopy.itemCountBadge(tasks.length)}</span>
+        </div>
         {onClose ? (
           <Button size="sm" variant="ghost" onClick={onClose}>{calendarUpgradeCopy.collapseBtn}</Button>
-        ) : (
-          <span className="text-meta text-muted">{calendarUpgradeCopy.itemCountBadge(tasks.length)}</span>
+        ) : gridToggle && (
+          <button
+            type="button"
+            className="mt-cal-grid-toggle"
+            data-testid="meteor-calendar-grid-toggle"
+            aria-controls={gridToggle.id}
+            aria-expanded={!gridToggle.weekOnly}
+            onClick={gridToggle.onToggle}
+          >
+            <Icon name={gridToggle.weekOnly ? 'chevrons-up-down' : 'chevrons-down-up'} size={14} />
+            {gridToggle.weekOnly ? calendarUpgradeCopy.expandMonthGrid : calendarUpgradeCopy.compactMonthGrid}
+          </button>
         )}
       </div>
       {tasks.length === 0 ? (
@@ -400,12 +447,13 @@ function DayAgendaCard({
         <ul className="mt-2.5 space-y-2">
           {tasks.map((t) => {
             const isSel = selectedDaysSet.has(day) || selectedTasksSet.has(t.id)
+            const isProjected = projectedKeys.has(`${t.id}@${day}`)
             const clock = chipClockLabel(t.due)
             const editable = canEdit(t)
             return (
               <li
-                key={t.id}
-                className={'mt-cal-agenda-row' + (isSel ? ' is-selected' : '')}
+                key={isProjected ? `${t.id}@${day}` : t.id}
+                className={'mt-cal-agenda-row' + (isSel ? ' is-selected' : '') + (isProjected ? ' is-projected' : '')}
               >
                 {showLeftSelect && (
                   <label className="mt-cal-agenda-select">
@@ -428,18 +476,23 @@ function DayAgendaCard({
                 >
                   {clock && <time className="mt-cal-agenda-time">{clock}</time>}
                   <span className="mt-cal-agenda-title">{t.title}</span>
+                  {(isProjected || t.recurrence) && (
+                    <span className="mt-cal-rec-pill"><Icon name="repeat" size={11} />{r31Copy.projectedTag}</span>
+                  )}
                 </button>
-                <button
-                  type="button"
-                  className="mt-wait-check"
-                  data-meteor-check-right=""
-                  disabled={!editable}
-                  aria-pressed={!!t.completed_at}
-                  aria-label={calendarUpgradeCopy.completeTaskAria(t.title)}
-                  onClick={() => act(completeWithUndo(t.id, !t.completed_at))}
-                >
-                  <span aria-hidden="true" className="mt-wait-check-ring" />
-                </button>
+                {!isProjected && (
+                  <button
+                    type="button"
+                    className="mt-wait-check"
+                    data-meteor-check-right=""
+                    disabled={!editable}
+                    aria-pressed={!!t.completed_at}
+                    aria-label={calendarUpgradeCopy.completeTaskAria(t.title)}
+                    onClick={() => act(completeWithUndo(t.id, !t.completed_at))}
+                  >
+                    <span aria-hidden="true" className="mt-wait-check-ring" />
+                  </button>
+                )}
               </li>
             )
           })}
@@ -513,6 +566,116 @@ function useDesktopMarquee(
   return { gridWrapRef, marquee, onPointerDown, onPointerMove, onPointerUp }
 }
 
+function MonthGrid({
+  id, animStage, activeMonth, compact, desktop, weeks, weekOnly, drag, onKeyboardDay, renderDay,
+}: {
+  id: string
+  animStage: string
+  activeMonth: string
+  compact: boolean
+  desktop: boolean
+  weeks: string[][]
+  weekOnly: boolean
+  drag: ReturnType<typeof useDesktopMarquee>
+  onKeyboardDay: (day: string) => void
+  renderDay: (day: string) => ReactNode
+}) {
+  const { gridWrapRef, marquee, onPointerDown, onPointerMove, onPointerUp } = drag
+  const label = weekOnly ? calendarUpgradeCopy.weekGridAria(calendarDayHeading(weeks[0][0])) : calendarUpgradeCopy.monthGridAria(activeMonth)
+
+  function handleGridKeys(e: KeyboardEvent<HTMLDivElement>) {
+    const date = (e.target as HTMLElement).closest<HTMLElement>('[data-cal-day]')?.dataset.calDay
+    if (!date) return
+    const dates = weeks.flat()
+    const i = dates.indexOf(date)
+    if (i < 0) return
+    const col = i % 7
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7, Home: -col, End: 6 - col }[e.key]
+    if (step === undefined) return
+    e.preventDefault()
+    const next = dates[i + step]
+    if (!next) return
+    onKeyboardDay(next)
+    e.currentTarget.querySelector<HTMLElement>(`[data-cal-day="${next}"]`)?.focus()
+  }
+
+  return (
+    <div ref={gridWrapRef} id={id} className={'mt-cal-month-stage ' + animStage} data-testid="meteor-calendar-month-grid"
+      role="grid" aria-label={label} data-calendar-density={weekOnly ? 'week' : 'month'}
+      data-drag-id="meteor-calendar-marquee" onKeyDown={desktop ? undefined : handleGridKeys}
+      onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
+      <div className="mt-cal-weekdays" role="row">
+        {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{desktop && !compact ? calendarUpgradeCopy.weekdayLabel(w) : w}</div>)}
+      </div>
+      <div className="mt-cal-grid" role="rowgroup">
+        {weeks.map((week) => <div key={week[0]} className="mt-cal-grid-row" role="row">{week.map(renderDay)}</div>)}
+      </div>
+      {marquee && (
+        <div className="mt-cal-marquee" aria-hidden="true"
+          style={{ /* physical: pointer viewport coordinates */ left: Math.min(marquee.x1, marquee.x2), top: Math.min(marquee.y1, marquee.y2), width: Math.abs(marquee.x2 - marquee.x1), height: Math.abs(marquee.y2 - marquee.y1) }} />
+      )}
+    </div>
+  )
+}
+
+function buildProjectedCalendarMap(
+  viewedTasks: readonly Task[],
+  rawTasks: readonly Task[],
+  allLiveTasks: readonly Task[],
+  today: string,
+  rangeFrom: string,
+  rangeTo: string,
+  zone: string,
+  scaleMode: 'month' | 'year',
+): { tasksByDate: Map<string, Task[]>; projectedKeys: Set<string> } {
+  const map = new Map<string, Task[]>()
+  const seenOnDay = new Set<string>()
+  const projKeys = new Set<string>()
+  const add = (d: string, vt: Task, isProj: boolean) => {
+    const k = `${vt.id}@${d}`
+    if (seenOnDay.has(k)) return
+    seenOnDay.add(k)
+    if (isProj) projKeys.add(k)
+    const arr = map.get(d)
+    if (arr) arr.push(vt)
+    else map.set(d, [vt])
+  }
+  for (const vt of viewedTasks) {
+    const d = vt.due?.date
+    if (d) add(d, vt, false)
+  }
+  const maxPerSeries = scaleMode === 'year' ? 366 : 62
+  for (let i = 0; i < rawTasks.length; i++) {
+    const raw = rawTasks[i]
+    if (!raw.recurrence || raw.series_id || !raw.due || raw.habit_graduated_at != null) continue
+    const rule = seriesRule(raw)
+    if (!rule) continue
+    const base = raw.due
+    const dueOn = (dateStr: string): Due => (base.time ? { date: dateStr, time: base.time, ...(base.tz ? { tz: base.tz } : {}) } : { date: dateStr })
+    const b = seriesBudget(raw, allLiveTasks, base.date, today)
+    const walk = walkOccurrences(
+      pieceRule(rule, b),
+      base.date,
+      today,
+      b.taken,
+      rangeFrom,
+      rangeTo,
+      (dStr) => localDueOf(dueOn(dStr), zone).date,
+      b.except,
+      maxPerSeries,
+    )
+    const vt = viewedTasks[i]
+    for (const occ of walk.dates) {
+      const seen = localDueOf(dueOn(occ), zone)
+      if (seen.date >= rangeFrom && seen.date <= rangeTo) add(seen.date, vt, true)
+    }
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => (a.due?.time ?? '99:99').localeCompare(b.due?.time ?? '99:99') || a.position - b.position)
+  }
+  return { tasksByDate: map, projectedKeys: projKeys }
+}
+
 export default function MeteorCalendarView({ date }: { date?: string }) {
   const today = logicalToday()
   const zone = viewerZone()
@@ -522,17 +685,19 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   const selection = meteorCalendarSelection.use()
 
   const [anchor, setAnchor] = useState(() => date ?? today)
+  const [agendaDay, setAgendaDay] = useState<string | null>(() => selection.selectedDays[0] ?? null)
+  const [keyboardDay, setKeyboardDay] = useState<string | null>(null)
+  const [compactMonth, setCompactMonth] = useState(false)
+  const monthGridId = useId()
   const [scaleMode, setScaleMode] = useState<'month' | 'year'>('month')
   const [animStage, setAnimStage] = useState<string>('is-settled')
   const [lastClickedDay, setLastClickedDay] = useState<string | null>(null)
   const [expandedDay, setExpandedDay] = useState<string | null>(null)
   const [gridWidth, setGridWidth] = useState(0)
   const compact = !desktop || panelOpen || (gridWidth > 0 && gridWidth < 680)
-  const { gridWrapRef, marquee, onPointerDown, onPointerMove, onPointerUp } = useDesktopMarquee(
-    desktop,
-    scaleMode,
-    compact ? 'day' : selection.boxMode,
-  )
+  const weekOnly = !desktop && scaleMode === 'month' && compactMonth
+  const drag = useDesktopMarquee(desktop, scaleMode, compact ? 'day' : selection.boxMode)
+  const { gridWrapRef } = drag
 
   useEffect(() => {
     const el = gridWrapRef.current
@@ -546,7 +711,11 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   }, [gridWrapRef, scaleMode])
 
   useEffect(() => {
-    if (date && date !== anchor) setAnchor(date)
+    if (date && date !== anchor) {
+      setAnchor(date)
+      setAgendaDay(date)
+      setKeyboardDay(null)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync external route date changes
   }, [date])
 
@@ -555,43 +724,39 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   const labels = useLabels()
   const memberships = useMembershipMap()
 
+  const activeYear = anchor.slice(0, 4)
+  const activeMonth = anchor.slice(0, 7)
+  const monthGridDates = useMemo(() => monthDays(`${activeMonth}-01`), [activeMonth])
+  const focusedPhoneDay = agendaDay && (weekOnly || monthGridDates.includes(agendaDay)) ? agendaDay : anchor
+  const displayedWeeks = useMemo(() => {
+    if (weekOnly) return [weekDays(focusedPhoneDay)]
+    return Array.from({ length: monthGridDates.length / 7 }, (_, i) => monthGridDates.slice(i * 7, i * 7 + 7))
+  }, [focusedPhoneDay, monthGridDates, weekOnly])
+  const displayedDates = displayedWeeks.flat()
+  const keyboardEntry = keyboardDay && displayedDates.includes(keyboardDay) ? keyboardDay : focusedPhoneDay
+  const rangeFrom = scaleMode === 'year' ? `${activeYear}-01-01` : monthGridDates[0]
+  const rangeTo = scaleMode === 'year' ? `${activeYear}-12-31` : monthGridDates[monthGridDates.length - 1]
+
+  const allLiveTasks = useMemo(() => liveTasks ?? [], [liveTasks])
   const rawTasks = useMemo(
-    () => (liveTasks ?? []).filter((t) => !t.deleted_at && !t.skipped && !t.completed_at),
-    [liveTasks],
+    () => allLiveTasks.filter((t) => !t.deleted_at && !t.skipped && !t.completed_at),
+    [allLiveTasks],
   )
   const rawMap = useMemo(() => new Map(rawTasks.map((t) => [t.id, t])), [rawTasks])
   const viewedTasks = useMemo(() => rawTasks.map((t) => viewedTask(t, zone)), [rawTasks, zone])
-  const tasksByDate = useMemo(() => {
-    const map = new Map<string, Task[]>()
-    for (const vt of viewedTasks) {
-      const d = vt.due?.date
-      if (!d) continue
-      const arr = map.get(d)
-      if (arr) arr.push(vt)
-      else map.set(d, [vt])
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => (a.due?.time ?? '99:99').localeCompare(b.due?.time ?? '99:99') || a.position - b.position)
-    }
-    return map
-  }, [viewedTasks])
+  const { tasksByDate, projectedKeys } = useMemo(
+    () => buildProjectedCalendarMap(viewedTasks, rawTasks, allLiveTasks, today, rangeFrom, rangeTo, zone, scaleMode),
+    [viewedTasks, rawTasks, allLiveTasks, today, rangeFrom, rangeTo, zone, scaleMode],
+  )
 
   const labelById = useMemo(() => new Map(labels.map((l) => [l.id, l])), [labels])
   const projectById = useMemo(() => new Map((projectsLoaded ?? []).map((p) => [p.id, p])), [projectsLoaded])
   const selectedDaysSet = useMemo(() => new Set(selection.selectedDays), [selection.selectedDays])
   const selectedTasksSet = useMemo(() => new Set(selection.selectedTaskIds), [selection.selectedTaskIds])
 
-  const activeYear = anchor.slice(0, 4)
-  const activeMonth = anchor.slice(0, 7)
-  const monthGridDates = useMemo(() => monthDays(`${activeMonth}-01`), [activeMonth])
-
   useEffect(() => {
-    if (scaleMode === 'year') {
-      setCalendarVisibleRange(`${activeYear}-01-01`, `${activeYear}-12-31`)
-    } else {
-      setCalendarVisibleRange(monthGridDates[0], monthGridDates[monthGridDates.length - 1])
-    }
-  }, [scaleMode, activeYear, monthGridDates])
+    setCalendarVisibleRange(rangeFrom, rangeTo)
+  }, [rangeFrom, rangeTo])
 
   const canEdit = useCallback(
     (task: Task) => {
@@ -622,8 +787,11 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
       (document.documentElement.dataset.motion === 'none' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
     if (nextAnchor) {
       setAnchor(nextAnchor)
+      setAgendaDay(nextAnchor)
+      setKeyboardDay(null)
       navigate({ view: 'month', date: nextAnchor === today ? undefined : nextAnchor }, { replace: true })
     }
+    if (nextScale === 'year') setCompactMonth(false)
     if (reduced) {
       setScaleMode(nextScale)
       setAnimStage('is-settled')
@@ -635,23 +803,23 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   }
 
   function stepRange(dir: -1 | 1) {
-    if (scaleMode === 'year') {
-      const nextYear = String(Number(activeYear) + dir)
-      const next = `${nextYear}-${anchor.slice(5, 10)}`
-      setAnchor(next)
-      navigate({ view: 'month', date: next }, { replace: true })
-    } else {
-      const next = moveMonth(anchor, dir)
-      setAnchor(next)
-      navigate({ view: 'month', date: next === today ? undefined : next }, { replace: true })
-    }
+    const next =
+      scaleMode === 'year' ? `${Number(activeYear) + dir}-${anchor.slice(5, 10)}`
+      : weekOnly ? addDaysISO(focusedPhoneDay, dir * 7)
+      : moveMonth(anchor, dir)
+    setAnchor(next)
+    setAgendaDay(next)
+    setKeyboardDay(null)
+    navigate({ view: 'month', date: next === today ? undefined : next }, { replace: true })
   }
 
-  function handleDayClick(d: string, e: MouseEvent) {
+  function handleDayClick(d: string, e: DayModifiers) {
     const additive = e.metaKey || e.ctrlKey
     const range = e.shiftKey ? lastClickedDay : null
     toggleWholeDaySelection(d, additive, range)
     setLastClickedDay(d)
+    setAgendaDay(d)
+    setKeyboardDay(d)
   }
 
   function handleTaskClick(task: Task, d: string, dayTaskIds: string[], e: MouseEvent) {
@@ -664,8 +832,6 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
   }
 
   const expandedTasks = expandedDay ? (tasksByDate.get(expandedDay) ?? []) : []
-  const focusedPhoneDay = selection.selectedDays[0] ?? anchor
-
   return (
     <PageBody
       width="full"
@@ -681,12 +847,15 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
         today={today}
         desktop={desktop}
         compact={compact}
+        weekOnly={weekOnly}
         selection={selection}
         onSwitchScale={switchWithSmoothTransition}
         onStepRange={stepRange}
         onJumpToday={() => {
           closePanel()
           setAnchor(today)
+          setAgendaDay(today)
+          setKeyboardDay(null)
           if (scaleMode === 'year') switchWithSmoothTransition('month', today)
           else navigate({ view: 'month' }, { replace: true })
         }}
@@ -697,39 +866,44 @@ export default function MeteorCalendarView({ date }: { date?: string }) {
           selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet} animStage={animStage}
           onPickMonth={(ym) => switchWithSmoothTransition('month', ym === today.slice(0, 7) ? today : `${ym}-01`)} />
       ) : (
-        <div ref={gridWrapRef} className={'mt-cal-month-stage ' + animStage} data-testid="meteor-calendar-month-grid"
-          data-drag-id="meteor-calendar-marquee"
-          onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-          <div className="mt-cal-weekdays" role="row">
-            {weekNames.map((w) => <div key={w} role="columnheader" className="mt-cal-weekday">{desktop && !compact ? calendarUpgradeCopy.weekdayLabel(w) : w}</div>)}
-          </div>
-          <div className="mt-cal-grid" role="grid" aria-label={calendarUpgradeCopy.monthGridAria(activeMonth)}>
-            {monthGridDates.map((d) => (
-              <MonthDayCell key={d} date={d} inMonth={d.slice(0, 7) === activeMonth} isToday={d === today}
-                dayTasks={tasksByDate.get(d) ?? []} wholeSelected={selectedDaysSet.has(d)} selectedTaskIds={selectedTasksSet}
-                multiSelectMode={selection.multiSelectMode} desktop={desktop} compact={compact} labelById={labelById} projectById={projectById}
-                canEdit={canEdit} onDayClick={handleDayClick} onTaskClick={handleTaskClick}
-                onDropTaskOnDay={dropTaskOnDay} onExpandDay={(day) => setExpandedDay(day)} />
-            ))}
-          </div>
-          {marquee && (
-            <div className="mt-cal-marquee" aria-hidden="true"
-              style={{ /* physical: pointer viewport coordinates */ left: Math.min(marquee.x1, marquee.x2), top: Math.min(marquee.y1, marquee.y2), width: Math.abs(marquee.x2 - marquee.x1), height: Math.abs(marquee.y2 - marquee.y1) }} />
-          )}
-        </div>
+        <MonthGrid id={monthGridId} animStage={animStage} activeMonth={activeMonth} compact={compact} desktop={desktop}
+          weeks={displayedWeeks} weekOnly={weekOnly} drag={drag} onKeyboardDay={setKeyboardDay}
+          renderDay={(d) => (
+            <MonthDayCell key={d} date={d} inMonth={d.slice(0, 7) === activeMonth} isToday={d === today}
+              dayTasks={tasksByDate.get(d) ?? []} projectedKeys={projectedKeys} wholeSelected={selectedDaysSet.has(d)} selectedTaskIds={selectedTasksSet}
+              agendaFocused={compact && d === focusedPhoneDay} keyboardEntry={d === keyboardEntry}
+              multiSelectMode={selection.multiSelectMode} desktop={desktop} compact={compact} labelById={labelById} projectById={projectById}
+              canEdit={canEdit} onDayClick={handleDayClick} onTaskClick={handleTaskClick}
+              onDropTaskOnDay={dropTaskOnDay} onExpandDay={setExpandedDay} />
+          )} />
       )}
 
       {expandedDay && (
-        <DayAgendaCard heading={calendarUpgradeCopy.dayAllAgendaHeading(expandedDay, expandedTasks.length)} day={expandedDay} tasks={expandedTasks}
+        <DayAgendaCard heading={calendarDayHeading(expandedDay)} day={expandedDay} tasks={expandedTasks}
+          projectedKeys={projectedKeys}
           selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet}
           multiSelectMode={selection.multiSelectMode} canEdit={canEdit}
           onClose={() => setExpandedDay(null)}
           testId="meteor-calendar-day-drawer" className="mt-cal-day-drawer" />
       )}
       {compact && !expandedDay && scaleMode === 'month' && (
-        <DayAgendaCard heading={calendarUpgradeCopy.phoneDayAgendaHeading(focusedPhoneDay)} day={focusedPhoneDay} tasks={tasksByDate.get(focusedPhoneDay) ?? []}
+        <DayAgendaCard heading={calendarDayHeading(focusedPhoneDay)} day={focusedPhoneDay} tasks={tasksByDate.get(focusedPhoneDay) ?? []}
+          projectedKeys={projectedKeys}
           selectedDaysSet={selectedDaysSet} selectedTasksSet={selectedTasksSet}
           multiSelectMode={selection.multiSelectMode} canEdit={canEdit}
+          gridToggle={desktop ? undefined : {
+            id: monthGridId,
+            weekOnly,
+            onToggle: () => {
+              setKeyboardDay(null)
+              if (weekOnly && focusedPhoneDay.slice(0, 7) !== activeMonth) {
+                setAnchor(focusedPhoneDay)
+                navigate({ view: 'month', date: focusedPhoneDay === today ? undefined : focusedPhoneDay }, { replace: true })
+              }
+              if (!weekOnly) setAgendaDay(focusedPhoneDay)
+              setCompactMonth(!weekOnly)
+            },
+          }}
           className="mt-cal-phone-agenda" />
       )}
     </PageBody>

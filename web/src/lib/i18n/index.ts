@@ -35,7 +35,8 @@ export async function applyLanguagePreference(pref: string, browser?: readonly s
 
 /** First paint (design D3): the language last applied on this device, else the browser's. */
 export function bootLanguage(): Promise<void> {
-  return applyLanguagePreference(mirroredPreference() ?? 'system').catch(() => undefined)
+  const fallback = import.meta.env.VITE_METEOR_STABLE === '1' ? 'zh' : 'system'
+  return applyLanguagePreference(mirroredPreference() ?? fallback).catch(() => undefined)
 }
 
 /** Whether a stored preference is already the active one. */

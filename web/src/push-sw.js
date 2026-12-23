@@ -131,13 +131,16 @@
       try {
         // userPrefs (date-time-preferences) is missing on a database older than v15.
         const hasPrefs = db.objectStoreNames.contains('userPrefs')
-        const tx = db.transaction(hasPrefs ? ['tasks', 'reminders', 'userPrefs'] : ['tasks', 'reminders'], 'readonly')
-        const [task, reminder, prefs] = await Promise.all([
+        const stores = hasPrefs ? ['tasks', 'reminders', 'meta', 'userPrefs'] : ['tasks', 'reminders', 'meta']
+        const tx = db.transaction(stores, 'readonly')
+        const [task, reminder, deviceRow, prefs] = await Promise.all([
           req(tx.objectStore('tasks').get(taskId)),
           req(tx.objectStore('reminders').get(reminderId)),
+          req(tx.objectStore('meta').get('device')),
           hasPrefs ? req(tx.objectStore('userPrefs').get('me')) : Promise.resolve(undefined),
         ])
-        return { task, reminder, prefs }
+        const deviceId = deviceRow && typeof deviceRow.value === 'string' ? deviceRow.value.trim() : ''
+        return { task, reminder, deviceId, prefs }
       } finally {
         db.close()
       }
@@ -543,6 +546,15 @@
         await self.registration.showNotification('OpenTodo', { body: (await storedText()).generic, icon: '/pwa-192.png' })
         return
       }
+      const { task, reminder, deviceId, prefs } = await readLocal(data.reminderId, data.taskId)
+      // P0-3: enforce device-scoped reminders ("仅此设备") strictly in the worker too:
+      // if target device is specified and does not match this browser's deviceId (or
+      // local deviceId is unknown), suppress silently with zero display & zero body.
+      const onlyDevice =
+        (typeof data.onlyDevice === 'string' && data.onlyDevice.trim()) ||
+        (reminder && typeof reminder.only_device === 'string' && reminder.only_device.trim()) ||
+        ''
+      if (onlyDevice && (!deviceId || deviceId !== onlyDevice)) return
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const focused = windows.find((c) => c.focused || c.visibilityState === 'visible')
       if (focused) {
@@ -551,7 +563,6 @@
         return
       }
       await updateBadge()
-      const { task, reminder, prefs } = await readLocal(data.reminderId, data.taskId)
       // Local state may be fresher than the server's (completed or dismissed offline).
       if (task && (task.completed_at || task.deleted_at)) return
       if (reminder && (reminder.deleted_at || (reminder.dismissed_at != null && reminder.dismissed_at >= data.fireAt))) return

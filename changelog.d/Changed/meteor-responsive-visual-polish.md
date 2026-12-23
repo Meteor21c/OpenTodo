@@ -1,0 +1,1 @@
+**Give everyday Meteor screens more room.** Today keeps completion and a more menu on each editable row, the phone month grid can compact around the selected week, and capture puts the shared destination and review summaries first.

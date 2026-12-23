@@ -1,6 +1,7 @@
 import * as words from './messages'
 import * as smart from './smartMessages'
 import { useMemo, useRef, useState, type CSSProperties, type TouchEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { openAssistantWith, useAssistantStatus } from '../../lib/assistantStatus'
 import { addDaysISO } from '../../lib/dates'
 import { useAgenda, useAgendaPanel } from './useAgenda'
@@ -11,6 +12,7 @@ import {
   horizon, relativeDay, useAgendaReminders, weekDays, weekNames, type AgendaRow,
 } from '../../lib/meteorAgenda'
 import { hasLinkedDependents, readScheduleLink } from '../../lib/meteorLinks'
+import { formatRecurrenceChinese } from '../../lib/meteorRecurrence'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import { focusMeteorInput, meteorSelection, meteorTarget } from '../../lib/meteorRequest'
 import { requestConfirmDelete, requestMoveToWaitlist } from '../../lib/meteorTaskActions'
@@ -28,7 +30,7 @@ import { useOnline } from '../../lib/online'
 import { canEditTask } from '../../lib/sharing'
 import { useMinuteNow } from '../../lib/timeEntries'
 import type { Reminder, Task, User } from '../../lib/types'
-import { Icon } from '../../ui'
+import { Icon, Menu, MenuItem, MenuSeparator } from '../../ui'
 import { act } from '../actionError'
 import { showBulkToast } from '../bulk/toastStore'
 import { openTaskPanel } from '../panel'
@@ -41,6 +43,7 @@ import { SchedulePrefsSheet } from './SchedulePrefsSheet'
 import { YearMonthPicker } from './YearMonthPicker'
 import { pickYearMonth } from './yearMonthCopy'
 import './desktop.css'
+import './meteorTodayPolish.css'
 
 type Props = { user: User; onMenu: () => void; onSearch: () => void; desktop: boolean }
 
@@ -117,13 +120,18 @@ function Row({
   onSupplement?: (task: Task) => void
   onReschedule?: (task: Task) => void
 }) {
-  const { task, date, time, late, deadline } = row
-  const done = !!task.completed_at
+  const { task, date, time, late, deadline, projected } = row
+  const done = !!task.completed_at && !projected
+  const canAct = !projected && editable
+  const canSupplement = !done && onSupplement
+  const canReschedule = !done && linked && onReschedule
+  const canMoveToWaitlist = !done && !!task.due
+  const canPlanToday = planToday && !task.due && !task.start
   const dayText = date && (late || showDate) ? compactDate(date) : ''
   const link = readScheduleLink(task)
   const waitingText = (task.waiting_for ?? '').trim()
-  return <div className={'mt-row' + (done ? ' is-done' : '')} style={{ '--category': categoryColor(label) } as CSSProperties}>
-    <button className="mt-item" onClick={() => openTaskPanel(task.id)}>
+  return <div className={'mt-row' + (done ? ' is-done' : '') + (projected ? ' is-projected' : '')} style={{ '--category': categoryColor(label) } as CSSProperties}>
+    <button type="button" className="mt-item" onClick={() => openTaskPanel(task.id)}>
       <span className={'mt-time' + (late ? ' mt-late' : '')}>
         {time || (deadline ? '截止' : date ? '全天' : '待定')}
         {dayText && <small>{dayText}</small>}
@@ -132,9 +140,10 @@ function Row({
       <span className="mt-words"><strong>{task.title}</strong>
         <span className="mt-meta">
           {label && <span className="mt-tag">{label}</span>}
+          {task.recurrence && <span className="mt-mini"><Icon name="repeat" size={12} />{formatRecurrenceChinese(task.recurrence)}</span>}
           {task.deadline && !deadline && <span className="mt-due-label">{compactDate(task.deadline)} 截止</span>}
           {late && <span className="mt-late">{words.overdue}</span>}
-          {reminder && <>{label && <em>·</em>}<span className={'mt-mini' + (reminder.urgent ? ' mt-urgent' : '')}>
+          {reminder && !projected && <>{label && <em>·</em>}<span className={'mt-mini' + (reminder.urgent ? ' mt-urgent' : '')}>
             <Icon name={reminder.urgent ? 'alarm-clock' : 'bell'} size={13} />{fireLabel(reminder, date, zone)}
           </span></>}
           {link.fixed && <span className="mt-mini mt-due-label"><Icon name="lock" size={12} />{smart.fixedTag}</span>}
@@ -144,33 +153,30 @@ function Row({
         </span>
       </span>
     </button>
-    {planToday && editable && !task.due && !task.start && <button className="mt-plan" onClick={() => act(setDueWithUndo(task.id, { date: planToday }))}>{words.planToday}</button>}
-    {!done && editable && linked && onReschedule && (
-      <button type="button" className="mt-row-act" aria-label={smart.rescheduleAria(task.title)} onClick={() => onReschedule(task)}>
-        <Icon name="waypoints" size={15} />
+    {canAct && <Menu kind="menu" label={'更多操作 · ' + task.title} title={task.title} tip="更多操作"
+      triggerClassName="mt-row-act mt-day-menu" trigger={<Icon name="ellipsis" size={18} />}>
+      {close => <>
+        {canPlanToday && <MenuItem icon="calendar-days" label={words.planToday}
+          onSelect={() => act(setDueWithUndo(task.id, { date: planToday }))} />}
+        {canReschedule && <MenuItem icon="waypoints" label={smart.rescheduleAction} onSelect={() => canReschedule(task)} />}
+        {canSupplement && <MenuItem icon="message-circle" label={smart.supplementAction} keepOpen onSelect={() => {
+          // The phone menu makes the editor inert until the sheet is closed.
+          flushSync(close)
+          canSupplement(task)
+        }} />}
+        {canMoveToWaitlist && <MenuItem icon="inbox" label={actionDialogCopy.moveWaitBtnLabel}
+          onSelect={() => requestMoveToWaitlist({ id: task.id, title: task.title, currentWaitGroup: task.wait_group })} />}
+        {(canPlanToday || canReschedule || canSupplement || canMoveToWaitlist) && <MenuSeparator />}
+        <MenuItem icon="trash-2" label={actionDialogCopy.deleteConfirm} danger
+          onSelect={() => requestConfirmDelete({ id: task.id, title: task.title, shared })} />
+      </>}
+    </Menu>}
+    {!projected && (
+      <button type="button" className="mt-toggle" aria-label={(done ? '恢复 ' : '完成 ') + task.title} aria-pressed={done}
+        disabled={!editable} onClick={() => act(completeWithUndo(task.id, !done))}>
+        <span>{done && <Icon name="check" size={15} />}</span>
       </button>
     )}
-    {!done && editable && onSupplement && (
-      <button type="button" className="mt-row-act" aria-label={smart.supplementAria(task.title)} onClick={() => onSupplement(task)}>
-        <Icon name="message-circle" size={15} />
-      </button>
-    )}
-    {!done && editable && !!task.due && (
-      <button type="button" className="mt-row-act" aria-label={actionDialogCopy.moveWaitBtnAria(task.title)}
-        onClick={() => requestMoveToWaitlist({ id: task.id, title: task.title, currentWaitGroup: task.wait_group })}>
-        <Icon name="inbox" size={15} />
-      </button>
-    )}
-    {editable && (
-      <button type="button" className="mt-row-act is-danger" aria-label={actionDialogCopy.deleteBtnAria(task.title)}
-        onClick={() => requestConfirmDelete({ id: task.id, title: task.title, shared })}>
-        <Icon name="trash-2" size={15} />
-      </button>
-    )}
-    <button className="mt-toggle" aria-label={(done ? '恢复 ' : '完成 ') + task.title} aria-pressed={done}
-      disabled={!editable} onClick={() => act(completeWithUndo(task.id, !done))}>
-      <span>{done && <Icon name="check" size={15} />}</span>
-    </button>
   </div>
 }
 
@@ -217,9 +223,13 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
     [ahead, memberships, personal, visible, deferrals, meteorPrefs, today, now, zone],
   )
   const count = upcoming.length + deadlines.length
-  const summary = !loaded ? words.loadingAgenda : !open.length && day === today && count ?
-    '今天没有待办，未来七天有 ' + count + ' 项安排。' + (deadlines.length ? '其中 ' + deadlines.length + ' 项临近截止。' : '') :
-    daySummary(open, next, day, today, zone, now)
+  const overdue = day === today ? open.filter(item => item.late).length : 0
+  let summary = daySummary(open, next, day, today, zone, now)
+  if (!loaded) summary = words.loadingAgenda
+  else if (overdue) summary = `今天 ${open.length - overdue} 项，另有 ${overdue} 项逾期。`
+  else if (!open.length && day === today && count) {
+    summary = `今天没有待办，未来七天有 ${count} 项安排。` + (deadlines.length ? `其中 ${deadlines.length} 项临近截止。` : '')
+  }
   const rows = completed ? done : open
   const later = [{ entries: deadlines, title: '临近截止' }, { entries: upcoming, title: '未来七天' }]
   function choose(date: string) {
@@ -236,7 +246,7 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
     const editable = !!memberships && canEditTask(item.task, memberships)
     const shared = !!(item.task.project_id && memberships?.has(item.task.project_id))
     const linked = !!memberships && hasLinkedDependents(item.task.id, visible, memberships)
-    return <Row key={item.task.id} row={item} zone={zone} planToday={plan ? today : undefined}
+    return <Row key={item.projected ? `${item.task.id}@${item.date}` : item.task.id} row={item} zone={zone} planToday={plan ? today : undefined}
       place={shownLocation(item.task, placeMap)} showDate={item.date !== day} reminder={completed ? undefined : next.get(item.task.id)}
       editable={editable}
       shared={shared}
@@ -245,7 +255,7 @@ export default function Day({ user, desktop, onMenu, onSearch }: Props) {
       onReschedule={setRescheduleAnchor}
       label={item.task.labels.map(id => labelNames.get(id)).filter(Boolean).join(' / ')} />
   }
-  return <div ref={home} className={'meteor-ui mt-page' + (desktop ? ' mt-desktop' : '')}
+  return <div ref={home} className={'meteor-ui mt-page mt-day' + (desktop ? ' mt-desktop' : '')}
     data-meteor-mode={theme.mode} style={meteorStyle(theme)} data-testid="meteor-day">
     <Masthead title={relativeDay(day, today)} sky={theme.sky} desktop={desktop} onMenu={onMenu} onSearch={onSearch}
       today={day === today ? undefined : () => choose(today)}

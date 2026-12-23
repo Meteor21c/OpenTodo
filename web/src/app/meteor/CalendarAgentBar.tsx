@@ -9,13 +9,14 @@ import { useCalendarLiveTasks } from '../../lib/allWorkspaces'
 import { composing } from '../../lib/composeKey'
 import { addDaysISO, logicalToday, viewerZone } from '../../lib/dates'
 import { useLivePlaces } from '../../lib/locations'
-import { useLabels, useMembershipMap, useProjectsLoaded } from '../../lib/localData'
+import { useLabels, useMembershipMap, useProjectsLoaded, useWorkspaceStateLoaded } from '../../lib/localData'
 import { compactDate, dayIndex, weekNames } from '../../lib/meteorAgenda'
 import {
   buildDirectQuickWorkflow,
   buildGroupedCalendarSelection,
   clearCalendarSelection,
   executeCalendarWorkflow,
+  formatProjectScopeLabel,
   meteorCalendarSelection,
   planCalendarAgentRequest,
   rollbackCalendarWorkflow,
@@ -30,6 +31,8 @@ import {
 import { captureError, saveCapture } from '../../lib/meteorCapture'
 import { inferLocationContext, type InferredLocationContext } from '../../lib/meteorLocations'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
+import { formatRecurrenceChinese } from '../../lib/meteorRecurrence'
+import { reviewKey } from '../../lib/meteorReview'
 import { useNoteRows } from '../../lib/noteRows'
 import { isReusable } from '../../lib/reusable'
 import { canEditTask } from '../../lib/sharing'
@@ -37,10 +40,15 @@ import type { Label, Membership, Project, Task, User } from '../../lib/types'
 import type { CaptureTask } from '../../meteor/parse'
 import { Button, DESKTOP_HEADER_QUERY, Icon, Input, Select, Tooltip, useMediaQuery } from '../../ui'
 import { showBulkToast } from '../bulk/toastStore'
-import { navigate, type Route } from '../router'
-import { connectionRoute } from './connection'
+import type { Route } from '../router'
+import BatchRecurrenceBar from './BatchRecurrenceBar'
+import { CaptureConnectionAction } from './CaptureConnectionAction'
+import { markMeteorWorkDirty } from './dirtyGuard'
 import DraftLocationBar from './DraftLocationBar'
+import { photoVaultKey, readPhotoVault, writePhotoVaultText } from './meteorPhotoVault'
+import { MeteorPhotoStrip, useMeteorPhotos } from './MeteorPhotoStrip'
 import { calendarUpgradeCopy } from './r25Copy'
+import { r31Copy } from './r31Copy'
 import { refreshCaptureAccess, useCaptureAccess } from './useCaptureAccess'
 
 function formatDayHeading(iso: string): string {
@@ -93,6 +101,13 @@ function SelectionSummaryBar({
       : calendarUpgradeCopy.selectionSummary(resolved.totalDays, resolved.totalTasks)
   const canExpandGroups = !phone || resolved.groups.length > 1 || selection.selectedTaskIds.length > 0
 
+  const wsState = useWorkspaceStateLoaded()
+  const workspaceNames = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const w of wsState?.list ?? []) map.set(w.id, w.name)
+    return map
+  }, [wsState])
+
   function triggerQuick(kind: 'set_project' | 'set_labels' | 'shift_plus_1' | 'move_waitlist', param?: string) {
     const wf = buildDirectQuickWorkflow(
       kind,
@@ -103,6 +118,7 @@ function SelectionSummaryBar({
       memberships,
       zone,
       param,
+      { workspaceNames },
     )
     setQuickKind(null)
     if (wf) onPreviewWorkflow(wf)
@@ -197,8 +213,8 @@ function SelectionSummaryBar({
             <option value="">{calendarUpgradeCopy.chooseTargetProject}</option>
             <option value="__clear__">{calendarUpgradeCopy.clearProjectOption}</option>
             {writableProjects.map((p) => (
-              <option key={p.id} value={p.name}>
-                {memberships.has(p.id) ? '共享 · ' : ''}{p.name}
+              <option key={p.id} value={p.id}>
+                {formatProjectScopeLabel(p, memberships, workspaceNames)}
               </option>
             ))}
           </Select>
@@ -419,6 +435,7 @@ function CreateCard({
   locationContext,
   busy,
   onChangeDraft,
+  onReviseAll,
   onConfirm,
   onCancel,
 }: {
@@ -426,6 +443,7 @@ function CreateCard({
   locationContext: InferredLocationContext
   busy: boolean
   onChangeDraft: (index: number, patch: Partial<CaptureTask>) => void
+  onReviseAll: (next: CaptureTask[]) => void
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -433,12 +451,13 @@ function CreateCard({
   return (
     <div className="mt-agent-card" data-testid="meteor-calendar-create-card">
       <div className="mt-agent-card-head">
-        <strong>{calendarUpgradeCopy.createTitle}</strong>
+        <strong>{calendarUpgradeCopy.createTitle}（{drafts.length}）</strong>
         <button type="button" className="mt-agent-close" aria-label={calendarUpgradeCopy.closeCardAria} onClick={onCancel}>
           <Icon name="x" size={15} />
         </button>
       </div>
-      <div className="space-y-2.5">
+      <BatchRecurrenceBar tasks={drafts} busy={busy} onRevise={onReviseAll} />
+      <div className="mt-agent-create-list space-y-2.5">
         {drafts.map((d, idx) => {
           const [date = '', time = ''] = d.due.split('T')
           return (
@@ -465,6 +484,24 @@ function CreateCard({
                   className="ui-input w-28"
                 />
               </div>
+              {(d.recurrence || d.reminderMinutes !== null) && (
+                <div className="mt-chip-row">
+                  {d.weekParity === 'odd' && <span className="mt-tag mt-parity-odd">{r31Copy.parityBadge.odd}</span>}
+                  {d.weekParity === 'even' && <span className="mt-tag mt-parity-even">{r31Copy.parityBadge.even}</span>}
+                  {d.recurrence && (
+                    <span className="mt-agent-rec-badge">
+                      <Icon name="repeat" size={12} />
+                      {formatRecurrenceChinese(d.recurrence)}
+                    </span>
+                  )}
+                  {d.reminderMinutes !== null && (
+                    <span className="mt-agent-rec-badge">
+                      <Icon name={d.urgent ? 'alarm-clock' : 'bell'} size={12} />
+                      {r31Copy.relativeLeadShort(d.reminderMinutes)}
+                    </span>
+                  )}
+                </div>
+              )}
               <DraftLocationBar
                 task={d}
                 locationContext={locationContext}
@@ -565,10 +602,202 @@ function AgentOutcomeCards({
       onChangeDraft={(idx, patch) =>
         setOutcome((cur) => (cur?.mode === 'create' ? { ...cur, drafts: cur.drafts.map((d, i) => (i === idx ? { ...d, ...patch } : d)) } : cur))
       }
+      onReviseAll={(next) =>
+        setOutcome((cur) => (cur?.mode === 'create' ? { ...cur, drafts: next } : cur))
+      }
       onConfirm={() => onConfirmCreate()}
       onCancel={() => setOutcome(null)}
     />
   )
+}
+
+function AgentComposeBox({
+  text,
+  setText,
+  placeholder,
+  busy,
+  photoCount,
+  onAddPhotos,
+  onSubmit,
+}: {
+  text: string
+  setText: (v: string) => void
+  placeholder: string
+  busy: boolean
+  photoCount: number
+  onAddPhotos: (files: File[]) => void
+  onSubmit: () => void
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  return (
+    <div
+      className="mt-compose"
+      data-busy={busy || undefined}
+      onDragOver={(e) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => {
+        if (busy) return
+        const dropped = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name))
+        if (dropped.length) { e.preventDefault(); onAddPhotos(dropped) }
+      }}
+    >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        data-testid="meteor-agent-photo-input"
+        onChange={(e) => {
+          const list = [...(e.target.files ?? [])]
+          e.target.value = ''
+          if (list.length) onAddPhotos(list)
+        }}
+      />
+      <Tooltip label={r31Copy.attachPhotoBtn} side="top">
+        <button
+          type="button"
+          className={'mt-entry-plus' + (photoCount > 0 ? ' is-has-photo' : '')}
+          aria-label={r31Copy.attachPhotoBtn}
+          data-testid="meteor-agent-photo-btn"
+          disabled={busy}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <Icon name="image" size={18} />
+        </button>
+      </Tooltip>
+      <textarea
+        data-meteor-input=""
+        aria-label={placeholder}
+        rows={1}
+        enterKeyHint="send"
+        placeholder={placeholder}
+        value={text}
+        readOnly={busy}
+        onPaste={(e) => {
+          if (busy) return
+          const pasted = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+          if (pasted.length) { e.preventDefault(); onAddPhotos(pasted) }
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (composing(e)) return
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault()
+            onSubmit()
+          }
+        }}
+      />
+      <Tooltip label={calendarUpgradeCopy.agentSubmitAria} side="top">
+        <button
+          type="button"
+          className="mt-cta"
+          disabled={(!text.trim() && photoCount === 0) || busy}
+          aria-label={calendarUpgradeCopy.agentSubmitAria}
+          onClick={onSubmit}
+        >
+          <Icon name={text.trim() || photoCount > 0 ? 'arrow-up' : 'sparkles'} size={19} />
+        </button>
+      </Tooltip>
+    </div>
+  )
+}
+
+function AgentEntryFooter({
+  access,
+  useAI,
+  busy,
+  photoCount,
+  selectedCount,
+  totalTaskCount,
+  selectedOnly,
+  omitNotesAndLocation,
+  onChangeSelectedOnly,
+  onChangeOmitNotes,
+}: {
+  access: ReturnType<typeof useCaptureAccess>
+  useAI: boolean
+  busy: boolean
+  photoCount: number
+  selectedCount: number
+  totalTaskCount: number
+  selectedOnly: boolean
+  omitNotesAndLocation: boolean
+  onChangeSelectedOnly: (next: boolean) => void
+  onChangeOmitNotes: (next: boolean) => void
+}) {
+  return (
+    <div className="mt-entry-info">
+      <div className="mt-entry-mode">
+        {access.access === 'connect' || access.access === 'check' ? (
+          <CaptureConnectionAction check={access.access === 'check'} description={access.label} />
+        ) : (
+          <button
+            type="button"
+            className="mt-ai-toggle"
+            role="switch"
+            aria-checked={useAI}
+            aria-label={words.ai}
+            disabled={!access.available || busy}
+            onClick={() => {
+              if (!access.available || busy) return
+              access.choose(useAI ? 'local' : 'ai')
+            }}
+          >
+            <Icon name="sparkles" size={15} />
+            {words.ai}
+            <span className="mt-switch" />
+          </button>
+        )}
+      </div>
+      <div className="mt-entry-hint">
+        {useAI ? (
+          <details className="inline-block" data-testid="meteor-agent-ai-context">
+            <summary className="cursor-pointer">
+              {calendarUpgradeCopy.agentContextSummary(photoCount, selectedOnly ? selectedCount : Math.min(80, selectedCount || totalTaskCount))}
+            </summary>
+            <div className="mt-1 flex flex-wrap gap-3 text-meta">
+              <label className="inline-flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={selectedOnly}
+                  onChange={(e) => onChangeSelectedOnly(e.target.checked)}
+                />
+                <span>{calendarUpgradeCopy.agentContextSelectedOnly}</span>
+              </label>
+              <label className="inline-flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  checked={omitNotesAndLocation}
+                  onChange={(e) => onChangeOmitNotes(e.target.checked)}
+                />
+                <span>{calendarUpgradeCopy.agentContextOmitNotes}</span>
+              </label>
+            </div>
+          </details>
+        ) : (
+          calendarUpgradeCopy.agentFooterHint
+        )}
+      </div>
+    </div>
+  )
+}
+
+function useAgentVaultAndDirty(vaultKey: string, hasOutcomeOrBusy: boolean) {
+  const [text, setTextState] = useState(() => readPhotoVault(vaultKey)?.text ?? '')
+  const setText = (next: string) => {
+    setTextState(next)
+    writePhotoVaultText(vaultKey, next)
+  }
+  useEffect(() => {
+    const saved = readPhotoVault(vaultKey)
+    setTextState(saved ? saved.text : '')
+  }, [vaultKey])
+  const dirty = !!text.trim() || hasOutcomeOrBusy
+  useEffect(() => {
+    markMeteorWorkDirty('calendar-agent', dirty)
+    return () => markMeteorWorkDirty('calendar-agent', false)
+  }, [dirty])
+  return { text, setText }
 }
 
 export default function CalendarAgentBar({ user, route }: { user: User; route: Route }) {
@@ -585,9 +814,18 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   const access = useCaptureAccess(user)
   const zone = viewerZone()
 
-  const [text, setText] = useState('')
+  const wsState = useWorkspaceStateLoaded()
+  const vaultKey = useMemo(
+    () => photoVaultKey(user.id, wsState ? reviewKey(user.id, wsState.current, wsState.all) : user.id, 'calendar-agent'),
+    [user.id, wsState],
+  )
   const [busy, setBusy] = useState(false)
   const [outcome, setOutcome] = useState<CalendarAgentOutcome | null>(null)
+  const [execError, setExecError] = useState('')
+  const [omitNotesAndLocation, setOmitNotesAndLocation] = useState(false)
+  const [selectedOnly, setSelectedOnly] = useState(false)
+  const photoState = useMeteorPhotos(busy, vaultKey)
+  const { text, setText } = useAgentVaultAndDirty(vaultKey, photoState.photos.length > 0 || !!outcome || busy)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => () => abortRef.current?.abort(), [])
@@ -624,13 +862,18 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         : (phone ? calendarUpgradeCopy.agentPlaceholderPhoneIdle : calendarUpgradeCopy.agentPlaceholderIdle)
 
   async function handleSubmit() {
-    if (!text.trim() || busy) return
+    const wireImgs = photoState.toWireImages()
+    if ((!text.trim() && !wireImgs?.length) || busy) return
     const ctrl = new AbortController()
     abortRef.current = ctrl
     setBusy(true)
+    setExecError('')
+    photoState.setPhotoError('')
+    photoState.setImagesUnsupported(false)
     try {
       const res = await planCalendarAgentRequest({
         text: text.trim(),
+        images: wireImgs,
         useAI,
         connection: access.connection,
         zone,
@@ -645,10 +888,17 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         visibleTo: selection.visibleTo,
         autoLocation: meteorPrefs.autoLocation,
         locationContext,
+        omitNotesAndLocation,
+        selectedOnly,
         signal: ctrl.signal,
       })
       if (ctrl.signal.aborted) return
       if (useAI && res.source === 'local') refreshCaptureAccess()
+      if (res.mode === 'answer' && res.imagesUnsupported) {
+        photoState.setImagesUnsupported(true)
+        return
+      }
+      if (res.mode === 'create' || res.mode === 'workflow') photoState.clear()
       setOutcome(res)
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null
@@ -659,11 +909,14 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   async function handleConfirmWorkflow() {
     if (!outcome || outcome.mode !== 'workflow' || busy) return
     setBusy(true)
+    setExecError('')
     try {
       const count = await executeCalendarWorkflow(outcome.workflow, zone)
       setOutcome(null)
       setText('')
       if (count > 0) showBulkToast(calendarUpgradeCopy.workflowExecutedToast(count), null)
+    } catch (err) {
+      setExecError(err instanceof Error ? err.message : '执行失败，已保留原数据，请重新预览后再试。')
     } finally {
       setBusy(false)
     }
@@ -715,6 +968,12 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         </div>
       )}
 
+      {execError && (
+        <p className="mt-late px-2 pb-1" role="alert" data-testid="meteor-calendar-exec-error">
+          {execError}
+        </p>
+      )}
+
       <AgentOutcomeCards
         outcome={outcome}
         setOutcome={setOutcome}
@@ -740,67 +999,38 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         />
       )}
 
-      <div className="mt-compose" data-busy={busy || undefined}>
-        <span className="mt-spark" aria-hidden="true">
-          <Icon name="sparkles" size={18} />
-        </span>
-        <textarea
-          data-meteor-input=""
-          aria-label={placeholder}
-          rows={1}
-          enterKeyHint="send"
-          placeholder={placeholder}
-          value={text}
-          readOnly={busy}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (composing(e)) return
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              void handleSubmit()
-            }
-          }}
-        />
-        <Tooltip label={calendarUpgradeCopy.agentSubmitAria} side="top">
-          <button
-            type="button"
-            className="mt-cta"
-            disabled={!text.trim() || busy}
-            aria-label={calendarUpgradeCopy.agentSubmitAria}
-            onClick={() => void handleSubmit()}
-          >
-            <Icon name={text.trim() ? 'arrow-up' : 'sparkles'} size={19} />
-          </button>
-        </Tooltip>
-      </div>
+      <MeteorPhotoStrip
+        photos={photoState.photos}
+        busy={busy}
+        photoError={photoState.photoError}
+        imagesUnsupported={photoState.imagesUnsupported}
+        needAIWarning={photoState.photos.length > 0 && !useAI}
+        onRemove={photoState.remove}
+        onClearAll={photoState.clear}
+      />
 
-      <div className="mt-entry-info">
-        <div className="mt-entry-mode">
-          <button
-            type="button"
-            className="mt-ai-toggle"
-            role="switch"
-            aria-checked={useAI}
-            aria-label={words.ai}
-            disabled={!access.available || busy}
-            onClick={() => {
-              if (!access.available || busy) return
-              access.choose(useAI ? 'local' : 'ai')
-            }}
-          >
-            <Icon name="sparkles" size={15} />
-            {words.ai}
-            <span className="mt-switch" />
-          </button>
-          {(access.access === 'connect' || access.access === 'check') && (
-            <button type="button" className="mt-connect" onClick={() => navigate(connectionRoute)}>
-              {access.label}
-              <Icon name="chevron-right" size={13} />
-            </button>
-          )}
-        </div>
-        <span className="mt-entry-hint">{calendarUpgradeCopy.agentFooterHint}</span>
-      </div>
+      <AgentComposeBox
+        text={text}
+        setText={setText}
+        placeholder={placeholder}
+        busy={busy}
+        photoCount={photoState.photos.length}
+        onAddPhotos={(files) => void photoState.addFiles(files)}
+        onSubmit={() => void handleSubmit()}
+      />
+
+      <AgentEntryFooter
+        access={access}
+        useAI={useAI}
+        busy={busy}
+        photoCount={photoState.photos.length}
+        selectedCount={resolved.totalTasks}
+        totalTaskCount={allTasks.length}
+        selectedOnly={selectedOnly}
+        omitNotesAndLocation={omitNotesAndLocation}
+        onChangeSelectedOnly={setSelectedOnly}
+        onChangeOmitNotes={setOmitNotesAndLocation}
+      />
     </div>
   )
 }

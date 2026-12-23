@@ -401,7 +401,8 @@ type DueItem struct {
 // dueWindowQuery selects the user's reminders firing in a window that are not
 // deleted, not location reminders and not dismissed for that firing.
 const dueWindowQuery = `
-SELECT f.entity_id, CAST(f.value AS REAL), COALESCE(json_extract(tid.value, '$'), '')
+SELECT f.entity_id, CAST(f.value AS REAL), COALESCE(json_extract(tid.value, '$'), ''),
+  COALESCE((SELECT json_extract(x.value, '$') FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'only_device' AND x.value <> 'null'), '')
 FROM scope_fields f
 JOIN scope_fields tid ON tid.scope_id = f.scope_id AND tid.entity = 'reminder' AND tid.entity_id = f.entity_id AND tid.field = 'task_id'
 WHERE f.scope_id = ? AND f.entity = 'reminder' AND f.field = 'fire_at' AND f.value <> 'null'
@@ -419,11 +420,16 @@ ORDER BY CAST(f.value AS REAL), f.entity_id LIMIT ?`
 // titles and the account is not end-to-end encrypted.
 func (a *Apple) Due(ctx context.Context, d *AppleDevice) ([]DueItem, error) {
 	now := a.now()
-	cands, err := store.AppendRows(ctx, a.db, nil, func(row store.Scanner) (it DueItem, err error) {
+	type appleDueCand struct {
+		DueItem
+		onlyDevice string
+	}
+	cands, err := store.AppendRows(ctx, a.db, nil, func(row store.Scanner) (c appleDueCand, err error) {
 		var fire float64
-		err = row.Scan(&it.ID, &fire, &it.TaskID)
-		it.FireAt = int64(fire)
-		return it, err
+		err = row.Scan(&c.ID, &fire, &c.TaskID, &c.onlyDevice)
+		c.FireAt = int64(fire)
+		c.onlyDevice = strings.TrimSpace(c.onlyDevice)
+		return c, err
 	}, dueWindowQuery, opsync.PersonalScope(d.UserID),
 		float64(now.Add(-DueBefore).UnixMilli()), float64(now.Add(DueAfter).UnixMilli()), maxDueScan)
 	if err != nil {
@@ -437,8 +443,13 @@ func (a *Apple) Due(ctx context.Context, d *AppleDevice) ([]DueItem, error) {
 		}
 		titles = !enc
 	}
+	reqDevice := strings.TrimSpace(d.DeviceID)
 	out := []DueItem{}
-	for _, it := range cands {
+	for _, c := range cands {
+		if c.onlyDevice != "" && (reqDevice == "" || c.onlyDevice != reqDevice) {
+			continue
+		}
+		it := c.DueItem
 		t, err := a.sync.Get(ctx, d.UserID, "task", it.TaskID)
 		if err != nil {
 			return nil, err

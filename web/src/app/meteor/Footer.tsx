@@ -80,7 +80,7 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
       if (button && event.currentTarget.contains(button) && event.currentTarget.querySelector('textarea:focus')) event.preventDefault()
     }}>
       <MeteorCapture key={editor + '/' + protectedAccount} user={user} fromSheet={false} inline
-        scopeKey={key} route={route} manual={manual} active={!!entry} />
+        scopeKey={baseKey} draftKey={key} route={route} manual={manual} active={!!entry} />
     </div>}
     {!hideTabs && <nav className="mt-bottom" aria-label={words.navigation}>
       {destinations.map(([id, title, icon]) => <button className="mt-nav-item" key={id}

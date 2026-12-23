@@ -10,7 +10,7 @@ import { readJSON, writeJSON } from './deviceStorage'
 import { uuid } from './ids'
 import { labelKey, LABEL_PALETTE } from './labels'
 import { makeLocation } from './locations'
-import { readScheduleLink, serializeScheduleLink, wouldAnchorCycle, type ScheduleLink } from './meteorLinks'
+import { effectiveRescheduleDate, readScheduleLink, serializeScheduleLink, wouldAnchorCycle, type ScheduleLink } from './meteorLinks'
 import type { ReviewedDraft } from './meteorMatch'
 import {
   createUrgentPush,
@@ -23,6 +23,7 @@ import {
 } from './meteorReminders'
 import { DEFAULT_WAIT_GROUP } from './meteorWaitlist'
 import { getDeviceId, planNewTasks, type NewTaskInput } from './ops'
+import { parseRule } from './recurrence'
 import { relativeFireAt } from './reminderTime'
 import { isReusable } from './reusable'
 import { seriesDateRefusal } from './seriesDates'
@@ -123,6 +124,10 @@ export function captureError(t: CaptureTask, writeScope?: CaptureWriteScope): st
   if (writeScope?.kind === 'collab' && (!t.projectId || !t.shared)) return '协作入口仅操作共享协作项目，请先为事项选择一个可编辑的共享项目。'
   if (writeScope?.kind === 'project' && t.projectId !== writeScope.projectId) return '当前项目界面仅可向本项目添加事项。'
   if (t.due && !captureDue(t.due, t.zone)) return '请检查日期、时间和时区。'
+  if (t.recurrence?.trim()) {
+    if (!t.due) return '设置重复规则前请先选择首次发生日期。'
+    if (!parseRule(t.recurrence.trim()).ok) return '请检查重复周期规则。'
+  }
   if (t.deadline && (t.deadline.length !== 10 || !captureDue(t.deadline))) return '请检查截止日期。'
   if (t.assigneeId && !t.projectId) return '请先选择共享项目。'
   if (t.locationState === 'pending' && t.locationQuery?.trim()) return '请先确认或关闭识别到的地点后再保存。'
@@ -200,12 +205,31 @@ async function planCaptureCreates(
   if (!readyCreates.length) return { createdIds: [], createChanges: [], createdUrgents: [] }
   const inputs: NewTaskInput[] = readyCreates.map(({ item }) => {
     const t = item.task
+    const due = captureDue(t.due, t.zone)
+    const isRecurring = !!t.recurrence?.trim() && parseRule(t.recurrence.trim()).ok
     const hasAbsolute = typeof t.reminderAt === 'string' && !!t.reminderAt.trim()
+    let reminders: NewTaskInput['reminders'] = []
+    if (isRecurring) {
+      // Repeating tasks MUST store relative offset reminders so notifications/alarms
+      // automatically carry forward to every future occurrence rather than firing once.
+      if (t.reminderMinutes !== null && validOffset(t.reminderMinutes)) {
+        reminders = [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }]
+      } else if (hasAbsolute && due) {
+        const dueMs = relativeFireAt(due, 0)
+        const absMs = parseAbsoluteReminderAt(t.reminderAt!.trim(), t.zone || CAPTURE_ZONE)
+        const lead = dueMs !== null && absMs !== null ? Math.max(0, Math.min(MAX_DEFAULT_OFFSET, Math.round((dueMs - absMs) / 60_000))) : 0
+        reminders = [{ kind: 'offset', minutes: -lead || 0 }]
+      }
+    } else if (!hasAbsolute && t.reminderMinutes !== null) {
+      reminders = [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }]
+    }
     return {
-      title: t.title.trim(), description: t.notes.trim(), due: captureDue(t.due, t.zone),
-      deadline: t.deadline || null, project_id: t.projectId || null, assignee_id: t.assigneeId || null,
+      title: t.title.trim(), description: t.notes.trim(), due,
+      deadline: t.deadline || null,
+      ...(isRecurring ? { recurrence: t.recurrence!.trim() } : {}),
+      project_id: t.projectId || null, assignee_id: t.assigneeId || null,
       labels: labelIds(t),
-      reminders: hasAbsolute || t.reminderMinutes === null ? [] : [{ kind: 'offset', minutes: -t.reminderMinutes || 0 }],
+      reminders,
     }
   })
   const planned = await planNewTasks(inputs, await preferredPlacement())
@@ -225,7 +249,7 @@ async function planCaptureCreates(
       id, title: item.task.title, description: item.task.notes, project_id: item.task.projectId ?? null,
       parent_id: null, priority: 4, due: captureDue(item.task.due, item.task.zone), labels: [],
       position: 0, created_at: now, completed_at: null, deleted_at: null, estimate_minutes: null,
-      recurrence: null, series_id: null, assignee_id: item.task.assigneeId ?? null, section_id: null,
+      recurrence: item.task.recurrence?.trim() || null, series_id: null, assignee_id: item.task.assigneeId ?? null, section_id: null,
       ical_extra: null, blocked_by: [], schedule_link: '', waiting_for: item.task.waitingFor ?? '', _clock: {},
     } as Task)
   })
@@ -306,9 +330,10 @@ async function planCaptureCreates(
     createChanges.push({ ...c, create: true })
   }
 
-  // Append explicit absolute reminders edited/enabled in capture review (works with or without a due date).
+  // Append explicit absolute reminders edited/enabled in capture review for non-repeating tasks.
   readyCreates.forEach(({ item }, pos) => {
     const t = item.task
+    if (t.recurrence?.trim()) return
     if (!t.reminderAt?.trim()) return
     const fireAt = parseAbsoluteReminderAt(t.reminderAt.trim(), t.zone || CAPTURE_ZONE)
     if (fireAt === null) return
@@ -419,7 +444,8 @@ async function planCaptureUpdates(
         const dep = byId.get(row.taskId)
         if (row.kind === 'move' && row.included && row.newDate) {
           if (!dep || dep.deleted_at || dep.completed_at || !isTaskWritableInScope(dep, memberships, writeScope) || !sameDueValue(dep.due, row.storedDue)) continue
-          const effDate = row.weekendPrompt && row.shiftWeekendEarly ? row.weekendPrompt.prevWorkday : row.newDate
+          const effDate = effectiveRescheduleDate(row)
+          if (!effDate) continue
           const depDue = dueFromView(dep.due, { date: effDate, ...(row.oldTime ? { time: row.oldTime } : {}) }, item.reschedulePreview.zone)
           if (dep.recurrence && !dep.series_id && await seriesDateRefusal(dep.id, depDue)) continue
           updateChanges.push({ entity: 'task', entityId: dep.id, patch: { due: depDue } })

@@ -1,0 +1,64 @@
+/* Keep the date strip readable when the darkest theme sits over a bright ridge. */
+.meteor-ui.mt-day .mt-mast:has(.mt-land) .mt-week {
+  border-radius: 14px;
+  background: light-dark(transparent, color-mix(in srgb,var(--plain) 79%,transparent));
+}
+
+.meteor-ui.mt-day .mt-mast:has(.mt-land) .mt-date:not(.sel) small {
+  color: light-dark(var(--soft),var(--fg));
+}
+
+.meteor-ui.mt-day .mt-brief {
+  --orb: 36px;
+  min-height: 64px;
+  padding-block: 10px;
+}
+
+.meteor-ui.mt-day .mt-brief .mt-btxt {
+  gap: 2px;
+}
+
+.meteor-ui.mt-day .mt-brief > .ui-icon {
+  flex-shrink: 0;
+}
+
+/* The masthead art extends beyond its box. Keep the first heading above its fade. */
+.meteor-ui.mt-day .mt-section-top {
+  position: relative;
+}
+
+.meteor-ui.mt-day .mt-day-menu[aria-expanded="true"] {
+  background: var(--tint);
+  color: var(--blue);
+}
+
+.meteor-ui.mt-day .mt-day-menu:focus-visible,
+.meteor-ui.mt-day .mt-row .mt-toggle:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -3px;
+  border-radius: 50%;
+}
+
+@media (min-width:48rem) {
+  .meteor-ui.mt-page.mt-day.mt-desktop .mt-brief {
+    min-height: 60px;
+    padding-block: 10px;
+  }
+
+  .meteor-ui.mt-day.mt-desktop .mt-brief .mt-btxt {
+    flex-flow: row wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+  }
+}
+
+@media (min-width:48rem) and (hover:hover) and (pointer:fine) {
+  .meteor-ui.mt-day .mt-row .mt-day-menu {
+    opacity: .82;
+  }
+
+  .meteor-ui.mt-day .mt-row:is(:hover,:focus-within) .mt-day-menu,
+  .meteor-ui.mt-day .mt-day-menu[aria-expanded="true"] {
+    opacity: 1;
+  }
+}

@@ -3,6 +3,7 @@ package push
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/OpenTodoApp/opentodo/internal/recurrence"
@@ -32,7 +33,8 @@ SELECT f.scope_id, f.entity_id, CAST(f.value AS REAL), COALESCE(json_extract(tid
   COALESCE((SELECT CAST(x.value AS REAL) FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'delivered_at' AND x.value <> 'null'), 0),
   COALESCE((SELECT CAST(x.value AS REAL) FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'dismissed_at' AND x.value <> 'null'), 0),
   COALESCE((SELECT json_extract(x.value, '$') FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'kind'), 'relative'),
-  COALESCE((SELECT CAST(x.value AS REAL) FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'repeat_minutes' AND x.value <> 'null'), 0)
+  COALESCE((SELECT CAST(x.value AS REAL) FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'repeat_minutes' AND x.value <> 'null'), 0),
+  COALESCE((SELECT json_extract(x.value, '$') FROM scope_fields x WHERE x.scope_id = f.scope_id AND x.entity = 'reminder' AND x.entity_id = f.entity_id AND x.field = 'only_device' AND x.value <> 'null'), '')
 FROM scope_fields f
 JOIN scope_fields tid ON tid.scope_id = f.scope_id AND tid.entity = 'reminder' AND tid.entity_id = f.entity_id AND tid.field = 'task_id'
 WHERE f.entity = 'reminder' AND f.field = 'fire_at' AND f.scope_id LIKE 'user:%' AND f.value <> 'null'
@@ -66,9 +68,10 @@ func (s *Service) repeatCandidates(ctx context.Context, nowMs int64) ([]repeatCa
 	out, err := store.AppendRows(ctx, s.db, nil, func(row store.Scanner) (c repeatCandidate, err error) {
 		var scope string
 		var fire, off, del, dis, every float64
-		err = row.Scan(&scope, &c.ID, &fire, &c.TaskID, &off, &del, &dis, &c.kind, &every)
+		err = row.Scan(&scope, &c.ID, &fire, &c.TaskID, &off, &del, &dis, &c.kind, &every, &c.OnlyDevice)
 		c.UserID = scope[len("user:"):]
 		c.FireAt, c.delivered, c.dismissed, c.every = int64(fire), int64(del), int64(dis), int64(every)
+		c.OnlyDevice = strings.TrimSpace(c.OnlyDevice)
 		c.offset = noOffset
 		if off > -1e17 {
 			c.offset = int64(off)

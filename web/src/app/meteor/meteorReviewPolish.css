@@ -1,0 +1,128 @@
+.meteor-ui .mt-review-disclosure > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  color: var(--soft);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+  list-style: none;
+}
+
+.meteor-ui .mt-review-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.meteor-ui .mt-review-disclosure > summary:focus-visible {
+  outline: 2px solid var(--solid);
+  outline-offset: -2px;
+  border-radius: 10px;
+}
+
+.meteor-ui .mt-review-disclosure > summary > span {
+  margin-inline-start: auto;
+  font-size: 12px;
+}
+
+.meteor-ui .mt-review-disclosure[open] > summary > .mt-review-chevron {
+  transform: rotate(90deg);
+}
+
+.meteor-ui .mt-review-source,
+.meteor-ui .mt-review-batch {
+  border: 1px solid var(--hair);
+  border-radius: 13px;
+  background: var(--base);
+}
+
+.meteor-ui .mt-review-source {
+  background: var(--glass);
+}
+
+.meteor-ui .mt-inputbase.mt-review-source {
+  padding-inline-start: 12px;
+}
+
+.meteor-ui .mt-review-source .mt-annotated {
+  padding: 0 12px;
+}
+
+.meteor-ui .mt-review-source .mt-use-example {
+  margin: 0 8px 4px;
+  min-height: 40px;
+}
+
+.meteor-ui .mt-review-batch {
+  margin-bottom: 10px;
+}
+
+.meteor-ui .mt-review-batch .mt-batch-rec {
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--hair);
+  border-radius: 0 0 13px 13px;
+}
+
+.meteor-ui .mt-review-batch .mt-batch-rec-head {
+  display: none;
+}
+
+.meteor-ui .mt-review-settings > summary {
+  border-top: 1px solid var(--hair);
+}
+
+.meteor-ui .mt-review-settings .mt-rem-bar {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.meteor-ui .mt-draft-card .mt-draft-body {
+  gap: 4px;
+  padding-block: 12px;
+}
+
+.meteor-ui .mt-draft-card .mt-draft-title {
+  flex-wrap: wrap;
+  gap: 4px 7px;
+}
+
+.meteor-ui .mt-draft-card :is(.mt-draft-info, .mt-draft-note) > svg {
+  flex: none;
+}
+
+.meteor-ui .mt-review-footer {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+}
+
+.meteor-ui .mt-review-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.meteor-ui .mt-review-actions > .mt-primary {
+  min-width: 0;
+  padding: 5px 12px;
+}
+
+.meteor-ui .mt-review-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 6%, var(--base));
+  overflow-wrap: anywhere;
+}
+
+.meteor-ui .mt-review-error > svg {
+  margin-block-start: 1px;
+  flex: none;
+}

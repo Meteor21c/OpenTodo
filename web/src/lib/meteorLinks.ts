@@ -221,8 +221,16 @@ export interface RescheduleRow {
   ruleLabel: string
   oldDate: string | null
   oldTime: string
+  /** Effective date to write (honors shiftWeekendEarly toggle & downstream recomputation, P1-4). */
   newDate: string | null
+  /** Dependency-computed raw date before any weekend-to-Friday shift (P1-4). */
+  rawDate?: string | null
   newTime: string
+  /** Parent task ID & relative rule metadata for live downstream cascade recomputation (P1-4). */
+  parentTaskId?: string
+  linkOffset?: number
+  linkWorkdays?: boolean
+  deadline?: string | null
   /** Stored due snapshot when preview was calculated, for stale-write protection. */
   storedDue: Due | null
   storedWaiting: string
@@ -238,6 +246,50 @@ export interface RescheduleRow {
   clearWaiting?: boolean
   /** Warning when a new date crosses a fixed deadline or task's own deadline. */
   warning?: string
+}
+
+/** Resolve the exact date a reschedule row will apply, keeping Saturday/Sunday when shiftWeekendEarly is false (P1-4). */
+export function effectiveRescheduleDate(row: RescheduleRow): string | null {
+  if (row.kind === 'move' && row.weekendPrompt) {
+    return row.shiftWeekendEarly ? row.weekendPrompt.prevWorkday : (row.rawDate ?? row.weekendPrompt.date)
+  }
+  return row.newDate
+}
+
+/** Recompute effective dates, downstream dependents, and deadline warnings after a row toggle (P1-4). */
+export function recomputeReschedulePreview(
+  preview: ReschedulePreview,
+  patchFor?: (row: RescheduleRow) => Partial<RescheduleRow> | undefined,
+): ReschedulePreview {
+  const planned = new Map<string, string>()
+  const nextRows: RescheduleRow[] = []
+  for (const orig of preview.rows) {
+    const patched: RescheduleRow = patchFor ? { ...orig, ...patchFor(orig) } : { ...orig }
+    if (patched.kind === 'anchor') {
+      if (patched.newDate) planned.set(patched.taskId, patched.newDate)
+      nextRows.push(patched)
+      continue
+    }
+    if (patched.kind === 'move') {
+      const parentDate = patched.parentTaskId ? planned.get(patched.parentTaskId) : undefined
+      if (parentDate && typeof patched.linkOffset === 'number') {
+        const rel = computeRelativeDate(parentDate, patched.linkOffset, !!patched.linkWorkdays)
+        patched.rawDate = rel.date
+        patched.newDate = rel.date
+        patched.weekendPrompt = rel.landedOnWeekend
+          ? { date: rel.date, weekday: rel.weekday, prevWorkday: rel.prevWorkday }
+          : undefined
+        if (!rel.landedOnWeekend) patched.shiftWeekendEarly = false
+      }
+      const eff = effectiveRescheduleDate(patched)
+      patched.newDate = eff
+      patched.warning = patched.deadline && eff && eff > patched.deadline ? '改期后晚于截止日期 ' + patched.deadline : undefined
+      if (patched.included && eff) planned.set(patched.taskId, eff)
+      else if (patched.oldDate) planned.set(patched.taskId, patched.oldDate)
+    }
+    nextRows.push(patched)
+  }
+  return { ...preview, rows: nextRows }
 }
 
 export interface ReschedulePreview {
@@ -387,7 +439,12 @@ export function computeReschedulePreview(input: ReschedulePreviewInput): Resched
         oldDate,
         oldTime,
         newDate: effectiveDate,
+        rawDate: rel.date,
         newTime: oldTime,
+        parentTaskId: parentId,
+        linkOffset: link.offset,
+        linkWorkdays: !!link.workdays,
+        deadline: t.deadline ?? null,
         storedDue: t.due,
         storedWaiting: t.waiting_for ?? '',
         weekendPrompt: rel.landedOnWeekend ? { date: rel.date, weekday: rel.weekday, prevWorkday: rel.prevWorkday } : undefined,
@@ -484,12 +541,13 @@ export async function applyReschedulePreview(
       changes.push({ entity: 'task', entityId: live.id, patch: { due: preview.newDue } })
       continue
     }
-    if (row.kind === 'move' && row.included && row.newDate) {
+    if (row.kind === 'move' && row.included) {
+      const nextDate = effectiveRescheduleDate(row)
+      if (!nextDate) continue
       if (!live || live.deleted_at || live.completed_at || !canEditTask(live, memberships) || !sameDue(live.due, row.storedDue)) {
         skipped++
         continue
       }
-      const nextDate = row.weekendPrompt && row.shiftWeekendEarly ? row.weekendPrompt.prevWorkday : row.newDate
       const nextDue = dueFromView(live.due, { date: nextDate, ...(row.oldTime ? { time: row.oldTime } : {}) }, preview.zone)
       if (live.recurrence && !live.series_id && await seriesDateRefusal(live.id, nextDue)) {
         skipped++

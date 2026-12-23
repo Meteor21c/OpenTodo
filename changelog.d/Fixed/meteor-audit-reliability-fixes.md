@@ -1,0 +1,1 @@
+**Harden concurrent saves, device-scoped reminders, and collaboration capture.** Merge non-conflicting task edits with conflict prompts, enforce `only_device` across server push and Service Worker delivery, lock Calendar Agent project targets with subtree and reminder rollback, and fix collaboration shared saves and cascading weekend reschedule.

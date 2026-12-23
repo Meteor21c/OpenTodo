@@ -1,0 +1,51 @@
+.meteor-ui.mt-cal-page .mt-cal-grid-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  column-gap: inherit;
+}
+
+.meteor-ui.mt-cal-page .mt-cal-agenda-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .25rem .5rem;
+}
+
+.meteor-ui.mt-cal-page .mt-cal-agenda-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .125rem .375rem;
+}
+
+.meteor-ui.mt-cal-page .mt-cal-grid-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  min-height: 2.75rem;
+  padding-inline: .5rem;
+  margin-inline-end: -.5rem;
+  border-radius: var(--radius-control);
+  color: var(--blue);
+  font-size: .8125rem;
+  font-weight: 560;
+}
+
+.meteor-ui.mt-cal-page .mt-cal-grid-toggle:is(:hover, :focus-visible) {
+  background: var(--tint);
+}
+
+.meteor-ui.mt-cal-page :is(.mt-cal-grid-toggle, .mt-cal-cell.is-phone-cell):focus-visible {
+  outline-color: var(--blue);
+}
+
+.meteor-ui.mt-cal-page .mt-cal-cell.is-agenda-focused:not(.is-day-selected) .mt-cal-day-num {
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+
+.meteor-ui.mt-cal-page .mt-cal-month-stage[data-calendar-density="week"] .mt-cal-cell.is-outside {
+  opacity: 1;
+}

@@ -1,8 +1,10 @@
 import { ApiError, request } from '../lib/api'
-import { instantToLocalDue } from '../lib/dates'
+import { addDaysISO, instantToLocalDue } from '../lib/dates'
 import { encryptionSnapshot } from '../lib/e2ee'
 import { computeRelativeDate, extractLinkHints } from '../lib/meteorLinks'
 import { extractLocalLocation } from '../lib/meteorLocations'
+import { extractLocalChineseRecurrence, type WeekParity } from '../lib/meteorRecurrence'
+import { firstOccurrence, parseRule } from '../lib/recurrence'
 import type { TaskLocation } from '../lib/types'
 import {
   DEFAULT_WAIT_GROUP,
@@ -36,6 +38,10 @@ export interface CaptureTask {
   due: string
   /** A hard calendar deadline is independent of the work session. */
   deadline?: string
+  /** Canonical OpenTodo recurrence rule (e.g. "every monday", "every 2 weeks on wednesday until 2027-01-15"). */
+  recurrence?: string
+  /** Optional timetable week-parity hint for batch odd/even week alignment. */
+  weekParity?: WeekParity
   zone?: string
   /** Set only by a person in this client, never by a model. */
   projectId?: string
@@ -82,6 +88,8 @@ export function validDraft(value: unknown): value is CaptureTask {
   const t = value as Partial<CaptureTask> | null
   return !!t && typeof t.title === 'string' && typeof t.notes === 'string' && typeof t.project === 'string' &&
     typeof t.due === 'string' && (t.deadline === undefined || typeof t.deadline === 'string') &&
+    (t.recurrence === undefined || typeof t.recurrence === 'string') &&
+    (t.weekParity === undefined || t.weekParity === 'all' || t.weekParity === 'odd' || t.weekParity === 'even') &&
     (t.reminderMinutes === null || Number.isInteger(t.reminderMinutes)) && typeof t.urgent === 'boolean' &&
     (t.reminderAt === undefined || typeof t.reminderAt === 'string') &&
     (t.reminderScope === undefined || t.reminderScope === 'device' || t.reminderScope === 'sync') &&
@@ -101,9 +109,16 @@ export function validDraft(value: unknown): value is CaptureTask {
     (t.relatedTaskIds === undefined || (Array.isArray(t.relatedTaskIds) && t.relatedTaskIds.every(x => typeof x === 'string')))
 }
 
+export interface CaptureImage {
+  media_type: string
+  data: string
+}
+
 export interface CaptureOptions {
   connection?: string
   text: string
+  /** Optional client-prepared images (at most 4, memory-only) for vision extraction. */
+  images?: CaptureImage[]
   projects: string[]
   /** Optional personal non-shared project names that capture may suggest without forcing. */
   personalProjects?: string[]
@@ -130,6 +145,8 @@ interface CaptureResult {
   tasks: CaptureTask[]
   source: 'ai' | 'local'
   warning?: string
+  /** True when the selected AI model rejected attached images (HTTP 422 images_unsupported). */
+  imagesUnsupported?: boolean
 }
 
 const dayMs = 86_400_000
@@ -169,7 +186,7 @@ function minutes(match: RegExpMatchArray): number {
   return Math.floor(numeric(match[1]) * factor)
 }
 
-function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selectedDay' | 'zone'>): { rest: string; due: string } {
+function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selectedDay' | 'zone'>): { rest: string; due: string; hasDate: boolean } {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
   let when = today
   let hasDate = false
@@ -177,7 +194,7 @@ function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selecte
   const after = s.match(later)
   if (after && minutes(after) <= 525600) {
     const due = instantToLocalDue(Date.now() + minutes(after) * 60_000, options?.zone ?? 'Asia/Shanghai')
-    return { rest: s.replace(after[0], ''), due: due.date + 'T' + due.time }
+    return { rest: s.replace(after[0], ''), due: due.date + 'T' + due.time, hasDate: true }
   }
   const day = s.match(relative)
   const week = s.match(weekday)
@@ -189,7 +206,7 @@ function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selecte
     when = Date.UTC(year, month, d)
     if (!date[1] && when < today) when = Date.UTC(year + 1, month, d)
     const check = new Date(when)
-    if (check.getUTCMonth() !== month || check.getUTCDate() !== d || year < 1000 || year >= 9999) return { rest: s, due: '' }
+    if (check.getUTCMonth() !== month || check.getUTCDate() !== d || year < 1000 || year >= 9999) return { rest: s, due: '', hasDate: false }
     rest = rest.replace(date[0], '')
     hasDate = true
   } else if (day) {
@@ -226,6 +243,7 @@ function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selecte
       }
     }
   }
+  const hasExplicitDate = hasDate
   const time = rest.match(clock)
   let suffix = ''
   if (time) {
@@ -237,7 +255,7 @@ function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selecte
     if (/下午|傍晚|晚上|夜里|今晚/.test(part) && h < 12) h += 12
     if (part === '中午' && h < 6) h += 12
     if (part === '凌晨' && h === 12) h = 0
-    if (!(h >= 0 && h < 24 && m >= 0 && m < 60)) return { rest: s, due: '' }
+    if (!(h >= 0 && h < 24 && m >= 0 && m < 60)) return { rest: s, due: '', hasDate: false }
     if (!hasDate && options?.selectedDay) {
       when = Date.parse(options.selectedDay + 'T00:00Z')
       hasDate = true
@@ -246,8 +264,8 @@ function parseDate(s: string, now: Date, options?: Pick<CaptureOptions, 'selecte
     suffix = 'T' + String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')
     rest = rest.replace(time[0], '')
   }
-  if (!hasDate && !time) return { rest: s, due: '' }
-  return { rest: clean(rest).replace(/^(?:之前|以前|前(?!往|进|台|后)|当天|的时候要|的时候)/, ''), due: new Date(when).toISOString().slice(0, 10) + suffix }
+  if (!hasDate && !time) return { rest: s, due: '', hasDate: false }
+  return { rest: clean(rest).replace(/^(?:之前|以前|前(?!往|进|台|后)|当天|的时候要|的时候)/, ''), due: new Date(when).toISOString().slice(0, 10) + suffix, hasDate: hasExplicitDate }
 }
 
 const categoryRules: [string, RegExp][] = [
@@ -297,10 +315,47 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
   else if ((!hints.relative && later.test(raw)) || /准时|到时|到点|正点/.test(raw) || ((alarm || raw.includes('提醒')) && reminderMinutes === null)) reminderMinutes = 0
   const main = lead ? raw.replace(lead[0], '') : raw
   const [subject, ...note] = main.split(/(?:[，,\s]*备注(?:是|为)?[：:\s]*)/)
-  const split = splitDeadline(subject, now)
-  const parsed = hints.relative ? { rest: split.subject, due: '' } : parseDate(split.subject, now, options)
+  const todayIso = now.toISOString().slice(0, 10)
+  const localRec = extractLocalChineseRecurrence(subject, todayIso)
+  const subjectForDate = localRec ? localRec.stripped : subject
+  const split = splitDeadline(subjectForDate, now)
+  const parsed = hints.relative
+    ? { rest: split.subject, due: '', hasDate: false }
+    : parseDate(split.subject, now, localRec ? { zone: options.zone } : options)
   const rest = parsed.rest
-  const due = parsed.due || (!split.deadline && !hints.relative && options.selectedDay) || ''
+  let due = parsed.due || (!split.deadline && !hints.relative && options.selectedDay) || ''
+  let recurrence: string | undefined
+  let weekParity: WeekParity | undefined
+  if (localRec) {
+    const tPart = due.includes('T') ? due.slice(11, 16) : ''
+    const initialRule = parseRule(localRec.recurrence)
+    if (initialRule.ok) {
+      let occ: string
+      if (parsed.hasDate && /^\d{4}-\d\d-\d\d/.test(due)) {
+        occ = firstOccurrence(initialRule.rule, due.slice(0, 10))
+      } else {
+        const startDay = options.selectedDay && options.selectedDay >= todayIso ? options.selectedDay : todayIso
+        occ = firstOccurrence(initialRule.rule, startDay)
+        if (tPart && occ === todayIso) {
+          const nowClock = now.toISOString().slice(11, 16)
+          if (tPart <= nowClock) {
+            occ = firstOccurrence(initialRule.rule, addDaysISO(todayIso, 1))
+          }
+        }
+        if (localRec.weekParity === 'even') {
+          occ = addDaysISO(occ, 7)
+        }
+      }
+      due = tPart ? `${occ}T${tPart}` : occ
+      const spanAnchor = localRec.weekParity === 'even' ? addDaysISO(occ, -7) : occ
+      const anchored = extractLocalChineseRecurrence(subject, todayIso, spanAnchor) ?? localRec
+      recurrence = anchored.recurrence
+      weekParity = anchored.weekParity
+    } else {
+      recurrence = localRec.recurrence
+      weekParity = localRec.weekParity
+    }
+  }
   const deadline = split.deadline
   if (due.length === 10 && !lead) reminderMinutes = alarm || raw.includes('提醒') ? 0 : null
   let title = clean(rest)
@@ -335,6 +390,8 @@ function localTask(raw: string, now: Date, options: CaptureOptions): CaptureTask
   return {
     ...(options.zone ? { zone: options.zone } : {}),
     ...(deadline ? { deadline } : {}),
+    ...(recurrence ? { recurrence } : {}),
+    ...(weekParity ? { weekParity } : {}),
     title: finalTitle,
     notes: clean(note.join('，')),
     project: classify(raw, options),
@@ -425,16 +482,27 @@ const errorHints: Record<string, string> = {
   rate_limited: 'AI 请求次数已达上限，已使用本地解析。',
   assistant_busy: 'AI 正在处理另一条输入，已使用本地解析。',
   forbidden: '此账户无权调用服务端模型，已使用本地解析。',
+  images_unsupported: '当前所选模型不支持图片识别，请更换支持识图的模型后重试，或移除图片改用文字输入。',
 }
 
 /** No mutation is made until the user reviews the returned drafts. */
 export async function parseCapture(options: CaptureOptions): Promise<CaptureResult> {
   options.signal?.throwIfAborted()
-  if (!options.text.trim()) return { tasks: [], source: 'local' }
-  if (!options.useAI) return localCapture(options)
+  const hasImages = !!options.images?.length
+  if (!options.text.trim() && !hasImages) return { tasks: [], source: 'local' }
+  if (!options.useAI) {
+    if (hasImages) return { tasks: [], source: 'local', warning: '图片识图需要开启 AI 整理并连接支持识图的流星 API 模型。' }
+    return localCapture(options)
+  }
   const enc = encryptionSnapshot()
-  if (enc.enabled || enc.migration || enc.recordMissing) return localCapture(options, errorHints.encryption_enabled)
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return localCapture(options, '当前离线，已使用本地解析。')
+  if (enc.enabled || enc.migration || enc.recordMissing) {
+    if (hasImages) return { tasks: [], source: 'local', warning: '加密账户无法将图片发送至云端模型，请改用文字本地整理。' }
+    return localCapture(options, errorHints.encryption_enabled)
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (hasImages) return { tasks: [], source: 'local', warning: '当前离线，无法识别图片。请联网后再试或改用文字本地整理。' }
+    return localCapture(options, '当前离线，已使用本地解析。')
+  }
   if (options.text.length > 2000) return localCapture(options, '输入超过 2000 字，已使用本地解析。')
   const { text, autoClassify, defaultMinutes, defaultUrgent, signal } = options
   const projects = autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
@@ -452,19 +520,23 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
       zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
     }
+    if (hasImages) payload.images = options.images
     if (autoLocation) payload.autoLocation = true
     if (autoLocation && options.locationContext) payload.locationContext = options.locationContext
     if (personalProjects.length) payload.personalProjects = personalProjects
     if (candidates?.length) payload.candidates = candidates
-    const data = await request<{ tasks: ServerTask[] }>('POST', '/api/meteor/parse', payload, false, { signal, timeoutMs: 38_000 })
+    const data = await request<{ tasks: ServerTask[] }>('POST', '/api/meteor/parse', payload, false, { signal, timeoutMs: hasImages ? 65_000 : 38_000 })
     signal?.throwIfAborted()
-    if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 20 && data.tasks.every(validDraft)) {
+    if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 60 && data.tasks.every(validDraft)) {
+      const todayWall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai').date
       // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
       const tasks = data.tasks.map(({
-        title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, reminderMinutes, urgent,
+        title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, recurrence, weekParity, reminderMinutes, urgent,
         relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
       }) => {
-        const finalDue = due || (!deadline && !waitingFor && options.selectedDay) || ''
+        const parsedRec = typeof recurrence === 'string' && recurrence.trim() ? parseRule(recurrence.trim()) : null
+        const cleanRec = parsedRec?.ok ? parsedRec.canonical : ''
+        const finalDue = due || (cleanRec && parsedRec?.ok ? firstOccurrence(parsedRec.rule, todayWall) : '') || (!deadline && !waitingFor && options.selectedDay) || ''
         const locQuery = autoLocation && typeof location === 'string' ? location.trim().slice(0, 120) : ''
         const locHint = autoLocation && typeof locationHint === 'string' ? locationHint.trim().slice(0, 64) : ''
         return {
@@ -477,6 +549,8 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
             locationState: 'pending' as const,
           } : {}),
           due: finalDue,
+          ...(cleanRec ? { recurrence: cleanRec } : {}),
+          ...(cleanRec && (weekParity === 'all' || weekParity === 'odd' || weekParity === 'even') ? { weekParity } : {}),
           zone: options.zone, deadline, reminderMinutes, urgent,
           ...(waitingFor ? { waitingFor } : {}),
           ...(fixedDate ? { fixedDate: true } : {}),
@@ -499,7 +573,15 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
     }
   } catch (err) {
     signal?.throwIfAborted()
+    if (err instanceof ApiError && err.code === 'images_unsupported') {
+      return { tasks: [], source: 'ai', imagesUnsupported: true, warning: errorHints.images_unsupported }
+    }
+    if (hasImages) {
+      const hint = err instanceof ApiError && errorHints[err.code] ? errorHints[err.code] : '图片识别暂时失败，请稍后重试或检查所选模型是否支持识图。'
+      return { tasks: [], source: 'ai', warning: hint }
+    }
     if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])
   }
+  if (hasImages) return { tasks: [], source: 'ai', warning: 'AI 未能从图片中识别出有效日程，请换更清晰的截图或补充说明文字后重试。' }
   return localCapture(options, 'AI 暂时无响应，已使用本地解析，请核对日期和提醒。')
 }

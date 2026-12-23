@@ -4,7 +4,7 @@ export const shareCandidates = 'AI 整理时附带最多 5 条本地候选事项
 export const shareCandidatesHint = '仅在开启 AI 整理且非加密账号时，将本地筛出的最多 5 条未完成事项摘要（标题、日期、分类、简短备注，不含成员与内部 ID）附带给已配置模型，以更准确判断重复、更新或关联。加密账号与离线设备始终仅在本机处理。'
 export const shareCandidatesEncrypted = '端到端加密账号始终仅在本机查重与整理，不会发送任何候选事项。'
 export const supplementing = (title: string) => '正在补充 · ' + title
-export const supplementAria = (title: string) => '补充事项 ' + title
+export const supplementAction = '补充事项'
 export const relationLabels = {
   new: '新增',
   duplicate: '疑似重复',
@@ -60,7 +60,7 @@ export const waitingTag = (text: string) => '等待：' + text
 export const fixedTag = '固定截止'
 
 // Phase 2: Relative-date links & cascading reschedule preview.
-export const rescheduleAria = (title: string) => '联动改期 ' + title
+export const rescheduleAction = '联动改期'
 export const rescheduleTitle = '联动改期预览'
 export const rescheduleTargetDate = '调整到新日期'
 export const rescheduleApply = (n: number) => n > 1 ? '确认联动调整 ' + n + ' 项' : '确认调整日期'

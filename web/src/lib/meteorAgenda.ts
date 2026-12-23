@@ -3,6 +3,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
 import { addDaysISO, daysInMonth, instantToLocalDue, localDueOf, logicalDay } from './dates'
+import { rangeProjectionCap } from './meteorRecurrence'
+import { occurrencesInRange } from './occurrences'
 import { isDelivered, isDismissed } from './reminderTime'
 import { inToday, upcomingDate } from './views'
 import type { Reminder, Task } from './types'
@@ -47,26 +49,47 @@ export function setYearMonth(day: string, year: number, month: number) {
 const colors = new Map([['科研', '#497efa'], ['教学', '#9565dc'], ['工作', '#ee8243'], ['学习', '#d6962d'], ['生活', '#18a78e'], ['其他', '#8293ad']])
 export const categoryColor = (tag: string) => colors.get(tag) || '#6686c2'
 
-export type AgendaRow = { task: Task; date: string | null; time: string; late: boolean; deadline: boolean }
+export type AgendaRow = { task: Task; date: string | null; time: string; late: boolean; deadline: boolean; projected?: boolean }
 export function schedule(tasks: readonly Task[], day: string, today: string, zone: string, list: boolean, label?: string) {
   const open: AgendaRow[] = [], done: AgendaRow[] = []
   const marked = new Set<string>()
+  const visibleMonthDates = monthDays(day)
+  const markFrom = visibleMonthDates[0]
+  const markTo = visibleMonthDates[visibleMonthDates.length - 1]
+  const markCap = rangeProjectionCap(markFrom, markTo)
+  const seenOpenOnDay = new Set<string>()
   for (const task of tasks) {
+    if (task.deleted_at || task.skipped) continue
     const due = localDueOf(task.due, zone)
     const date = due?.date ?? upcomingDate(task, today)
     if (!task.completed_at && date) marked.add(date)
     if (task.deadline && !task.completed_at) marked.add(task.deadline)
     if (list && label && !task.labels.includes(label)) continue
+    // Project future dates of active repeating tasks onto the date strip and future-day view.
+    if (!task.completed_at && task.recurrence && !task.series_id && task.due) {
+      const { projections } = occurrencesInRange(task, tasks, today, markFrom, markTo, zone, markCap)
+      for (const proj of projections) {
+        marked.add(proj.date)
+        if (!list && day > today && proj.date === day && date !== day && task.deadline !== day && !seenOpenOnDay.has(task.id)) {
+          seenOpenOnDay.add(task.id)
+          open.push({ task, date: proj.date, time: proj.time ?? due?.time ?? '', late: false, deadline: false, projected: true })
+        }
+      }
+    }
     // Show completed work on its completion day. The list's completed section
     // includes all matching completions, independent of their original due date.
     const completed = task.completed_at ? logicalDay(task.completed_at) : null
     if (!list && (completed ? completed !== day : day === today ? !inToday(task, day) : date !== day && task.deadline !== day)) continue
+    if (!completed && seenOpenOnDay.has(task.id)) continue
     const deadline = !!task.deadline && (!due || (date !== day && task.deadline === day) || (task.deadline < today && task.deadline < due.date))
     const anchor = deadline ? task.deadline ?? null : date
     const late = !completed && !!anchor && anchor < today
     const row = { task, date: anchor, time: deadline ? '' : due?.time || '', late, deadline }
     if (completed) done.push(row)
-    else open.push(row)
+    else {
+      seenOpenOnDay.add(task.id)
+      open.push(row)
+    }
   }
   open.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || (a.time || '24:00').localeCompare(b.time || '24:00') || a.task.position - b.task.position)
   done.sort((a, b) => (b.task.completed_at || 0) - (a.task.completed_at || 0))
@@ -113,11 +136,23 @@ export function daySummary(rows: AgendaRow[], next: Map<string, Reminder>, day: 
 // A task whose only hard date is a deadline deserves an action, even on an
 // empty Today. Never offer to overwrite an existing schedule or duplicate Today.
 export function horizon(tasks: readonly Task[], today: string, zone: string) {
+  const tomorrow = addDaysISO(today, 1)
   const last = addDaysISO(today, 7)
   const deadlines: AgendaRow[] = [], upcoming: AgendaRow[] = []
   for (const task of tasks) {
-    if (task.completed_at || task.deleted_at || task.skipped || inToday(task, today)) continue
+    if (task.completed_at || task.deleted_at || task.skipped) continue
     const due = localDueOf(task.due, zone)
+    if (inToday(task, today)) {
+      // For repeating tasks currently due today, show their next single projected occurrence in the next 7 days.
+      if (task.recurrence && !task.series_id && task.due) {
+        const { projections } = occurrencesInRange(task, tasks, today, tomorrow, last, zone, rangeProjectionCap(tomorrow, last))
+        if (projections.length > 0) {
+          const nextProj = projections[0]
+          upcoming.push({ task, date: nextProj.date, time: nextProj.time ?? due?.time ?? '', deadline: false, late: false, projected: true })
+        }
+      }
+      continue
+    }
     const deadline = task.deadline
     if (deadline && deadline > today && deadline <= last && (!due || deadline < due.date)) {
       deadlines.push({ task, date: deadline, time: '', deadline: true, late: false })

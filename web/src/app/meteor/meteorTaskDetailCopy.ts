@@ -67,6 +67,19 @@ export const taskDetailCopy = {
   removeReminderAria: '删除此提醒',
   extraUrgentLabel: '闹钟',
   extraNormalLabel: '通知',
+  onlyThisDeviceLabel: '仅此设备',
+  onlyOriginDeviceLabel: (name: string) => `仅原设备（${name}）`,
+  moveToThisDeviceBtn: '改为仅此设备',
+  relativeNextPreview: (leadText: string, nextClock: string) =>
+    nextClock ? `每次${leadText}，下次 ${nextClock}` : `每次${leadText}`,
+  relativePostDueError: '重复事项仅支持准时或开始前提醒，不支持设置晚于开始时间的提醒。',
+
+  // Concurrent save conflict banner (P0-1)
+  conflictTitle: '检测到其他端已修改此事项的同一项内容',
+  conflictHint: '未冲突的改动已自动为你保留；请先选择冲突项的处理方式后再保存。',
+  conflictItemLine: (label: string, remoteText: string) => `另一端已将「${label}」改为 ${remoteText}`,
+  conflictUseRemoteBtn: '采用最新值',
+  conflictKeepMineBtn: '保留我的修改',
 
   // Location card
   locationCardTitle: '地点',
@@ -112,6 +125,9 @@ export const taskDetailCopy = {
   actionHistory: '查看修改历史',
   actionDelete: '删除至回收站',
   duplicatedToast: '已复制事项',
+  extraLeadAria: (index: number) => `提醒 ${index} 提前量`,
+  extraCustomMinAria: (index: number) => `提醒 ${index} 自定义分钟`,
+  onlyOriginDeviceKeepHint: (name: string) => `仅原设备（${name}）（修改提醒方式或时间不会改变接收设备）`,
 }
 
 export const meteorSubpageCopy = {

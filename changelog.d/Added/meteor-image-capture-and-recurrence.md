@@ -1,0 +1,1 @@
+**Capture timetables from images and manage odd/even weekly schedules.** Attach up to 4 images in capture or the Calendar Agent, configure repeating schedules and per-occurrence relative reminders in batch, and preserve text and photos if a model refuses image input.

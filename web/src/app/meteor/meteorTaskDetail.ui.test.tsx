@@ -18,13 +18,14 @@ vi.mock('../../lib/sync', async (importOriginal) => ({
   useSyncStatus: () => syncState.synced,
 }))
 
-import { logicalToday, viewerZone } from '../../lib/dates'
+import { addDaysISO, logicalToday, viewerZone } from '../../lib/dates'
 import { db, useDatabase } from '../../lib/db'
 import { setDemo } from '../../lib/demo'
+import { dayIndex, monthDays } from '../../lib/meteorAgenda'
 import { createReview, reviewKey } from '../../lib/meteorReview'
 import { createTask, getDeviceId, resetDeviceId } from '../../lib/ops'
 import type { User } from '../../lib/types'
-import { click, minWidthPx, mockFetch, render, type, waitFor } from '../../ui/test-utils'
+import { click, key, minWidthPx, mockFetch, render, type, waitFor } from '../../ui/test-utils'
 import { resetPanel } from '../panel'
 import { navigate } from '../router'
 import { Shell } from '../Shell'
@@ -267,6 +268,31 @@ describe('Meteor Task Detail drawer, single-level sub-page back & phone calendar
     expect(selBar.classList.contains('is-phone')).toBe(true)
     expect(selBar.textContent).not.toContain('归入项目')
     expect(selBar.textContent).not.toContain('顺延 1 天')
+
+    // Compaction keeps the selected date and in-progress composer input.
+    await type(agentInput, '拟一份会议清单')
+    const toggle = container.querySelector('[data-testid="meteor-calendar-grid-toggle"]')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    await click(toggle)
+    const grid = container.querySelector('[data-testid="meteor-calendar-month-grid"]')!
+    expect(grid.querySelectorAll('[data-cal-day]')).toHaveLength(7)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(grid.querySelector(`[data-cal-day="${today}"]`)?.getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('.mt-cal-phone-agenda')?.textContent).toContain('实验室例会汇报')
+    expect(agentInput.value).toBe('拟一份会议清单')
+
+    const entry = grid.querySelector<HTMLElement>('[tabindex="0"]')!
+    const step = dayIndex(today) < 6 ? 1 : -1
+    const otherDay = addDaysISO(today, step)
+    entry.focus()
+    await key(entry, step === 1 ? 'ArrowRight' : 'ArrowLeft')
+    expect(grid.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
+    expect(document.activeElement?.getAttribute('data-cal-day')).toBe(otherDay)
+    await key(document.activeElement!, 'Enter')
+    await click(toggle)
+    expect(grid.querySelectorAll('[data-cal-day]')).toHaveLength(monthDays(otherDay).length)
+    expect(grid.querySelector(`[data-cal-day="${otherDay}"]`)?.getAttribute('aria-selected')).toBe('true')
+    expect(agentInput.value).toBe('拟一份会议清单')
 
     await unmount()
   })

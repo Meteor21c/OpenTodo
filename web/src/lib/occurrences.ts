@@ -105,7 +105,7 @@ export function nextFree(rule: Rule, due: string | null, today: string, complete
  * after its current one, with the series' time and zone, leaving out its exception
  * dates. `records` are the rows its occurrence records are read from (every task will do).
  */
-export function occurrencesInRange(series: Task, records: readonly Task[], today: string, from: string, to: string, zone?: string): { projections: Projection[]; capped: boolean } {
+export function occurrencesInRange(series: Task, records: readonly Task[], today: string, from: string, to: string, zone?: string, max = MAX_PROJECTIONS): { projections: Projection[]; capped: boolean } {
   const rule = seriesRule(series)
   // A graduated habit projects nothing (habits-home D7).
   if (!rule || !series.due || series.habit_graduated_at != null) return { projections: [], capped: false }
@@ -115,7 +115,7 @@ export function occurrencesInRange(series: Task, records: readonly Task[], today
   // A span series (multi-day-tasks D6): an occurrence due after the range still covers it from its first day.
   const span = spanOf(series)
   const reach = span ? addDaysISO(to, span.length - 1) : to
-  const walk = walkOccurrences(pieceRule(rule, b), base.date, today, b.taken, from, reach, (d) => localDueOf(dueOn(d), zone).date, b.except)
+  const walk = walkOccurrences(pieceRule(rule, b), base.date, today, b.taken, from, reach, (d) => localDueOf(dueOn(d), zone).date, b.except, max)
   const projections = walk.dates.map((date): Projection => {
     const seen = localDueOf(dueOn(date), zone)
     return {

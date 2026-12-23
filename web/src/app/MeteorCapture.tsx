@@ -60,7 +60,12 @@ import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input
 import CaptureCards from './meteor/CaptureCards'
 import DraftLocationBar from './meteor/DraftLocationBar'
 import { resolveInitialReminderAt } from './meteor/DraftReminderBar'
+import { markMeteorWorkDirty } from './meteor/dirtyGuard'
 import { mapsCopy, scopedAiCopy } from './meteor/r25Copy'
+import { photoVaultKey, readPhotoVault, writePhotoVaultText } from './meteor/meteorPhotoVault'
+import { useMeteorPhotos } from './meteor/MeteorPhotoStrip'
+import { r31Copy } from './meteor/r31Copy'
+import RecurrenceRuleEditor from './meteor/RecurrenceRuleEditor'
 import { collabLabels, inlineHints, modeLabels, scopeFullLabels } from './meteor/reminderCopy'
 import { allWaitCategories, DEFAULT_WAIT_GROUP, resolveWaitGroupId } from '../lib/meteorWaitlist'
 import { captureExtraCopy } from './meteor/waitlistCopy'
@@ -174,7 +179,11 @@ function TaskEditor({
   const members = task.projectId && memberships?.get(task.projectId)?.members
   const missing = task.projectId && !available.some(p => p.id === task.projectId)
   const resolved = resolveCaptureReminder(task)
-  const mode: 'none' | 'notify' | 'alarm' = resolved.at === null ? 'none' : task.urgent ? 'alarm' : 'notify'
+  const isRecurring = !!task.recurrence?.trim()
+  const activeLead = task.reminderMinutes ?? 0
+  const mode: 'none' | 'notify' | 'alarm' = isRecurring
+    ? (task.reminderMinutes === null && !task.reminderAt?.trim() ? 'none' : task.urgent ? 'alarm' : 'notify')
+    : (resolved.at === null ? 'none' : task.urgent ? 'alarm' : 'notify')
   const [remDate = '', remTime = ''] = (resolved.at ?? '').split('T')
   const scope: ReminderScope = task.reminderScope ?? reminderScopePref(userId)
   const error = captureError(task, writeScope)
@@ -207,12 +216,21 @@ function TaskEditor({
             return
           }
           const nextMode: ReminderMode = val === 'alarm' ? 'urgent' : 'normal'
-          change({
-            reminderMinutes: null,
-            reminderAt: resolveInitialReminderAt(task, Date.now()),
-            urgent: nextMode === 'urgent',
-            reminderScope: scope,
-          })
+          if (isRecurring) {
+            change({
+              reminderMinutes: task.reminderMinutes ?? 15,
+              reminderAt: undefined,
+              urgent: nextMode === 'urgent',
+              reminderScope: scope,
+            })
+          } else {
+            change({
+              reminderMinutes: null,
+              reminderAt: resolveInitialReminderAt(task, Date.now()),
+              urgent: nextMode === 'urgent',
+              reminderScope: scope,
+            })
+          }
           onSelectMode?.(nextMode)
         }}>
           <option value="none">{modeLabels.none}</option>
@@ -230,7 +248,24 @@ function TaskEditor({
           <option value="device">{scopeFullLabels.device}</option>
         </Select>
       </Field>
-      {mode !== 'none' && <>
+      {mode !== 'none' && (isRecurring ? (
+        <Field label={r31Copy.relativeLeadAria} className="col-span-2 min-w-0">
+          <Select
+            value={r31Copy.relativeLeadPresets.some((p) => p.value === activeLead) ? String(activeLead) : 'custom'}
+            onChange={(e) => {
+              const n = Number(e.target.value)
+              if (Number.isInteger(n) && n >= 0) change({ reminderMinutes: n, reminderAt: undefined })
+            }}
+          >
+            {!r31Copy.relativeLeadPresets.some((p) => p.value === activeLead) && (
+              <option value="custom">{r31Copy.relativeLeadShort(activeLead)}</option>
+            )}
+            {r31Copy.relativeLeadPresets.map((p) => (
+              <option key={p.value} value={String(p.value)}>{p.label}</option>
+            ))}
+          </Select>
+        </Field>
+      ) : <>
         <Field label={inlineHints.reminderDateAria} className="min-w-0">
           <Input type="date" className="min-w-0" value={remDate} onChange={(e) => {
             if (!e.target.value) return
@@ -245,8 +280,22 @@ function TaskEditor({
             change({ reminderMinutes: null, reminderAt: `${remDate || fallbackDate}T${e.target.value}` })
           }} />
         </Field>
-      </>}
+      </>)}
     </div>
+    {date && (
+      <RecurrenceRuleEditor
+        compact
+        value={task.recurrence}
+        dueDate={date}
+        onChange={(nextRec) =>
+          change({
+            recurrence: nextRec ?? undefined,
+            ...(!nextRec ? { weekParity: undefined } : {}),
+            ...(nextRec && task.reminderAt ? { reminderMinutes: task.reminderMinutes ?? 15, reminderAt: undefined } : {}),
+          })
+        }
+      />
+    )}
     {mode !== 'none' && onOpenGuide && (
       <div className="flex items-center justify-between gap-2">
         <ReminderPreview task={task} />
@@ -554,12 +603,66 @@ function useCaptureBusEffects(opts: {
   }, [inline, active, prefill, capture])
 }
 
-export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, route, manual, active = true }: {
+function useCaptureDirtyAndVault(vaultKey: string | undefined, effectiveDraftKey: string | undefined, text: string, hasDraft: boolean) {
+  useEffect(() => {
+    if (vaultKey) writePhotoVaultText(vaultKey, text)
+  }, [vaultKey, text])
+
+  useEffect(() => {
+    const dirtyKey = `capture:${effectiveDraftKey ?? 'modal'}`
+    markMeteorWorkDirty(dirtyKey, hasDraft)
+    return () => markMeteorWorkDirty(dirtyKey, false)
+  }, [effectiveDraftKey, hasDraft])
+}
+
+function resolveTargetDestination(
+  writeScope: CaptureWriteScope,
+  rawTarget: Destination,
+  memberships: ReadonlyMap<string, unknown> | undefined,
+  defaultCollabProject: { id: string } | undefined,
+): Destination {
+  if (writeScope.kind === 'project') {
+    return { ...rawTarget, projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) }
+  }
+  if (writeScope.kind === 'collab' && rawTarget.projectId && !memberships?.has(rawTarget.projectId)) {
+    return { ...rawTarget, projectId: defaultCollabProject?.id, shared: defaultCollabProject ? true : undefined }
+  }
+  return rawTarget
+}
+
+function buildCaptureContextText(opts: {
+  sharedProject: { name: string; memberCount: number } | undefined
+  writeScope: CaptureWriteScope
+  project: { name: string } | undefined
+  target: Destination
+  targetName: string | undefined
+  person: { name?: string; email?: string } | undefined
+  allWorkspaces: boolean
+}): string {
+  const { sharedProject, writeScope, project, target, targetName, person, allWorkspaces } = opts
+  return [
+    !sharedProject && (writeScope.kind === 'collab' ? '仅共享项目' : project?.name),
+    target.targetTaskId ? smart.supplementing(target.targetTaskTitle || words.untitled) : '',
+    !sharedProject && !project && target.projectId && (targetName || smart.unavailableProject),
+    target.assigneeId && (person ? person.name || person.email : smart.memberChanged),
+    target.day, target.label && '#' + target.label,
+    allWorkspaces && !target.projectId && writeScope.kind === 'all' ? smart.defaultWorkspace : '',
+  ].filter(Boolean).join(' · ')
+}
+
+export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, draftKey, route, manual, active = true }: {
   active?: boolean
-  user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; route?: Route; manual?: () => void
+  user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; draftKey?: string; route?: Route; manual?: () => void
 }) {
+  const effectiveDraftKey = draftKey ?? scopeKey
+  const vaultKey = effectiveDraftKey ? photoVaultKey(user.id, effectiveDraftKey, 'capture') : undefined
   const [sheet] = useState(() => fromSheet ? readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet) : null)
-  const [capture] = useState(() => createReview(sheet?.value, user.id, scopeKey))
+  const [capture] = useState(() => {
+    const rev = createReview(sheet?.value, user.id, effectiveDraftKey)
+    const vaulted = readPhotoVault(vaultKey)
+    if (!rev.read().text && vaulted?.text) rev.change({ text: vaulted.text })
+    return rev
+  })
   const { text, preview, editing, error, saving, destination, minimised } = useSyncExternalStore(capture.subscribe, capture.read)
   const setError = (error: string) => capture.change({ error })
   const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
@@ -567,7 +670,9 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const [parsing, setParsing] = useState(false)
   const [reviewedState, setReviewedState] = useState<ReviewedState | null>(null)
   const busy = saving ? 'save' : parsing ? 'parse' : null
-  const hasDraft = !!text.trim() || !!preview || !!busy
+  const photoState = useMeteorPhotos(!!busy, vaultKey)
+  const hasDraft = !!text.trim() || photoState.photos.length > 0 || !!preview || !!busy
+  useCaptureDirtyAndVault(vaultKey, effectiveDraftKey, text, hasDraft)
   const request = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels(), allTasks = useLiveTasks(), places = useLivePlaces(), noteRows = useNoteRows()
@@ -606,13 +711,10 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const contextKey = JSON.stringify(context)
   const [pending, setPending] = useState<{ key: string; value: Destination } | null>(null)
   const rawTarget = text ? destination : pending?.key === contextKey ? pending.value : context
-  const target = useMemo<Destination>(() => (
-    writeScope.kind === 'project'
-      ? { ...rawTarget, projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) }
-      : writeScope.kind === 'collab' && rawTarget.projectId && !memberships?.has(rawTarget.projectId)
-        ? { ...rawTarget, projectId: defaultCollabProject?.id, shared: defaultCollabProject ? true : undefined }
-        : rawTarget
-  ), [writeScope, rawTarget, memberships, defaultCollabProject])
+  const target = useMemo(
+    () => resolveTargetDestination(writeScope, rawTarget, memberships, defaultCollabProject),
+    [writeScope, rawTarget, memberships, defaultCollabProject],
+  )
   const locationContext = useMemo(
     () => inferLocationContext(visibleTasks, places, noteRows, target.day),
     [visibleTasks, places, noteRows, target.day],
@@ -620,16 +722,14 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   useCaptureBusEffects({ inline, active, hasDraft, text, target, contextKey, capture, setPending })
 
   const targetName = target.projectId && projects?.find(p => p.id === target.projectId)?.name
-  const person = target.projectId && memberships?.get(target.projectId)?.members.find(m => m.userId === target.assigneeId)
-  const contextText = [
-    scopeBadge || '',
-    target.targetTaskId ? smart.supplementing(target.targetTaskTitle || words.untitled) : '',
-    !scopeBadge && target.projectId ? (target.shared ? smart.sharedPrefix : '') + (targetName || smart.unavailableProject) :
-      writeScope.kind === 'collab' && target.projectId ? smart.sharedPrefix + (targetName || smart.unavailableProject) : '',
-    target.assigneeId && (person ? person.name || person.email : smart.memberChanged),
-    target.day, target.label && '#' + target.label,
-    state.all && !target.projectId && writeScope.kind === 'all' ? smart.defaultWorkspace : '',
-  ].filter(Boolean).join(' · ')
+  const targetMembership = target.projectId ? memberships?.get(target.projectId) : undefined
+  const person = targetMembership?.members.find(m => m.userId === target.assigneeId)
+  const sharedProject = targetMembership && targetName
+    ? { name: targetName, memberCount: targetMembership.members.length }
+    : undefined
+  const contextText = buildCaptureContextText({
+    sharedProject, writeScope, project, target, targetName: targetName || undefined, person, allWorkspaces: !!state.all,
+  })
   function setText(value: string, selected?: Destination) {
     const next = selected ?? (value ? target : {})
     setPending(!value && selected ? { key: contextKey, value: selected } : null)
@@ -643,7 +743,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     return projects
   }, [projects, memberships, writeScope])
   const targets = useMemo(() => targetChoices(scopedProjects, memberships, options), [scopedProjects, memberships, options])
-  const ready = !!text.trim() && text.length <= 2000 && !busy
+  const ready = (!!text.trim() || photoState.photos.length > 0) && text.length <= 2000 && !busy
   useEffect(() => () => request.current?.abort(), [])
 
   const reviewed = useMemo<ReviewedDraft[]>(() => {
@@ -665,7 +765,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   async function parse(useAI: boolean) {
     if (!ready || (useAI && !canAI) || request.current) return
     const controller = new AbortController()
-    request.current = controller; setParsing(true); setError('')
+    request.current = controller; setParsing(true); setError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
     try {
       const zone = viewerZone()
       const projectHints = prefs.autoClassify && !target.label ? state.all && useAI ? categories : options : []
@@ -681,14 +781,21 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
         ? (useAI && shareCandidates && !encrypted ? toServerLocationContext(locationContext) : { savedPlaces: locationContext.savedPlaces })
         : undefined
       const result = await parseCapture({
-        text: text.trim(), projects: projectHints, personalProjects: personalProjectNames, ...prefs,
+        text: text.trim(), images: photoState.toWireImages(), projects: projectHints, personalProjects: personalProjectNames, ...prefs,
         autoLocation: meteorPrefs.autoLocation, locationContext: locCtxForParse,
         zone, selectedDay: target.day, useAI, connection,
         signal: controller.signal, candidates: shortlist.candidates, categoryRules: meteorPrefs.categoryRules,
       })
       if (controller.signal.aborted) return
       if (useAI && result.source === 'local') refreshCaptureAccess()
-      if (!result.tasks.length) { setError(smart.noTaskFoundError); return }
+      if (result.imagesUnsupported) {
+        photoState.setImagesUnsupported(true)
+        return
+      }
+      if (!result.tasks.length) {
+        setError(result.warning || smart.noTaskFoundError)
+        return
+      }
       const defaultScopePref = reminderScopePref(user.id)
       const mapped = mapParsedTasksForScope(result.tasks, text, target, writeScope, personalList, writableSharedProjects, defaultCollabProject, memberships, defaultScopePref)
       const collabWarn = writeScope.kind === 'collab' && writableSharedProjects.length === 0 ? scopedAiCopy.collabNoSharedWarning : undefined
@@ -697,6 +804,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
         rawText: text.trim(), tasks: visibleTasks, memberships: memberships ?? new Map(), labelNames, zone,
         targetTaskId: target.targetTaskId, weekendDefault: meteorPrefs.weekendDefault, writeScope,
       }, shortlist.refToTaskId)
+      photoState.clear()
       setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId: shortlist.refToTaskId })
       capture.change({ minimised: false, preview: nextPreview })
     } catch {
@@ -764,12 +872,15 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     : !!(target.day || target.projectId || target.label || target.targetTaskId)
 
   if (inline) return <CaptureCards active={active} userId={user.id} text={text} changeText={setText} contextText={contextText}
+    sharedProject={sharedProject} scopeNote={scopeBadge}
     clearContext={() => setText(text, writeScope.kind === 'project' ? { projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) } : {})}
+    photos={photoState.photos} photoError={photoState.photoError} imagesUnsupported={photoState.imagesUnsupported}
+    onAddPhotos={(files) => void photoState.addFiles(files)} onRemovePhoto={photoState.remove} onClearPhotos={photoState.clear}
     manual={manual} access={access} targets={targets}
     canClear={canClearTarget}
     pick={(rest, patch) => setText(rest, { ...target, ...patch, ...(writeScope.kind === 'project' ? { projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) } : {}) })}
     minimised={minimised} setMinimised={minimised => capture.change({ minimised })}
-    discard={() => { setReviewedState(null); capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' }) }}
+    discard={() => { photoState.clear(); setReviewedState(null); capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' }) }}
     editing={editing} setEditing={value => capture.change({ editing: value })}
     ready={ready} busy={busy} error={error} preview={preview} reviewed={reviewed}
     locationContext={locationContext} writeScope={writeScope} placeholderText={placeholderText}

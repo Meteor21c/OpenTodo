@@ -10,6 +10,7 @@ import {
   detectDevicePlatform,
   localAcceptUrgent,
   readDeviceNotifHealth,
+  readStoredPushIncludeContent,
   setDeviceAcceptUrgent,
   setLocalPushEnabledMeta,
   supportsUrgentAlarms,
@@ -30,28 +31,37 @@ const ReminderGuideModal = lazy(() => import('./ReminderGuideModal'))
 type UrgentStatus = 'on' | 'off' | 'web-unsupported'
 
 function computeHealthCopy(notifStatus: DeviceNotifHealth, urgentMissing: boolean, canUrgent: boolean) {
-  const notifMissing = notifStatus === 'off' || notifStatus === 'denied'
-  const headline = notifMissing && urgentMissing
-    ? healthCardCopy.warnTitleBoth
-    : notifStatus === 'denied'
-      ? healthCardCopy.warnTitleDenied
-      : notifMissing
-        ? healthCardCopy.warnTitleNotif
-        : urgentMissing
-          ? healthCardCopy.warnTitleUrgent
-          : canUrgent
-            ? healthCardCopy.readyTitleClient
-            : healthCardCopy.readyTitleWeb
+  // P1-3: unsupported & local-only are NEVER treated as fully ready green!
+  const notifMissing = notifStatus === 'off' || notifStatus === 'denied' || notifStatus === 'unsupported' || notifStatus === 'local-only'
+  const headline = notifStatus === 'unsupported'
+    ? healthCardCopy.warnTitleUnsupported
+    : notifMissing && urgentMissing
+      ? healthCardCopy.warnTitleBoth
+      : notifStatus === 'denied'
+        ? healthCardCopy.warnTitleDenied
+        : notifStatus === 'local-only'
+          ? healthCardCopy.warnTitleLocalOnly
+          : notifMissing
+            ? healthCardCopy.warnTitleNotif
+            : urgentMissing
+              ? healthCardCopy.warnTitleUrgent
+              : canUrgent
+                ? healthCardCopy.readyTitleClient
+                : healthCardCopy.readyTitleWeb
 
-  const riskText = notifMissing && urgentMissing
-    ? healthCardCopy.riskBoth
-    : notifStatus === 'denied'
-      ? healthCardCopy.riskNotifDenied
-      : notifMissing
-        ? (canUrgent ? healthCardCopy.riskNotifClient : healthCardCopy.riskNotifWeb)
-        : urgentMissing
-          ? healthCardCopy.riskUrgentOnly
-          : ''
+  const riskText = notifStatus === 'unsupported'
+    ? healthCardCopy.riskNotifUnsupported
+    : notifMissing && urgentMissing
+      ? healthCardCopy.riskBoth
+      : notifStatus === 'denied'
+        ? healthCardCopy.riskNotifDenied
+        : notifStatus === 'local-only'
+          ? healthCardCopy.riskNotifLocalOnly
+          : notifMissing
+            ? (canUrgent ? healthCardCopy.riskNotifClient : healthCardCopy.riskNotifWeb)
+            : urgentMissing
+              ? healthCardCopy.riskUrgentOnly
+              : ''
 
   return { notifMissing, headline, riskText }
 }
@@ -62,14 +72,18 @@ async function requestDeviceNotifications(
   hasDesktopBridge: boolean,
   openTutorial: () => void,
   refreshStatus: () => Promise<void>,
-): Promise<boolean> {
+): Promise<'enabled' | 'local-only' | 'failed'> {
+  if (notifStatus === 'unsupported') {
+    openTutorial()
+    return 'failed'
+  }
   if (notifStatus === 'denied') {
     if (hasDesktopBridge) {
       await window.meteorDesktop?.publish({ kind: 'notification-settings' }).catch(openTutorial)
     } else {
       openTutorial()
     }
-    return false
+    return 'failed'
   }
   if (inShell) {
     const perm = await setShellNotifications(true)
@@ -81,33 +95,36 @@ async function requestDeviceNotifications(
       } else {
         openTutorial()
       }
-      return false
+      return 'failed'
     }
-    return true
+    return 'enabled'
   }
-  if (typeof Notification === 'undefined') return false
+  if (typeof Notification === 'undefined') {
+    openTutorial()
+    return 'failed'
+  }
+  // P1-3: preserve user's existing includeContent privacy choice instead of forcing true!
+  const includeContent = await readStoredPushIncludeContent()
   if (typeof navigator !== 'undefined' && !!navigator.serviceWorker?.controller) {
     try {
       const { enablePush } = await import('../../lib/push')
-      await enablePush(true)
+      await enablePush(includeContent)
       await refreshStatus()
-      return true
+      return 'enabled'
     } catch {
-      // Fall back to direct browser Notification permission if server VAPID push is off
+      // Do NOT falsely mark push:enabled=true when subscription failed; keep local fallback intact.
     }
   }
-  const perm = await Notification.requestPermission()
-  if (perm === 'granted') {
-    await setLocalPushEnabledMeta(true)
-    await refreshStatus()
-    return true
-  }
+  const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
   await refreshStatus()
+  if (perm === 'granted') {
+    return 'local-only'
+  }
   if (perm === 'denied') {
     showBulkToast(healthCardCopy.notifDeniedToast, null)
     openTutorial()
   }
-  return false
+  return 'failed'
 }
 
 function QuickSwitchesPanel({
@@ -130,8 +147,48 @@ function QuickSwitchesPanel({
   onOpenTutorial: () => void
 }) {
   const notifOn = notifStatus === 'on'
+  const permText = notifStatus === 'unsupported'
+    ? '当前浏览器不支持'
+    : notifStatus === 'denied'
+      ? '已被系统拦截'
+      : notifStatus === 'on' || notifStatus === 'local-only'
+        ? '已允许'
+        : '尚未授权'
+  const channelText = notifStatus === 'on'
+    ? '已就绪'
+    : notifStatus === 'local-only'
+      ? '仅页面打开时本地后备（后台推送未订阅）'
+      : notifStatus === 'unsupported'
+        ? '不可用'
+        : '未开启'
+
+  function sendTestLocal() {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+      showBulkToast(healthCardCopy.testLocalUnsupportedToast, null)
+      return
+    }
+    try {
+      new Notification('流星日程测试提醒', { body: '本机通知权限正常，到点将按此形式弹出。' })
+      showBulkToast(healthCardCopy.testLocalSentToast, null)
+    } catch {
+      showBulkToast(healthCardCopy.testLocalUnsupportedToast, null)
+    }
+  }
+
   return (
     <div className="mt-rem-health-drawer" data-testid="meteor-reminder-quick-drawer">
+      <div className="mt-rem-health-row" data-testid="meteor-health-facts">
+        <div className="mt-rem-health-row-txt">
+          <strong>{healthCardCopy.statusPermLabel}：{permText}</strong>
+          <span>{healthCardCopy.statusChannelLabel}：{channelText}</span>
+        </div>
+        {notifStatus !== 'unsupported' && (
+          <button type="button" className="mt-td-pill-btn" onClick={sendTestLocal}>
+            <Icon name="bell" size={12} />
+            {healthCardCopy.testLocalBtn}
+          </button>
+        )}
+      </div>
       {canUrgent && (
         <div className="mt-rem-health-row">
           <div className="mt-rem-health-row-txt">
@@ -263,14 +320,15 @@ export default function ReminderHealthCard({
     setBusy(true)
     try {
       if (next) {
-        const ok = await requestDeviceNotifications(
+        const res = await requestDeviceNotifications(
           notifStatus,
           inShell,
           hasDesktopBridge,
           () => setShowTutorial(true),
           refreshStatus,
         )
-        if (ok) showBulkToast(healthCardCopy.notifEnabledToast, null)
+        if (res === 'enabled') showBulkToast(healthCardCopy.notifEnabledToast, null)
+        else if (res === 'local-only') showBulkToast(healthCardCopy.notifLocalOnlyToast, null)
       } else if (inShell) {
         await setShellNotifications(false)
         await refreshStatus()
@@ -300,14 +358,15 @@ export default function ReminderHealthCard({
     if (busy) return
     setBusy(true)
     try {
-      const notifOk = notifMissing
+      const notifRes = notifMissing
         ? await requestDeviceNotifications(notifStatus, inShell, hasDesktopBridge, () => setShowTutorial(true), refreshStatus)
-        : true
+        : 'enabled'
       if (urgentMissing && canUrgent) {
         await setDeviceAcceptUrgent(userId, true, { platform, appVersion: release.version })
         if (platform === 'android' && shellHas('urgent-alarms')) allowUrgentAlarms()
       }
-      if (notifOk) showBulkToast(healthCardCopy.bothEnabledToast, null)
+      if (notifRes === 'enabled') showBulkToast(healthCardCopy.bothEnabledToast, null)
+      else if (notifRes === 'local-only') showBulkToast(healthCardCopy.notifLocalOnlyToast, null)
     } finally {
       setBusy(false)
     }
@@ -330,11 +389,13 @@ export default function ReminderHealthCard({
               <em className={notifStatus === 'on' ? 'is-ok' : 'is-off'}>
                 {notifStatus === 'on'
                   ? healthCardCopy.badgeNotifOn
-                  : notifStatus === 'denied'
-                    ? healthCardCopy.badgeNotifDenied
-                    : notifStatus === 'unsupported'
-                      ? healthCardCopy.badgeNotifUnsupported
-                      : healthCardCopy.badgeNotifOff}
+                  : notifStatus === 'local-only'
+                    ? healthCardCopy.badgeNotifLocalOnly
+                    : notifStatus === 'denied'
+                      ? healthCardCopy.badgeNotifDenied
+                      : notifStatus === 'unsupported'
+                        ? healthCardCopy.badgeNotifUnsupported
+                        : healthCardCopy.badgeNotifOff}
               </em>
               <em className={urgentStatus === 'on' ? 'is-ok' : urgentStatus === 'off' ? 'is-off' : 'is-neutral'}>
                 {urgentStatus === 'on'
@@ -358,7 +419,13 @@ export default function ReminderHealthCard({
             </button>
           ) : notifMissing ? (
             <button type="button" disabled={busy} data-testid="meteor-health-enable-notif" className="mt-rem-health-cta" onClick={() => void toggleNotif(true)}>
-              {notifStatus === 'denied' ? healthCardCopy.fixPermissionBtn : healthCardCopy.enableNotifBtn}
+              {notifStatus === 'unsupported'
+                ? healthCardCopy.installGuideBtn
+                : notifStatus === 'denied'
+                  ? healthCardCopy.fixPermissionBtn
+                  : notifStatus === 'local-only'
+                    ? healthCardCopy.retryPushBtn
+                    : healthCardCopy.enableNotifBtn}
             </button>
           ) : null}
 

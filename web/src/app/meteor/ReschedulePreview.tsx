@@ -6,6 +6,8 @@ import { compactDate, weekNames } from '../../lib/meteorAgenda'
 import {
   applyReschedulePreview,
   computeReschedulePreview,
+  effectiveRescheduleDate,
+  recomputeReschedulePreview,
   type ReschedulePreview,
   type RescheduleRow,
 } from '../../lib/meteorLinks'
@@ -36,10 +38,7 @@ export function ReschedulePreviewList({
   if (!displayRows.length) return null
 
   function patchRow(taskId: string, patch: Partial<RescheduleRow>) {
-    onChange({
-      ...preview,
-      rows: preview.rows.map(r => r.taskId === taskId ? { ...r, ...patch } : r),
-    })
+    onChange(recomputeReschedulePreview(preview, (r) => (r.taskId === taskId ? patch : undefined)))
   }
 
   return (
@@ -51,7 +50,7 @@ export function ReschedulePreviewList({
         </div>
       )}
       {displayRows.map(row => {
-        const effDate = row.weekendPrompt && row.shiftWeekendEarly ? row.weekendPrompt.prevWorkday : row.newDate
+        const effDate = effectiveRescheduleDate(row)
         const changed = !!effDate && effDate !== row.oldDate
         const weekendDay = row.weekendPrompt ? weekNames[row.weekendPrompt.weekday] : ''
         const iconName =
@@ -165,10 +164,10 @@ export function ReschedulePreviewSheet({
     return computeReschedulePreview({ anchor, newDue: nextDue, tasks, memberships, zone, weekendDefault })
   }, [anchor, baseDate, baseTime, memberships, targetDate, tasks, weekendDefault, zone])
 
-  const preview = useMemo<ReschedulePreview>(() => ({
-    ...computed,
-    rows: computed.rows.map(row => overrides[row.taskId] ? { ...row, ...overrides[row.taskId] } : row),
-  }), [computed, overrides])
+  const preview = useMemo<ReschedulePreview>(
+    () => recomputeReschedulePreview(computed, (row) => overrides[row.taskId]),
+    [computed, overrides],
+  )
 
   const dateChanged = !!targetDate && targetDate !== baseDate
   const moveCount = (dateChanged ? 1 : 0) + preview.rows.filter(r => r.kind === 'move' && r.included && dateChanged).length

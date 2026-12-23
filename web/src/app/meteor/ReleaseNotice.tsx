@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { shell } from '../../lib/shell'
 import { ToastRegion } from '../../ui'
 import { onSyncStatus, syncSnapshot } from '../../lib/sync'
+import { hasDirtyMeteorWork } from './dirtyGuard'
 import { available, checkRelease, current, deferred, deferRelease, installed, markSeen, releaseText as text, type Release, type Result } from './release'
 import './release.css'
 
@@ -12,7 +13,7 @@ function ReloadAction() {
     if (reloading) return
     const draft = document.querySelector<HTMLInputElement | HTMLTextAreaElement>('input[data-meteor-input],textarea[data-meteor-input]')
     const ready = window.meteorDesktop ? await window.meteorDesktop.publish({ kind: 'can-reload' }).catch(() => false) : true
-    if (!ready || (!warn && (syncSnapshot().pending || draft?.value.trim()))) { setWarn(true); return }
+    if (!ready || (!warn && (syncSnapshot().pending || draft?.value.trim() || hasDirtyMeteorWork()))) { setWarn(true); return }
     setReloading(true)
     requestAnimationFrame(() => window.location.reload())
   }

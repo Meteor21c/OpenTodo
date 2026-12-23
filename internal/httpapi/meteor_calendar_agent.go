@@ -13,21 +13,23 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/OpenTodoApp/opentodo/internal/assistant"
 	"github.com/OpenTodoApp/opentodo/internal/auth"
 )
 
 type meteorCalendarTask struct {
-	Ref       string `json:"ref"`
-	Title     string `json:"title"`
-	Due       string `json:"due,omitempty"`
-	Deadline  string `json:"deadline,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Category  string `json:"category,omitempty"`
-	Location  string `json:"location,omitempty"`
-	Notes     string `json:"notes,omitempty"`
-	Recurring bool   `json:"recurring,omitempty"`
-	Shared    bool   `json:"shared,omitempty"`
-	ReadOnly  bool   `json:"readOnly,omitempty"`
+	Ref        string `json:"ref"`
+	Title      string `json:"title"`
+	Due        string `json:"due,omitempty"`
+	Deadline   string `json:"deadline,omitempty"`
+	Recurrence string `json:"recurrence,omitempty"`
+	Project    string `json:"project,omitempty"`
+	Category   string `json:"category,omitempty"`
+	Location   string `json:"location,omitempty"`
+	Notes      string `json:"notes,omitempty"`
+	Recurring  bool   `json:"recurring,omitempty"`
+	Shared     bool   `json:"shared,omitempty"`
+	ReadOnly   bool   `json:"readOnly,omitempty"`
 }
 
 type meteorWritableProject struct {
@@ -38,6 +40,7 @@ type meteorWritableProject struct {
 type meteorCalendarAgentInput struct {
 	Connection       string                  `json:"connection,omitempty"`
 	Text             string                  `json:"text"`
+	Images           []assistant.Image       `json:"images,omitempty"`
 	Consent          bool                    `json:"consent"`
 	Zone             string                  `json:"zone,omitempty"`
 	SelectedDays     []string                `json:"selectedDays,omitempty"`
@@ -57,14 +60,19 @@ type meteorAgentClarify struct {
 }
 
 type meteorAgentOp struct {
-	Kind       string   `json:"kind"`
-	TargetRefs []string `json:"targetRefs"`
-	Project    string   `json:"project,omitempty"`
-	ClearProj  bool     `json:"clearProject,omitempty"`
-	Labels     []string `json:"labels,omitempty"`
-	Due        string   `json:"due,omitempty"`
-	ShiftDays  int      `json:"shiftDays,omitempty"`
-	WaitGroup  string   `json:"waitGroup,omitempty"`
+	Kind            string   `json:"kind"`
+	TargetRefs      []string `json:"targetRefs"`
+	Project         string   `json:"project,omitempty"`
+	ClearProj       bool     `json:"clearProject,omitempty"`
+	Labels          []string `json:"labels,omitempty"`
+	Due             string   `json:"due,omitempty"`
+	ShiftDays       int      `json:"shiftDays,omitempty"`
+	WaitGroup       string   `json:"waitGroup,omitempty"`
+	Recurrence      string   `json:"recurrence,omitempty"`
+	ClearRecurrence bool     `json:"clearRecurrence,omitempty"`
+	ReminderMinutes *int     `json:"reminderMinutes,omitempty"`
+	Urgent          *bool    `json:"urgent,omitempty"`
+	ClearReminder   bool     `json:"clearReminder,omitempty"`
 }
 
 type meteorCalendarAgentResponse struct {
@@ -114,8 +122,12 @@ func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var in meteorCalendarAgentInput
-	if err := readJSONLimit(r, &in, 48<<10); err != nil {
+	if err := readJSONLimit(r, &in, 16<<20); err != nil {
 		badBody(w, err)
+		return
+	}
+	if len(in.Text) > 48<<10 {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "request text is too large")
 		return
 	}
 	if !in.Consent {
@@ -127,6 +139,9 @@ func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	in.Connection = ""
+	if !validateMeteorImages(w, in.Images) {
+		return
+	}
 	if in.Zone == "" {
 		in.Zone = "Asia/Shanghai"
 	}
@@ -169,6 +184,8 @@ func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Reques
 		switch {
 		case g != nil && errors.Is(err, errMeteorAuthorization):
 			writeError(w, http.StatusBadGateway, "connection_rejected", "check your personal Meteor connection")
+		case errors.Is(err, errMeteorImagesUnsupported):
+			writeError(w, http.StatusUnprocessableEntity, assistant.CodeImagesUnsupported, "the selected model does not support image recognition")
 		case errors.Is(err, errMeteorForbidden):
 			writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
 		case errors.Is(err, errMeteorLimited):
@@ -182,7 +199,8 @@ func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Reques
 }
 
 func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
-	if !meteorString(in.Text, 1500) || len(in.SelectedDays) > 45 || len(in.Tasks) > 40 || len(in.WritableProjects) > 32 || len(in.Categories) > 32 {
+	textValid := meteorString(in.Text, 1500) || (len(in.Images) > 0 && utf8.RuneCountInString(in.Text) <= 1500)
+	if !textValid || len(in.SelectedDays) > 45 || len(in.Tasks) > 80 || len(in.WritableProjects) > 32 || len(in.Categories) > 32 {
 		return false
 	}
 	for _, d := range in.SelectedDays {
@@ -218,7 +236,7 @@ func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
 		}
 		seen[tk.Ref] = true
 		if !meteorString(tk.Title, 200) || utf8.RuneCountInString(tk.Project) > 64 || utf8.RuneCountInString(tk.Category) > 48 ||
-			utf8.RuneCountInString(tk.Location) > 120 || utf8.RuneCountInString(tk.Notes) > 240 {
+			utf8.RuneCountInString(tk.Location) > 120 || utf8.RuneCountInString(tk.Notes) > 240 || utf8.RuneCountInString(tk.Recurrence) > 200 {
 			return false
 		}
 		if !meteorDueValid(tk.Due) {
@@ -238,19 +256,21 @@ func validAgentTaskRef(ref string) bool {
 		return false
 	}
 	n, err := strconv.Atoi(ref[1:])
-	return err == nil && n >= 1 && n <= 40
+	return err == nil && n >= 1 && n <= 80
 }
 
 const meteorCalendarAgentPrompt = `你是流星日程的日历管理 Agent。仅输出一个 JSON 对象，严禁输出长篇闲聊或 Markdown 代码块外的文字。
 根据用户意图从以下四种 mode 中选一：
-1) "workflow"（批量管理已选/指定事项，例如归入项目、共享到协作项目、修改/添加分类标签、统一改期或顺延天数、移回待安排、删除）：
+1) "workflow"（批量管理已选/指定事项，例如归入项目、共享到协作项目、修改/添加分类标签、统一改期或顺延天数、移回待安排、删除、批量修改重复周期/单双周/启用周数/取消重复、批量修改提醒提前量或紧急闹钟）：
    不需要多余解释，reply 留空或仅写 20 字内摘要，输出 operations 数组。每个元素格式：
-   {"kind":"set_project|add_labels|set_labels|reschedule|shift_days|move_waitlist|delete","targetRefs":["t1","t2"],"project":"项目名","clearProject":false,"labels":["科研"],"due":"2026-12-25或2026-12-25T15:00","shiftDays":1,"waitGroup":"not_urgent_not_important"}
+   {"kind":"set_project|add_labels|set_labels|reschedule|shift_days|move_waitlist|delete|set_recurrence|set_reminder","targetRefs":["t1","t2"],"project":"项目名","clearProject":false,"labels":["科研"],"due":"2026-12-25或2026-12-25T15:00","shiftDays":1,"waitGroup":"not_urgent_not_important","recurrence":"every monday until 2027-02-15","clearRecurrence":false,"reminderMinutes":15,"urgent":false,"clearReminder":false}
    规则：targetRefs 仅能引用输入 tasks 中的 ref 且不得修改 readOnly 为 true 的任务；project 必须原样匹配 writableProjects 中的名称（若移出项目则设 clearProject:true）；waitGroup 仅允许 "urgent_important"、"not_urgent_important"、"urgent_not_important"、"not_urgent_not_important"。
+   set_recurrence 规则：recurrence 必须用标准英文重复语法（如 "every day"、"every weekday"、"every monday"、"every 2 weeks on wednesday"、"every monday until 2027-02-28"、"every week for 8 times"）；不同星期/不同课程若规则不同，请拆成多个 operation 分别指定对应 targetRefs（例如周一课用 "every monday until ..."，周三课用 "every wednesday until ..."）；取消重复时设 clearRecurrence:true。
+   set_reminder 规则：reminderMinutes 为提前分钟数（0 表示准时提醒，15 表示提前 15 分钟），urgent 为 true 表示紧急闹钟、false 表示普通通知；关闭提醒设 clearReminder:true。
 2) "answer"（询问某天/本周需要准备什么、日程概览或功能使用帮助）：
    输出精炼要点列表到 reply（用换行与"• "分点，总字数控制在 220 字以内）。若事项带有 location（地点）或跨城/外出信息，结合地点提醒路途预留、携带材料与衔接注意事项；若问本周准备事项，结合输入日程按优先级与时间归纳。
-3) "create"（用户明确要在日历新增事项，且日期明确：如只选中了 1 天 selectedDays=[D] 则未写日期时默认归入 D；或用户在文本中明确给出了具体日期）：
-   输出 creates 数组：[{"title":"开组会","notes":"","project":"分类标签","targetProject":"可选项目名","due":"2026-12-25T15:00","location":"可选地点","locationHint":"可选城市"}]。
+3) "create"（用户明确要在日历新增事项或导入图片课表/固定周期日程，且日期或星期明确：如只选中了 1 天 selectedDays=[D] 则未写日期时默认归入 D；若是课表或重复日程，每门固定课只输出 1 条带 recurrence 的事项，单周/双周用 "every 2 weeks on <weekday>" 并将单周 due 落在起始第 1 周、双周 due 落在第 2 周，最多 60 条）：
+   输出 creates 数组：[{"title":"高等数学","notes":"一教 302","project":"学习","targetProject":"可选项目名","due":"2026-12-28T08:00","recurrence":"every monday until 2027-02-21","weekParity":"all","reminderMinutes":15,"urgent":false,"location":"可选地点","locationHint":"可选城市"}]。
 4) "clarify"（用户想新增或改期，但同时选中了多天且未指明具体哪一天，或时间/对象表达含糊无法唯一确定）：
    输出 {"mode":"clarify","clarify":{"question":"一句简短追问，如：当前选中了多天，请选择要安排在哪一天或补充具体时间","suggestedDays":["2026-12-24","2026-12-25"],"draftTitle":"提取出的事项标题"}}。`
 
@@ -266,14 +286,24 @@ func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAg
 		day := local.AddDate(0, 0, i)
 		days[i] = day.Format(time.DateOnly) + "周" + string([]rune("日一二三四五六")[day.Weekday()])
 	}
-	payload, _ := json.Marshal(in)
+	imgs := in.Images
+	inForPrompt := in
+	inForPrompt.Images = nil
+	if inForPrompt.Text == "" && len(imgs) > 0 {
+		inForPrompt.Text = "请识别图片中的课表或日程并整理为待办事项"
+	}
+	payload, _ := json.Marshal(inForPrompt)
+	maxTokens := 2200
+	if len(imgs) > 0 {
+		maxTokens = 4096
+	}
 	raw, err := json.Marshal(map[string]any{
 		"model": p.model,
-		"messages": []map[string]string{
+		"messages": []map[string]any{
 			{"role": "system", "content": fmt.Sprintf("%s\n当前时区 %s，当地时间 %s。近两周日历 %s", meteorCalendarAgentPrompt, in.Zone, local.Format("2006-01-02 15:04"), strings.Join(days, " "))},
-			{"role": "user", "content": string(payload)},
+			buildMeteorUserMessage(string(payload), imgs),
 		},
-		"max_tokens": 2200,
+		"max_tokens": maxTokens,
 		"stream":     false,
 	})
 	if err != nil {
@@ -299,9 +329,15 @@ func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAg
 	case http.StatusTooManyRequests:
 		return empty, errMeteorLimited
 	default:
+		if len(imgs) > 0 {
+			errBody, _ := readLimited(resp.Body, 8192)
+			if meteorImageRefusal(resp.StatusCode, errBody) {
+				return empty, errMeteorImagesUnsupported
+			}
+		}
 		return empty, errMeteor
 	}
-	body, err := readLimited(resp.Body, 128<<10)
+	body, err := readLimited(resp.Body, 256<<10)
 	if err != nil {
 		return empty, err
 	}
@@ -372,68 +408,14 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 		}, nil
 
 	case "workflow":
-		if len(out.Operations) == 0 || len(out.Operations) > 12 {
+		if len(out.Operations) == 0 || len(out.Operations) > 30 {
 			return empty, errMeteor
 		}
 		ops := make([]meteorAgentOp, 0, len(out.Operations))
 		for _, op := range out.Operations {
-			refs := make([]string, 0, len(op.TargetRefs))
-			seen := map[string]bool{}
-			for _, ref := range op.TargetRefs {
-				tk, ok := taskByRef[ref]
-				if !ok || tk.ReadOnly || seen[ref] {
-					continue
-				}
-				seen[ref] = true
-				refs = append(refs, ref)
+			if cleanOp, ok := sanitizeCalendarAgentOp(op, taskByRef, writableProj); ok {
+				ops = append(ops, cleanOp)
 			}
-			if len(refs) == 0 {
-				continue
-			}
-			cleanOp := meteorAgentOp{Kind: op.Kind, TargetRefs: refs}
-			switch op.Kind {
-			case "set_project":
-				if op.ClearProj || op.Project == "" {
-					cleanOp.ClearProj = true
-				} else if writableProj[op.Project] {
-					cleanOp.Project = op.Project
-				} else {
-					continue
-				}
-			case "add_labels", "set_labels":
-				lbls := make([]string, 0, min(len(op.Labels), 8))
-				for _, l := range op.Labels {
-					l = trimRunes(l, 48)
-					if l != "" && len(lbls) < 8 {
-						lbls = append(lbls, l)
-					}
-				}
-				if len(lbls) == 0 && op.Kind == "add_labels" {
-					continue
-				}
-				cleanOp.Labels = lbls
-			case "reschedule":
-				if op.Due == "" || !meteorDueValid(op.Due) {
-					continue
-				}
-				cleanOp.Due = op.Due
-			case "shift_days":
-				if op.ShiftDays == 0 || op.ShiftDays < -365 || op.ShiftDays > 365 {
-					continue
-				}
-				cleanOp.ShiftDays = op.ShiftDays
-			case "move_waitlist":
-				switch op.WaitGroup {
-				case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":
-					cleanOp.WaitGroup = op.WaitGroup
-				default:
-					cleanOp.WaitGroup = "not_urgent_not_important"
-				}
-			case "delete":
-			default:
-				continue
-			}
-			ops = append(ops, cleanOp)
 		}
 		if len(ops) == 0 {
 			return empty, errMeteor
@@ -441,13 +423,13 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 		return meteorCalendarAgentResponse{Mode: "workflow", Reply: trimRunes(out.Reply, 120), Operations: ops}, nil
 
 	case "create":
-		if len(out.Creates) == 0 || len(out.Creates) > 10 {
+		if len(out.Creates) == 0 || len(out.Creates) > 60 {
 			return empty, errMeteor
 		}
 		creates := make([]meteorTask, 0, len(out.Creates))
 		for _, c := range out.Creates {
 			c.Title = strings.TrimSpace(c.Title)
-			if !meteorString(c.Title, 400) || utf8.RuneCountInString(c.Notes) > 2000 || !meteorDueValid(c.Due) {
+			if !meteorString(c.Title, 400) || utf8.RuneCountInString(c.Notes) > 2000 || !meteorDueValid(c.Due) || !meteorLead(c.ReminderMinutes) {
 				return empty, errMeteor
 			}
 			if !slices.Contains(in.Categories, c.Project) {
@@ -465,17 +447,119 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 			if c.Due == "" && len(in.SelectedDays) == 1 {
 				c.Due = in.SelectedDays[0]
 			}
+			rec := sanitizeMeteorRecurrence(c.Recurrence, c.Due)
+			parity := ""
+			if rec != "" {
+				parity = sanitizeMeteorWeekParity(c.WeekParity)
+			}
+			remMin := c.ReminderMinutes
+			urgent := c.Urgent
+			if c.Due == "" || remMin == nil {
+				remMin = nil
+				urgent = false
+			}
 			creates = append(creates, meteorTask{
-				Title:         c.Title,
-				Notes:         c.Notes,
-				Project:       c.Project,
-				TargetProject: c.TargetProject,
-				Due:           c.Due,
-				Location:      c.Location,
-				LocationHint:  c.LocationHint,
+				Title:           c.Title,
+				Notes:           c.Notes,
+				Project:         c.Project,
+				TargetProject:   c.TargetProject,
+				Due:             c.Due,
+				Recurrence:      rec,
+				WeekParity:      parity,
+				ReminderMinutes: remMin,
+				Urgent:          urgent,
+				Location:        c.Location,
+				LocationHint:    c.LocationHint,
 			})
 		}
 		return meteorCalendarAgentResponse{Mode: "create", Reply: trimRunes(out.Reply, 120), Creates: creates}, nil
 	}
 	return empty, errMeteor
+}
+
+func sanitizeCalendarAgentOp(
+	op meteorAgentOp,
+	taskByRef map[string]meteorCalendarTask,
+	writableProj map[string]bool,
+) (meteorAgentOp, bool) {
+	refs := make([]string, 0, len(op.TargetRefs))
+	seen := map[string]bool{}
+	for _, ref := range op.TargetRefs {
+		tk, ok := taskByRef[ref]
+		if !ok || tk.ReadOnly || seen[ref] {
+			continue
+		}
+		seen[ref] = true
+		refs = append(refs, ref)
+	}
+	if len(refs) == 0 {
+		return meteorAgentOp{}, false
+	}
+	cleanOp := meteorAgentOp{Kind: op.Kind, TargetRefs: refs}
+	switch op.Kind {
+	case "set_project":
+		if op.ClearProj || op.Project == "" {
+			cleanOp.ClearProj = true
+		} else if writableProj[op.Project] {
+			cleanOp.Project = op.Project
+		} else {
+			return meteorAgentOp{}, false
+		}
+	case "add_labels", "set_labels":
+		lbls := make([]string, 0, min(len(op.Labels), 8))
+		for _, l := range op.Labels {
+			l = trimRunes(l, 48)
+			if l != "" && len(lbls) < 8 {
+				lbls = append(lbls, l)
+			}
+		}
+		if len(lbls) == 0 && op.Kind == "add_labels" {
+			return meteorAgentOp{}, false
+		}
+		cleanOp.Labels = lbls
+	case "reschedule":
+		if op.Due == "" || !meteorDueValid(op.Due) {
+			return meteorAgentOp{}, false
+		}
+		cleanOp.Due = op.Due
+	case "shift_days":
+		if op.ShiftDays == 0 || op.ShiftDays < -365 || op.ShiftDays > 365 {
+			return meteorAgentOp{}, false
+		}
+		cleanOp.ShiftDays = op.ShiftDays
+	case "move_waitlist":
+		switch op.WaitGroup {
+		case "urgent_important", "not_urgent_important", "urgent_not_important", "not_urgent_not_important":
+			cleanOp.WaitGroup = op.WaitGroup
+		default:
+			cleanOp.WaitGroup = "not_urgent_not_important"
+		}
+	case "delete":
+	case "set_recurrence":
+		if op.ClearRecurrence || strings.TrimSpace(op.Recurrence) == "" {
+			cleanOp.ClearRecurrence = true
+		} else {
+			canon := sanitizeMeteorRecurrence(op.Recurrence, "")
+			if canon == "" {
+				return meteorAgentOp{}, false
+			}
+			cleanOp.Recurrence = canon
+		}
+	case "set_reminder":
+		if op.ClearReminder {
+			cleanOp.ClearReminder = true
+		} else if op.ReminderMinutes != nil && meteorLead(op.ReminderMinutes) {
+			v := *op.ReminderMinutes
+			cleanOp.ReminderMinutes = &v
+			if op.Urgent != nil {
+				u := *op.Urgent
+				cleanOp.Urgent = &u
+			}
+		} else {
+			return meteorAgentOp{}, false
+		}
+	default:
+		return meteorAgentOp{}, false
+	}
+	return cleanOp, true
 }

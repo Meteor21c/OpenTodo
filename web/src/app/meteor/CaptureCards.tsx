@@ -1,6 +1,7 @@
 import * as words from './messages'
 import * as smart from './smartMessages'
 import { Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import type { PreparedPhoto } from '../../lib/assistantImages'
 import { composing } from '../../lib/composeKey'
 import { lazy } from '../../lib/lazy'
 import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
@@ -9,25 +10,38 @@ import { categoryColor, compactDate, dayIndex, relativeDay, weekNames } from '..
 import { captureDue, captureError, resolveCaptureReminder, type CaptureWriteScope } from '../../lib/meteorCapture'
 import type { InferredLocationContext } from '../../lib/meteorLocations'
 import type { MatchSnapshot, ReviewedDraft } from '../../lib/meteorMatch'
-import { dismissReminderGuide, needsReminderGuide, type ReminderMode } from '../../lib/meteorReminders'
+import { formatRecurrenceChinese } from '../../lib/meteorRecurrence'
+import { dismissReminderGuide, needsReminderGuide, reminderScopePref, type ReminderMode } from '../../lib/meteorReminders'
 import type { Destination, Editing } from '../../lib/meteorReview'
 import { useMinuteNow } from '../../lib/timeEntries'
 import type { CaptureTask } from '../../meteor/parse'
 import { Icon, Tooltip, TruncatedText } from '../../ui'
 import { navigate } from '../router'
+import BatchRecurrenceBar from './BatchRecurrenceBar'
+import { CaptureConnectionAction } from './CaptureConnectionAction'
 import { connectionRoute } from './connection'
 import { refreshCaptureAccess, type useCaptureAccess } from './useCaptureAccess'
 import DraftLocationBar from './DraftLocationBar'
 import DraftReminderBar from './DraftReminderBar'
 import { Orb, PhoneSheet } from './Elements'
+import { MeteorPhotoStrip } from './MeteorPhotoStrip'
+import { r31Copy } from './r31Copy'
+import { collabLabels, scopeLabels } from './reminderCopy'
 import { ReschedulePreviewList } from './ReschedulePreview'
 import { TargetList, useTargetMenu } from './TargetMenu'
 import type { Target } from './targets'
+import { captureExtraCopy } from './waitlistCopy'
+import './meteorReviewPolish.css'
 
 const ReminderGuideModal = lazy(() => import('./ReminderGuideModal'))
 
 const example = '明天下午三点开题汇报，提前半小时用闹钟提醒我带上电脑。\n明晚七点半去游泳。'
 const timing = /(提前\s*[零〇一二两三四五六七八九十百半个\d]+\s*(?:分钟|小时|钟头|天|刻钟|分)|大后天|今天|明天|后天|明晚|今晚|明早|今早|(?:下下|下|本|这)?(?:周|星期)[一二三四五六日天]|(?:凌晨|早上|上午|中午|下午|傍晚|晚上)?[零〇一二两三四五六七八九十\d]{1,3}(?:点(?:半|一刻|三刻|[零一二三四五六七八九十\d]+分?)?|[:：]\d{2}))/g
+const reviewCopy = {
+  source: '录入原文',
+  settings: '项目、地点与提醒',
+  ruleCount: (count: number) => `${count} 条规则`,
+}
 
 type Props = {
   active: boolean
@@ -35,10 +49,18 @@ type Props = {
   minimised: boolean; setMinimised: (value: boolean) => void
   canClear: boolean; targets: { projects: Target[]; labels: Target[] }; pick: (rest: string, patch: Destination) => void
   contextText: string; clearContext: () => void; discard: () => void
+  sharedProject?: { name: string; memberCount: number }
+  scopeNote?: string
   manual?: () => void
   access: ReturnType<typeof useCaptureAccess>
   editing: Editing; setEditing: (value: Editing) => void
   text: string; changeText: (v: string) => void; preferences: ReactNode
+  photos?: readonly PreparedPhoto[]
+  photoError?: string
+  imagesUnsupported?: boolean
+  onAddPhotos?: (files: File[]) => void
+  onRemovePhoto?: (id: string) => void
+  onClearPhotos?: () => void
   ready: boolean; busy: 'parse' | 'save' | null; error: string
   parse: (ai: boolean) => void; save: () => void; close: () => void
   preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
@@ -184,6 +206,7 @@ function Draft({
   edit,
   now,
   busy,
+  showInlineError,
   onUpdate,
   onSelectCandidate,
   onPatchTask,
@@ -198,6 +221,7 @@ function Draft({
   edit: () => void
   now: number
   busy: boolean
+  showInlineError: boolean
   onUpdate: (updater: (cur: ReviewedDraft) => ReviewedDraft) => void
   onSelectCandidate: (candidate: MatchSnapshot, noteMode?: 'append' | 'replace') => void
   onPatchTask: (patch: Partial<CaptureTask>) => void
@@ -206,7 +230,7 @@ function Draft({
 }) {
   const { task } = item
   const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
-  const project = task.projectId && projects?.find(p => p.id === task.projectId)
+  const project = projects?.find(p => p.id === task.projectId)
   const person = task.projectId && memberships?.get(task.projectId)?.members.find(m => m.userId === task.assigneeId)
   const due = captureDue(task.due, task.zone), error = captureError(task, writeScope)
   const today = instantToLocalDue(now, due?.tz).date
@@ -215,6 +239,11 @@ function Draft({
   const resolved = resolveCaptureReminder(task)
   const ms = error ? null : resolved.ms
   const fire = ms !== null ? instantToLocalDue(ms, due?.tz ?? task.zone) : null
+  const needsProject = writeScope?.kind === 'collab' && !task.projectId
+  const destination = task.projectId || needsProject ? project?.name ?? words.chooseAgain : captureExtraCopy.projectNone
+  const needsLocationConfirmation = task.locationState === 'pending' && !!task.locationQuery?.trim()
+  const [settingsOpen, setSettingsOpen] = useState(needsProject || needsLocationConfirmation || task.urgent || !!task.collabUrgentPush)
+  const scope = scopeLabels[task.reminderScope ?? reminderScopePref(userId)]
   const showExtras = item.relation !== 'new'
   const skipped = item.action === 'skip'
   const editableTarget = item.matchedSnapshot && !item.matchedSnapshot.readOnly ? item.matchedSnapshot : undefined
@@ -248,46 +277,44 @@ function Draft({
       <button className="mt-draft" onClick={edit} style={{ '--category': categoryColor(task.project) } as CSSProperties} disabled={busy}>
         <span className="mt-draft-body">
           <span className="mt-draft-title"><strong>{task.title || words.untitled}</strong>
-            {!!task.project && <span className="mt-tag">{task.project}</span>}</span>
+            {!!task.project && <span className="mt-tag">{task.project}</span>}
+            {task.weekParity === 'odd' && <span className="mt-tag mt-parity-odd">{r31Copy.parityBadge.odd}</span>}
+            {task.weekParity === 'even' && <span className="mt-tag mt-parity-even">{r31Copy.parityBadge.even}</span>}
+          </span>
           <span className="mt-draft-info"><Icon name="calendar-days" size={15} />{name}{dueTime ? ' ' + dueTime : ''}</span>
+          {task.recurrence && (
+            <span className="mt-draft-info mt-draft-rec">
+              <Icon name="repeat" size={14} />{formatRecurrenceChinese(task.recurrence)}
+            </span>
+          )}
           {task.deadline && <span className={'mt-draft-info' + (due && due.date > task.deadline ? ' mt-late' : '')}>
             <Icon name="flag" size={15} />{task.deadline} {smart.deadlineSuffix}{due && due.date > task.deadline && ' · ' + words.lateDate}</span>}
           {task.fixedDate && <span className="mt-draft-info"><Icon name="lock" size={14} />{smart.fixedTag}</span>}
           {task.waitingFor && <span className="mt-draft-info"><Icon name="hourglass" size={14} />{smart.waitingTag(task.waitingFor)}</span>}
-          {task.projectId && <span className="mt-draft-info"><Icon name={task.shared ? 'users' : 'folder'} size={15} />
-            {task.shared && smart.sharedPrefix}{project ? project.name : words.chooseAgain}
+          <span className="mt-draft-info"><Icon name={task.shared || needsProject ? 'users' : 'folder'} size={15} />
+            {task.shared && smart.sharedPrefix}{destination}
             {task.assigneeId ? ' · ' + (person ? person.name || person.email : smart.memberChanged) : task.shared ? ' · ' + words.unclaimed : ''}
-          </span>}
-          {fire && <span className={'mt-draft-info' + (task.urgent ? ' mt-urgent' : '')}>
+          </span>
+          {task.recurrence && task.reminderMinutes !== null ? (
+            <span className={'mt-draft-info' + (task.urgent ? ' mt-urgent' : '')}>
+              <Icon name={task.urgent ? 'alarm-clock' : 'bell'} size={15} />
+              每次 {r31Copy.relativeLeadShort(task.reminderMinutes)} · {task.urgent ? smart.alarmShort : smart.notifyShort} · {scope}
+            </span>
+          ) : fire ? <span className={'mt-draft-info' + (task.urgent ? ' mt-urgent' : '')}>
             <Icon name={task.urgent ? 'alarm-clock' : 'bell'} size={15} />
-            {fire.date !== due?.date ? compactDate(fire.date) + ' ' : ''}{fire.time} {task.urgent ? smart.alarmShort : smart.notifyShort}</span>}
-          {!fire && <span className="mt-draft-note"><Icon name="bell" size={14} />{words.noReminder}</span>}
-          {task.notes && <span className="mt-draft-note"><Icon name="pencil" size={14} />{task.notes}</span>}
+            {fire.date !== due?.date ? compactDate(fire.date) + ' ' : ''}{fire.time} {task.urgent ? smart.alarmShort : smart.notifyShort} · {scope}</span> :
+            <span className="mt-draft-note"><Icon name="bell" size={14} />{words.noReminder}</span>}
+          {task.shared && task.collabUrgentPush && <span className="mt-draft-info mt-urgent">
+            <Icon name="users" size={15} />{collabLabels.heading} · {collabLabels.urgent}
+          </span>}
+          {task.locationState === 'confirmed' && task.resolvedLocation && <span className="mt-draft-info">
+            <Icon name="map-pin" size={15} />{task.resolvedLocation.name || task.resolvedLocation.address}
+          </span>}
+          {task.notes && <span className="mt-draft-note"><Icon name="pencil" size={14} /><span className="truncate">{task.notes}</span></span>}
           {ms !== null && ms <= now && <span className="mt-late">{words.pastReminder}</span>}
-          {error && <span className="mt-late">{error}</span>}
+          {error && showInlineError && <span className="mt-late">{error}</span>}
         </span><span className="mt-draft-arrow"><Icon name="chevron-right" size={16} /></span>
       </button>
-
-      {!skipped && item.action !== 'resolve' && (
-        <>
-          <DraftLocationBar
-            task={task}
-            locationContext={locationContext}
-            busy={busy}
-            onChange={onPatchTask}
-          />
-          <DraftReminderBar
-            task={task}
-            userId={userId}
-            writeScope={writeScope}
-            now={now}
-            busy={busy}
-            onChange={onPatchTask}
-            onSelectMode={onSelectMode}
-            onOpenGuide={onOpenGuide}
-          />
-        </>
-      )}
 
       {item.action === 'update' && item.diffs.length > 0 && (
         <div className="mt-diff-box" data-testid="meteor-diff-box">
@@ -374,8 +401,84 @@ function Draft({
           onSelectCandidate={onSelectCandidate}
         />
       )}
+      {!skipped && item.action !== 'resolve' && (
+        <details className="mt-review-disclosure mt-review-settings" open={settingsOpen}
+          onToggle={e => setSettingsOpen(e.currentTarget.open)}>
+          <summary tabIndex={0}>
+            <Icon name="chevron-right" size={15} className="mt-review-chevron" />
+            {reviewCopy.settings}
+          </summary>
+          <DraftLocationBar
+            task={task}
+            locationContext={locationContext}
+            busy={busy}
+            onChange={onPatchTask}
+          />
+          <DraftReminderBar
+            task={task}
+            userId={userId}
+            writeScope={writeScope}
+            now={now}
+            busy={busy}
+            onChange={onPatchTask}
+            onSelectMode={onSelectMode}
+            onOpenGuide={onOpenGuide}
+          />
+        </details>
+      )}
     </div>
   )
+}
+
+function ReviewBatchOptions({ tasks, busy, revise }: {
+  tasks: CaptureTask[]
+  busy: boolean
+  revise: (tasks: CaptureTask[]) => void
+}) {
+  const recurring = tasks.filter(t => !!t.recurrence?.trim())
+  const controls = <BatchRecurrenceBar tasks={tasks} busy={busy} onRevise={revise} />
+  if (recurring.length === 0) return controls
+  const odd = recurring.filter(t => t.weekParity === 'odd').length
+  const even = recurring.filter(t => t.weekParity === 'even').length
+  return (
+    <details className="mt-review-disclosure mt-review-batch">
+      <summary tabIndex={0}>
+        <Icon name="chevron-right" size={15} className="mt-review-chevron" />
+        {r31Copy.batchTitle}
+        <span>{reviewCopy.ruleCount(recurring.length)}{odd > 0 && ` · ${odd} ${r31Copy.parityBadge.odd}`}{even > 0 && ` · ${even} ${r31Copy.parityBadge.even}`}</span>
+      </summary>
+      {controls}
+    </details>
+  )
+}
+
+function ReviewSource({ text, source, busy, onDiscard }: {
+  text: string
+  source: 'ai' | 'local'
+  busy: boolean
+  onDiscard: () => void
+}) {
+  const status = <span role="status">{source === 'ai' ? words.aiComplete : words.localComplete}</span>
+  const discard = <button className="mt-use-example" disabled={busy} onClick={onDiscard}>{words.discard}</button>
+  if (!text.trim()) return <div className="mt-inputbase mt-review-source" tabIndex={-1} data-autofocus="">{status}{discard}</div>
+  return <details className="mt-review-disclosure mt-review-source">
+    <summary tabIndex={0} data-autofocus="">
+      <Icon name="chevron-right" size={15} className="mt-review-chevron" />
+      {reviewCopy.source}{status}
+    </summary>
+    <div className="mt-annotated">{text.split(timing).map((s, i) => i % 2 ?
+      <mark key={i} className={s.startsWith('提前') ? 'mt-urgent' : ''}>{s}</mark> : s)}</div>
+    {discard}
+  </details>
+}
+
+function ReviewFooter({ error, children }: { error: string | undefined; children: ReactNode }) {
+  return <div className="mt-review-footer">
+    {error && <p className="mt-review-error mt-late" role="alert">
+      <Icon name="circle-alert" size={17} />{error}
+    </p>}
+    <div className="mt-review-actions">{children}</div>
+  </div>
 }
 
 // WebKit needs explicit sizing. Recalculate wrapping on width changes too,
@@ -387,8 +490,104 @@ function fitInput(field: HTMLTextAreaElement) {
   field.scrollTop = field.selectionEnd === field.value.length ? field.scrollHeight : top
 }
 
-export default function CaptureCards({ active, userId, text, changeText, preferences, access, ready, busy, error, parse, save, minimised, setMinimised,
-  close, preview, reviewed, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, clearContext, canClear, targets, pick }: Props) {
+function CaptureComposeBar({
+  inputRef,
+  text,
+  changeText,
+  placeholderText,
+  busy,
+  ready,
+  checking,
+  photosCount,
+  menu,
+  onOpenOptions,
+  onAddPhotos,
+  onSubmit,
+  onClose,
+}: {
+  inputRef: React.RefObject<HTMLTextAreaElement | null>
+  text: string
+  changeText: (v: string) => void
+  placeholderText?: string
+  busy: 'parse' | 'save' | null
+  ready: boolean
+  checking: boolean
+  photosCount: number
+  menu: ReturnType<typeof useTargetMenu>
+  onOpenOptions: () => void
+  onAddPhotos?: (files: File[]) => void
+  onSubmit: () => void
+  onClose: () => void
+}) {
+  const fileInput = useRef<HTMLInputElement>(null)
+  return (
+    <div
+      className="mt-compose"
+      data-busy={!!busy || undefined}
+      onDragOver={(e) => { if (onAddPhotos && e.dataTransfer?.types.includes('Files')) e.preventDefault() }}
+      onDrop={(e) => {
+        if (!onAddPhotos || busy) return
+        const dropped = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(f.name))
+        if (dropped.length) { e.preventDefault(); onAddPhotos(dropped) }
+      }}
+    >
+      <Tooltip label={words.captureOptions} side="top">
+        <button className="mt-entry-plus" aria-label={words.captureOptions} onClick={onOpenOptions} disabled={!!busy}>
+          <Icon name="plus" size={20} /></button>
+      </Tooltip>
+      {onAddPhotos && (
+        <>
+          <input
+            ref={fileInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            data-testid="meteor-capture-photo-input"
+            onChange={(e) => {
+              const list = [...(e.target.files ?? [])]
+              e.target.value = ''
+              if (list.length) onAddPhotos(list)
+            }}
+          />
+          <Tooltip label={r31Copy.attachPhotoBtn} side="top">
+            <button
+              type="button"
+              className={'mt-entry-plus' + (photosCount > 0 ? ' is-has-photo' : '')}
+              aria-label={r31Copy.attachPhotoBtn}
+              data-testid="meteor-capture-photo-btn"
+              disabled={!!busy}
+              onClick={() => fileInput.current?.click()}
+            >
+              <Icon name="image" size={18} />
+            </button>
+          </Tooltip>
+        </>
+      )}
+      <textarea ref={inputRef} data-meteor-input="" aria-label={placeholderText || words.newEntry} rows={1} enterKeyHint="send" {...menu.field}
+        placeholder={busy ? words.parsing : (placeholderText || words.newEntry)} value={text} readOnly={!!busy}
+        onPaste={(e) => {
+          if (!onAddPhotos || busy) return
+          const pasted = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'))
+          if (pasted.length) { e.preventDefault(); onAddPhotos(pasted) }
+        }}
+        onKeyDown={e => {
+          if (composing(e) || menu.handle(e)) return
+          if (e.key !== 'Enter' || e.shiftKey) return
+          e.preventDefault()
+          onSubmit()
+        }} onChange={e => changeText(e.target.value)} />
+      {busy === 'parse' ? <button className="mt-cta" aria-label={words.stopParse} onClick={onClose}><Icon name="x" size={19} /></button> :
+        <Tooltip label={words.preview} side="top">
+          <button className="mt-cta" disabled={!ready || checking} aria-label={words.preview} onClick={onSubmit}>
+            <Icon name={text || photosCount > 0 ? 'arrow-up' : 'sparkles'} size={20} /></button>
+        </Tooltip>}
+    </div>
+  )
+}
+
+export default function CaptureCards({ active, userId, text, changeText, preferences, photos = [], photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, error, parse, save, minimised, setMinimised,
+  close, preview, reviewed, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, sharedProject, scopeNote, clearContext, canClear, targets, pick }: Props) {
   const { available: canAI, access: state, choice, choose, privacy, label } = access
   const reviewing = !!preview
   const now = useMinuteNow(reviewing)
@@ -413,9 +612,9 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
   const readyItems = reviewed.filter(r => r.action !== 'skip' && r.action !== 'resolve')
   const unresolvedCount = reviewed.filter(r => r.action === 'resolve').length
   const allPureCreates = reviewed.length > 0 && reviewed.every(r => r.action === 'create')
-  const hasReadyError = readyItems.some(r => captureError(r.task, writeScope))
+  const readyError = readyItems.map(r => captureError(r.task, writeScope)).find(Boolean)
 
-  const primaryDisabled = !!busy || (readyItems.length === 0 && unresolvedCount > 0) || hasReadyError
+  const primaryDisabled = !!busy || (readyItems.length === 0 && unresolvedCount > 0) || !!readyError
   const primaryLabel =
     busy === 'save' ? words.adding :
     readyItems.length === 0 && unresolvedCount > 0 ? smart.choosePending :
@@ -470,9 +669,11 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
   // A hidden footer cannot hide a portalled dialog. Keep the draft mounted,
   // but never cover a settings, read-only or task page with its review.
   if (!active) return null
+  const editingError = editing ? captureError(editing.task, writeScope) : ''
+  const actionError = error || (editing ? editingError : readyError)
   const actions = editing ? <>
     <button className="mt-secondary" onClick={back}>{words.cancel}</button>
-    <button className="mt-primary" onClick={confirm} disabled={!!captureError(editing.task, writeScope)}>{words.applyEdits}</button>
+    <button className="mt-primary" onClick={confirm} disabled={!!editingError}>{words.applyEdits}</button>
   </> : <>
     <button className="mt-secondary" onClick={() => { revise([]); enter() }} disabled={!!busy}>{words.editInput}</button>
     <button className="mt-primary" disabled={primaryDisabled} onClick={save}>{primaryLabel}</button>
@@ -481,37 +682,49 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
     {preview ? <button className="mt-compose mt-resume" data-meteor-input="" onClick={() => setMinimised(false)}>
       <Icon name="layers" size={19} /><strong>{words.pendingCount(tasks.length)}</strong><span>{text}</span><Icon name="chevron-right" size={18} />
     </button> : <>
-      {contextText && <div className="mt-context"><TruncatedText text={contextText} />{canClear && !busy && <button onClick={clearContext}
-        aria-label={words.clearContext}><Icon name="x" size={14} /></button>}</div>}
+      {(sharedProject || contextText) && <div className="mt-context">
+        {sharedProject && <>
+          <Icon name="users" size={14} />
+          <TruncatedText className="mt-context-project" text={smart.sharedPrefix + sharedProject.name} />
+          {sharedProject.memberCount > 0 && <span className="mt-context-members">{words.sharedVisibilityCount(sharedProject.memberCount)}</span>}
+        </>}
+        {contextText && <TruncatedText className={sharedProject ? 'mt-context-extra' : undefined} text={contextText} />}
+        {canClear && !busy && <button type="button" onClick={clearContext}
+          aria-label={words.clearContext}><Icon name="x" size={14} /></button>}
+      </div>}
+      <MeteorPhotoStrip
+        photos={photos}
+        busy={!!busy}
+        photoError={photoError}
+        imagesUnsupported={imagesUnsupported}
+        needAIWarning={photos.length > 0 && !useAI}
+        onRemove={(id) => onRemovePhoto?.(id)}
+        onClearAll={onClearPhotos}
+      />
       {!busy && menu.menu}
-      <div className="mt-compose" data-busy={!!busy || undefined}>
-        <Tooltip label={words.captureOptions} side="top">
-          <button className="mt-entry-plus" aria-label={words.captureOptions} onClick={() => setOptions('options')} disabled={!!busy}>
-            <Icon name="plus" size={20} /></button>
-        </Tooltip>
-        <textarea ref={input} data-meteor-input="" aria-label={placeholderText || words.newEntry} rows={1} enterKeyHint="send" {...menu.field}
-          placeholder={busy ? words.parsing : (placeholderText || words.newEntry)} value={text} readOnly={!!busy}
-          onKeyDown={e => {
-            if (composing(e) || menu.handle(e)) return
-            if (e.key !== 'Enter' || e.shiftKey) return
-            e.preventDefault()
-            submit()
-          }} onChange={e => changeText(e.target.value)} />
-        {busy === 'parse' ? <button className="mt-cta" aria-label={words.stopParse} onClick={close}><Icon name="x" size={19} /></button> :
-          <Tooltip label={words.preview} side="top">
-            <button className="mt-cta" disabled={!ready || checking} aria-label={words.preview} onClick={submit}>
-              <Icon name={text ? 'arrow-up' : 'sparkles'} size={20} /></button>
-          </Tooltip>}
-      </div>
+      <CaptureComposeBar
+        inputRef={input}
+        text={text}
+        changeText={changeText}
+        placeholderText={placeholderText}
+        busy={busy}
+        ready={ready}
+        checking={checking}
+        photosCount={photos.length}
+        menu={menu}
+        onOpenOptions={() => setOptions('options')}
+        onAddPhotos={onAddPhotos}
+        onSubmit={submit}
+        onClose={close}
+      />
       <div className="mt-entry-info">
         <div className="mt-entry-mode">
-          <button className="mt-ai-toggle" role="switch" aria-checked={useAI} aria-label={words.ai}
+          {!needsConnection && <button className="mt-ai-toggle" role="switch" aria-checked={useAI} aria-label={words.ai}
             disabled={!canAI || !!busy} onClick={toggleAI}>
             <Icon name="sparkles" size={15} />{words.ai}<span className="mt-switch" />
-          </button>
+          </button>}
           {busy ? <span role="status">{words.parsing}</span> :
-            needsConnection ? <button className="mt-connect" onClick={() => navigate(connectionRoute)}>
-              {label}<Icon name="chevron-right" size={13} /></button> :
+            needsConnection ? <CaptureConnectionAction check={state === 'check'} description={label} /> :
             state === 'error' ? <button className="mt-connect" onClick={refreshCaptureAccess}>{words.retryAccess}</button> :
             !canAI ? <span role="status">{label}</span> :
             !useAI && <span>{choice === 'ask' ? words.chooseMethod : words.local}</span>}
@@ -542,6 +755,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
         <p className="mt-note">{privacy}</p>
         {canAI && shareCandidates && <p className="mt-note">{smart.shareCandidatesHint}</p>}
         {consenting ? <p className="mt-note">{words.consentHint}</p> : <>
+          {scopeNote && <p className="mt-note">{scopeNote}</p>}
           <div className="mt-options">
             {writeScope?.kind !== 'project' && (
               <button className="mt-option" onClick={() => setOptions('targets')}>
@@ -561,27 +775,23 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
     </PhoneSheet>}
     {preview && !minimised && <PhoneSheet key={editing?.index ?? 'review'}
       title={<><Orb />{editing ? words.editTask : words.confirmPlan}</>} label={editing ? words.editTask : words.confirmPlan}
-      testId="meteor-capture" onClose={back} onEscape={back} dismissable={!busy} footer={actions}>
+      testId="meteor-capture" onClose={back} onEscape={back} dismissable={!busy}
+      footer={<ReviewFooter error={actionError}>{actions}</ReviewFooter>}>
       {editing ? <div className="mt-edit">{editor(editing.task, editing.index,
         patch => setEditing({ ...editing, task: { ...editing.task, ...patch } }),
         () => { revise(tasks.filter((_, i) => i !== editing.index)); setEditing(null); if (tasks.length === 1) enter() },
         handleSelectReminderMode,
         handleOpenGuide)}</div> :
         <>
-          <div className="mt-inputzone">
-            <div className="mt-annotated" tabIndex={-1} data-autofocus="">{text.split(timing).map((s, i) => i % 2 ?
-              <mark key={i} className={s.startsWith('提前') ? 'mt-urgent' : ''}>{s}</mark> : s)}</div>
-            <div className="mt-inputbase">
-              <span role="status">{preview.source === 'ai' ? words.aiComplete : words.localComplete}</span>
-              <button className="mt-use-example" disabled={!!busy} onClick={() => { setMinimised(true); setOptions('discard') }}>{words.discard}</button>
-            </div>
-          </div>
-          <div className="mt-draftlabel"><strong>{words.reviewCount(tasks.length)}</strong><small>{words.tapToEdit}{' · ' + words.assign}</small></div>
+          <ReviewSource text={text} source={preview.source} busy={!!busy}
+            onDiscard={() => { setMinimised(true); setOptions('discard') }} />
+          <div className="mt-draftlabel"><strong>{words.reviewCount(tasks.length)}</strong></div>
           {preview.warning && <p role="status" className="mt-note">{preview.warning}</p>}
           {preview.warning && needsConnection && <button className="mt-connect" onClick={() => {
             setMinimised(true)
             navigate(connectionRoute)
           }}>{label}<Icon name="chevron-right" size={14} /></button>}
+          <ReviewBatchOptions tasks={tasks} busy={!!busy} revise={revise} />
           <div className="mt-sets">{reviewed.map((item, index) => (
             <Draft
               key={item.id}
@@ -592,6 +802,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
               writeScope={writeScope}
               now={now}
               busy={!!busy}
+              showInlineError={reviewed.length > 1}
               edit={() => setEditing({ index, task: item.task })}
               onUpdate={updater => updateReviewed(index, updater)}
               onSelectCandidate={(cand, mode) => selectCandidate(index, cand, mode)}
@@ -603,7 +814,6 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
           {tasks.some(t => t.shared) && <p className="mt-note">{words.visibleHint}</p>}
           <p className="mt-note">{words.timezoneHint(tasks[0]?.zone)}{hasAlarm && words.alarmHint}</p>
         </>}
-      {error && <p className="mt-late" role="alert">{error}</p>}
     </PhoneSheet>}
     {guideModal && (
       <Suspense fallback={null}>

@@ -418,7 +418,6 @@ In Meteor builds, each client installation SHALL automatically present an intera
 - **WHEN** a user clicks「跳过引导」(or presses Escape) during the onboarding tour and later clicks「重新查看新手引导」in Help
 - **THEN** skipping immediately dismisses the tour, records completion on that device so subsequent launches do not re-prompt, returns to Today, and clicking the Help replay button re-opens the tour at Step 1
 
-
 ### Requirement: Unified Meteor task detail drawer and direct reminder/location/schedule cards
 In Meteor stable builds (`VITE_METEOR_STABLE=1`), opening a task on desktop (`>= 900px`) SHALL dock a right-side rounded Meteor task detail drawer (`MeteorTaskDetail`) beside the active view (with an option to expand to `/task/<id>`), while direct `/task/<id>` navigation and mobile viewports (`< 768px`) SHALL render the same Meteor card-based task detail layout. The detail view SHALL place the task completion circle on the right edge of the title card, provide direct planned date/time/deadline/repeat editing without English timezone names and bidirectional Waitlist 4-quadrant category switching when undated, provide inline absolute-time and device-scope reminder controls (`不提醒 / 普通通知 / 紧急闹钟` and `仅本客户端 / 同步可接收端`, plus shared-project `紧急推送`) writing directly to `db.reminders`, provide saved/Amap/built-in location search with map point picking and text-only venue saving without triggering unsolicited browser geolocation errors, and render a compact normal-flow comments and activity card at the bottom without artificial blank spacer gaps.
 
@@ -453,7 +452,6 @@ The Meteor desktop updater SHALL separate the manifest check timeout (`25 s`) fr
 #### Scenario: Slow primary route triggers hedged GitHub Release mirror with live progress
 - **WHEN** a desktop user starts an update and the primary workshop download progresses below `350 KB/s` after `10 s` while below `70%` complete
 - **THEN** the updater starts the allowlisted GitHub Release mirror in parallel without discarding primary progress, updates the Preferences panel with monotonic percentage and MB progress, installs whichever stream finishes and verifies its Ed25519 signature first, and aborts the slower stream
-
 
 ### Requirement: Theme-consistent mountain hero, circular mobile controls, no-zoom lock, and seamless top status bar
 In Meteor builds, the `Masthead` mountain artwork SHALL follow the active Meteor light/dark mode directly rather than isolated OS-only SVG media queries; circular icon buttons SHALL maintain a `1:1` aspect ratio on coarse-pointer touch screens without vertical oval stretching; mobile pinch-zoom SHALL be disabled by default (`maximum-scale=1, user-scalable=no` and multi-touch gesture guard outside interactive map/graph canvases); and the top status-bar backdrop and native system bars SHALL match the active Meteor sky/header surface without exposing a black overscroll gap on downward pull.
@@ -490,10 +488,66 @@ Meteor builds SHALL detect the current device's ordinary notification permission
 - **WHEN** a user opens `清单` on an iOS, Android, Mac, or Windows client where `在此设备接收紧急闹钟` (`acceptUrgent`) or notification delivery is off
 - **THEN** a compact warning card displays the disabled capability, explains what reminders will not ring while off, and allows enabling it in one tap while retaining an expandable `快捷设置` drawer once ready
 
-
 ### Requirement: Full-bleed mobile status-bar sky artwork and scroll-reactive frosted backdrop
 In Meteor builds, the `Masthead` mountain and sky artwork (`DawnArt`) SHALL render full-bleed from the top viewport edge (`y = 0`) behind the mobile status bar and Dynamic Island without an opaque flat status-bar band at rest (`[data-status-bar-backdrop]` at `opacity: 0`), fading in a translucent frosted status-bar backdrop only while `[data-main-scroller][data-meteor-home]` is scrolled past `18 px`, while keeping an upward overscroll sky extension above `y = 0` so downward rubber-band pull never exposes an unstyled gap.
 
 #### Scenario: Mobile lists and today views render starry night sky seamlessly behind the Dynamic Island
 - **WHEN** a user opens `今天` or `清单` on a coarse-pointer mobile viewport (`--safe-top > 0`) at scroll position `0`
 - **THEN** `[data-status-bar-backdrop]` has `opacity: 0`, `svg.mt-land` starts at `y = 0` filling behind the status bar and Dynamic Island with no horizontal seam, and scrolling down past `18 px` fades `[data-status-bar-backdrop]` to `opacity: 1`
+
+### Requirement: Multimodal image capture with graceful unsupported-model handling
+Meteor smart capture (`POST /api/meteor/parse`) and the Calendar Management Agent (`POST /api/meteor/calendar-agent`) SHALL accept up to 4 client-prepared images (JPEG, PNG, WebP, or GIF, at most 3.75 MB each, held in memory only and never logged or stored) alongside optional text, forward them as multimodal `image_url` blocks to the user's connected Meteor API model, and return HTTP `422` with error code `images_unsupported` when the selected model refuses image inputs. In the UI, receiving `images_unsupported` SHALL preserve the user's draft text and attached images and present a Chinese notice with a one-click navigation action to switch to a vision-capable model.
+
+#### Scenario: Uploading a timetable screenshot against a text-only model prompts switching models without losing the draft
+- **WHEN** a user attaches a timetable image in Meteor capture or Calendar Agent and submits while connected to a model that rejects `image_url` payloads
+- **THEN** the server returns HTTP `422` (`images_unsupported`), the client keeps the attached image and typed text intact, and displays a Chinese error notice offering a direct button to open Meteor AI model settings
+
+### Requirement: Recurring schedule extraction, odd/even week batch controls, and relative repeating reminders
+Meteor smart capture and Calendar Agent creation SHALL extract canonical OpenTodo `recurrence` rules (supporting daily, weekday, weekly, biweekly/odd-even weeks, end dates `until YYYY-MM-DD`, and `for N times`) for up to 60 items per batch so timetables and fixed routines are saved as one repeating task row per recurring slot rather than expanding into hundreds of duplicate rows. Capture review SHALL offer batch controls to adjust the starting week, switch between open-ended repetition and a fixed number of weeks (`until`), and apply relative offset reminders (`kind: 'relative'`) across repeating drafts; both capture saving and Meteor Task Detail SHALL persist reminders on repeating tasks as `kind: 'relative'` so notifications and urgent alarms carry over to every occurrence.
+
+#### Scenario: Importing odd/even week courses with an 8-week span creates repeating series with relative reminders
+- **WHEN** a user reviews extracted weekly and odd/even biweekly courses and sets the batch span to 8 weeks with a 15-minute pre-class reminder
+- **THEN** each course is saved as a single task with its canonical `recurrence` rule bounded by the 8-week `until` date and a `kind: 'relative'` reminder (`offset_minutes: -15`) rather than generating separate rows per week or one-shot absolute reminders
+
+### Requirement: Projected recurring occurrences in Meteor Calendar and Today with Agent batch recurrence edits
+Meteor Calendar (`MeteorCalendarView`) and Today (`meteorAgenda`) SHALL project future dates of active repeating tasks dynamically via `occurrencesInRange` with a repeat indicator without writing extra task rows. The Calendar Management Agent SHALL expose each series' canonical `recurrence` (for up to 80 contextual tasks), resolve selected days containing projected occurrences to their underlying editable series, and support structured `set_recurrence` and `set_reminder` workflow operations with confirmation preview and single-step short-window rollback.
+
+#### Scenario: Batch-changing open-ended classes to 8 weeks via Calendar Agent and rolling back
+- **WHEN** a user selects repeating classes on the calendar and instructs the Calendar Agent to limit them to 8 weeks or change their reminder lead time
+- **THEN** the Calendar Agent presents a confirmation card detailing each series' before/after Chinese recurrence or reminder rule, applies the changes upon confirmation, and restores the prior recurrence rules and reminders if the user triggers rollback before any other edit
+
+### Requirement: Scannable Meteor workspace on narrow screens
+
+The Meteor workspace SHALL prioritise task titles, the selected day, and review summaries while keeping existing actions reachable by touch and keyboard.
+
+#### Scenario: Open secondary task actions
+
+- **WHEN** a person uses Today on a narrow screen
+- **THEN** each editable row exposes completion and a menu reaching its existing secondary actions
+- **AND** read-only tasks and projected occurrences retain their existing action restrictions.
+
+#### Scenario: Give the agenda more room
+
+- **WHEN** a person compacts the month grid on a phone
+- **THEN** the selected week and day agenda remain visible
+- **AND** the person can restore the full month with the same selected date.
+
+#### Scenario: Compose in a shared destination
+
+- **WHEN** the capture composer has a shared project selected
+- **THEN** it gives priority to the project's name and shows the number of known members when available.
+
+#### Scenario: Use the composer while unconnected
+
+- **WHEN** the composer needs a model connection
+- **THEN** it exposes a concise connection action and keeps local text capture available.
+
+#### Scenario: Review an item before saving
+
+- **WHEN** the capture review opens
+- **THEN** the person can scan the timing and destination and open the existing settings as needed.
+
+#### Scenario: Save fails while reviewing capture
+
+- **WHEN** saving a reviewed capture produces an error
+- **THEN** the error is shown next to the confirmation controls.

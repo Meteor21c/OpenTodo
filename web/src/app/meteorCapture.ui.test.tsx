@@ -83,9 +83,8 @@ describe('Meteor workspace', () => {
     localStorage.setItem('ot.meteor.consent.u1', 'ai')
     const view = await shell(role)
     try {
-      await waitFor(() => connect()?.textContent === '请先连接流星 API')
-      expect(aiSwitch().disabled).toBe(true)
-      expect(aiSwitch().getAttribute('aria-checked')).toBe('false')
+      await waitFor(() => connect()?.textContent === '连接 AI')
+      expect(aiSwitch()).toBeNull()
       await type(entry(), '周四整理资料')
       await click(connect())
       await waitFor(() => !!document.querySelector('.mt-entry-wrap[hidden]'))
@@ -154,8 +153,8 @@ describe('Meteor workspace', () => {
       expect(dialog()?.textContent).not.toContain('private error')
       await click(action('编辑原文'))
       expect(entry().value).toBe('周五读书')
-      expect(connect().textContent).toContain('请检查流星 API 连接')
-      expect(aiSwitch().disabled).toBe(true)
+      expect(connect().textContent).toBe('检查连接')
+      expect(aiSwitch()).toBeNull()
       expect(providerCalls).toHaveLength(1)
       expect(await db.tasks.count()).toBe(0)
     } finally { await view.unmount() }
@@ -222,7 +221,9 @@ describe('Meteor workspace', () => {
     expect(entry().value).toBe('明天核对图表')
     await type(entry(), '明天核对图表 #科研')
     await click(document.querySelector('.mt-suggest button')!)
-    expect(document.querySelector('.mt-context')?.textContent).toContain('共享 · 实验室 · 林夏 · #科研')
+    expect(document.querySelector('.mt-context-project')?.textContent).toBe('共享 · 实验室')
+    expect(document.querySelector('.mt-context-members')?.textContent).toBe('1 人可见')
+    expect(document.querySelector('.mt-context-extra')?.textContent).toBe('林夏 · #科研')
     expect(providerCalls).toHaveLength(0)
     await submit()
     await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
@@ -328,10 +329,11 @@ describe('Meteor workspace', () => {
     await createTask({ title: '将来', due: { date: tomorrow } })
     const id = await createTask({ title: '交稿', deadline: addDaysISO(tomorrow, 2) })
     const r = await shell()
-    await waitFor(() => !!document.querySelector('.mt-plan'))
+    await waitFor(() => !!document.querySelector('[aria-label="更多操作 · 交稿"]'))
     expect(document.querySelector('[data-testid="meteor-day"]')?.textContent).toContain('未来七天')
     expect(document.querySelectorAll('.mt-ahead .mt-row')).toHaveLength(2)
-    await click(document.querySelector('.mt-plan')!)
+    await click(document.querySelector('[aria-label="更多操作 · 交稿"]')!)
+    await click(document.querySelector('[role="menuitem"][data-menu-label="排入今天"]')!)
     await waitFor(async () => (await db.tasks.get(id))?.due?.date === logicalToday())
     expect((await db.tasks.get(id))?.deadline).toBe(addDaysISO(tomorrow, 2))
     await r.unmount()
@@ -542,8 +544,9 @@ describe('Meteor dedup, links & cross-day tracking', () => {
     const id = await createTask({ title: '实验室组会', due: { date: today, time: '15:00', tz: 'Asia/Shanghai' } })
     const r = await shell()
     try {
-      await waitFor(() => !!document.querySelector('[aria-label="补充事项 实验室组会"]'))
-      await click(document.querySelector('[aria-label="补充事项 实验室组会"]')!)
+      await waitFor(() => !!document.querySelector('[aria-label="更多操作 · 实验室组会"]'))
+      await click(document.querySelector('[aria-label="更多操作 · 实验室组会"]')!)
+      await click(document.querySelector('[role="menuitem"][data-menu-label="补充事项"]')!)
       await waitFor(() => Boolean(document.querySelector('.mt-context')?.textContent?.includes('正在补充 · 实验室组会')))
       await type(entry(), '加上备注：带上实验记录本')
       await submit()
@@ -568,8 +571,12 @@ describe('Meteor dedup, links & cross-day tracking', () => {
       expect(action('先保存已确认的 1 项')).toBeTruthy()
       await click(action('先保存已确认的 1 项'))
       await waitFor(async () => (await db.tasks.toArray()).some(t => t.title.includes('体检')))
-      // Ambiguous card remains open for selection!
-      expect(dialog()?.querySelector('[data-testid="meteor-disambig"]')).toBeTruthy()
+      // Wait for the partial save transaction to settle before interacting with the remaining card.
+      await waitFor(() => {
+        const btn = [...(dialog()?.querySelectorAll<HTMLButtonElement>('.mt-pick-btn') ?? [])]
+          .find(b => b.textContent?.includes('产品评审会议'))
+        return !!btn && !btn.disabled && !action('先保存已确认的 1 项')
+      })
       const pick = [...dialog()!.querySelectorAll<HTMLButtonElement>('.mt-pick-btn')].find(b => b.textContent?.includes('产品评审会议'))!
       await click(pick)
       await waitFor(() => !!action('确认保存 1 项'))
@@ -625,8 +632,9 @@ describe('Meteor dedup, links & cross-day tracking', () => {
 
     const r = await shell()
     try {
-      await waitFor(() => !!document.querySelector('[aria-label="联动改期 毕业答辩"]'))
-      await click(document.querySelector('[aria-label="联动改期 毕业答辩"]')!)
+      await waitFor(() => !!document.querySelector('[aria-label="更多操作 · 毕业答辩"]'))
+      await click(document.querySelector('[aria-label="更多操作 · 毕业答辩"]')!)
+      await click(document.querySelector('[role="menuitem"][data-menu-label="联动改期"]')!)
       const sheet = () => document.querySelector<HTMLElement>('[data-testid="meteor-reschedule-sheet"]')
       await waitFor(() => !!sheet())
       expect(sheet()!.textContent).toContain('提交学院材料')
