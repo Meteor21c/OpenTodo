@@ -1,4 +1,5 @@
 import { refreshCapabilities } from '../../lib/relay'
+import { copy as meteorConnectionCopy } from '../meteor/connection'
 import { RoutinesDisclosure } from './RoutinesDisclosure'
 import { MemorySettings } from './MemorySettings'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
@@ -532,7 +533,12 @@ export function UserAssistantSettings({ part = 'assistant', ...p }: UserViewProp
           </span>
         )}
         control={s.consented ? <Button size="sm" disabled={!p.connected} onClick={p.onWithdraw}>{t('Withdraw consent')}</Button> : undefined} />
-      {p.usage && <SettingRow {...rowCopy('assistant-settings', 'usage')} status={<UsageMeter u={p.usage} />} />}
+      {p.usage && (s.provider === 'meteor' ? (
+        <SettingRow {...rowCopy('assistant-settings', 'usage')}
+          status={<span className="text-muted">{meteorConnectionCopy.assistantUsageNote}</span>} />
+      ) : (
+        <SettingRow {...rowCopy('assistant-settings', 'usage')} status={<UsageMeter u={p.usage} />} />
+      ))}
       {s.allow_member_keys && (ownSupported ? <OwnProviderForm key={`${s.own_provider?.provider ?? ''}:${s.own_provider?.model ?? ''}`} {...p} status={s} /> : <LegacyOwnKey {...p} status={s} />)}
       {keptChoice && (
         <div className="py-3" data-own-provider-kept>

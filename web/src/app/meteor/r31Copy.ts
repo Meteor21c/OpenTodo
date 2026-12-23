@@ -8,6 +8,7 @@ export const r31Copy = {
   attachPhotoHint: '日程不保存原图；本次识别会将图片发送给你选用的模型（最多 4 张）',
   removePhotoAria: (idx: number) => `移除第 ${idx + 1} 张图片`,
   photoCountLabel: (n: number) => `已添加 ${n} 张图片`,
+  photoPreparing: '正在处理图片…',
   photoNeedAI: '已附加图片，请先开启「AI 整理」并连接支持识图的流星 API 模型。',
   imagesUnsupportedTitle: '当前所选模型不支持图片识别',
   imagesUnsupportedBody: '已为你暂存文字和图片（仅内存保留）。更换支持识图的模型后返回，可手动重新发送，或移除图片改为文字录入。',

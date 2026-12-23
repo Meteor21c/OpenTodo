@@ -273,6 +273,7 @@ body:has([data-meteor-workspace] [data-meteor-input]) [data-toast-region]{--toas
 @media(min-width:48rem){
   .meteor-ui.mt-footer .mt-bottom,.meteor-ui.mt-footer:has(.mt-entry-wrap[hidden]):not(:has(.mt-agent-wrap)){display:none}
   [data-meteor-sheet][data-testid=meteor-capture][data-placement=bottom]{margin:16px 16px 16px auto;width:min(450px,94vw);max-width:94vw;height:calc(100dvh - 32px);max-height:calc(100dvh - 32px);border-radius:25px}
+  [data-meteor-sheet][data-testid=meteor-capture][data-multi-round=true][data-placement=bottom]{width:min(960px,94vw)}
   [data-meteor-sheet][data-testid=meteor-capture] [data-overlay-body]{padding:9px 22px;flex:1}
   [data-meteor-sheet][data-testid=meteor-capture] .mt-annotated{max-height:clamp(72px,15vh,144px)}
 }

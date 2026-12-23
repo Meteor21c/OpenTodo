@@ -14,6 +14,8 @@ export function useMeteorPhotos(busy: boolean, vaultKey?: string) {
   const [photos, setPhotos] = useState<PreparedPhoto[]>(() => initial?.photos ?? [])
   const [photoError, setPhotoError] = useState('')
   const [imagesUnsupported, setImagesUnsupportedState] = useState(() => initial?.imagesUnsupported ?? false)
+  const [preparing, setPreparing] = useState(false)
+  const preparingCount = useRef(0)
   const photosRef = useRef<PreparedPhoto[]>(photos)
   photosRef.current = photos
   const vaultKeyRef = useRef(vaultKey)
@@ -44,11 +46,18 @@ export function useMeteorPhotos(busy: boolean, vaultKey?: string) {
     if (!files.length || busy) return
     setPhotoError('')
     setImagesUnsupportedState(false)
-    const mod = await import('../../lib/assistantImages')
-    const res = await mod.addPhotos(photosRef.current, files)
-    setPhotos(res.photos)
-    writePhotoVaultPhotos(vaultKeyRef.current, res.photos, false)
-    if (res.error) setPhotoError(res.error)
+    preparingCount.current += 1
+    setPreparing(true)
+    try {
+      const mod = await import('../../lib/assistantImages')
+      const res = await mod.addPhotos(photosRef.current, files)
+      setPhotos(res.photos)
+      writePhotoVaultPhotos(vaultKeyRef.current, res.photos, false)
+      if (res.error) setPhotoError(res.error)
+    } finally {
+      preparingCount.current = Math.max(0, preparingCount.current - 1)
+      if (preparingCount.current === 0) setPreparing(false)
+    }
   }
 
   function remove(id: string) {
@@ -85,6 +94,7 @@ export function useMeteorPhotos(busy: boolean, vaultKey?: string) {
     photos,
     photoError,
     imagesUnsupported,
+    preparing,
     setPhotoError,
     setImagesUnsupported,
     addFiles,
@@ -97,6 +107,7 @@ export function useMeteorPhotos(busy: boolean, vaultKey?: string) {
 export function MeteorPhotoStrip({
   photos,
   busy,
+  preparing = false,
   photoError,
   imagesUnsupported,
   needAIWarning,
@@ -105,15 +116,21 @@ export function MeteorPhotoStrip({
 }: {
   photos: readonly PreparedPhoto[]
   busy: boolean
+  preparing?: boolean
   photoError?: string
   imagesUnsupported?: boolean
   needAIWarning?: boolean
   onRemove: (id: string) => void
   onClearAll?: () => void
 }) {
-  if (!photos.length && !photoError && !imagesUnsupported) return null
+  if (!photos.length && !preparing && !photoError && !imagesUnsupported) return null
   return (
     <div className="mt-photo-strip" data-testid="meteor-photo-strip">
+      {preparing && (
+        <p className="mt-photo-note" role="status" data-testid="meteor-photo-preparing">
+          {r31Copy.photoPreparing}
+        </p>
+      )}
       {photos.length > 0 && (
         <div className="mt-photo-thumbs" role="list" aria-label={r31Copy.photoCountLabel(photos.length)}>
           {photos.map((p, idx) => (

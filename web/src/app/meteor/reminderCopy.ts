@@ -218,3 +218,29 @@ export const healthCardCopy = {
   notifDeniedToast: '系统通知权限未放行，请按教程在系统设置中开启',
   bothEnabledToast: '已开启本机通知与紧急闹钟接收',
 } as const
+
+export const offsetSyncCopy = {
+  selectAria: '相对提前时间',
+  onTimeSummary: '准时提醒',
+  beforeSummary: (span: string) => `提前 ${span}`,
+  afterSummary: (span: string) => `晚于日程 ${span}`,
+  customOption: '自定义时长…',
+  customWithValue: (summary: string) => `自定义（${summary}）`,
+  customPrefix: '提前',
+  customValueAria: '自定义提前时长',
+  customUnitAria: '自定义时长单位',
+  maxHint: '最多支持提前 365 天',
+  unitLabels: {
+    minute: '分钟',
+    hour: '小时',
+    day: '天',
+  },
+  presets: [
+    { value: 0, label: '准时提醒' },
+    { value: 10, label: '提前 10 分钟' },
+    { value: 30, label: '提前 30 分钟' },
+    { value: 60, label: '提前 1 小时' },
+    { value: 300, label: '提前 5 小时' },
+    { value: 1440, label: '提前 1 天' },
+  ] as const,
+} as const

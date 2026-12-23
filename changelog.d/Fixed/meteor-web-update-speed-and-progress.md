@@ -1,0 +1,1 @@
+Signed web updates now serialize concurrent checks with Web Locks, show file-download progress in the version card, reset the manual check timeout while downloads progress, and enable scoped gzip for `app-manifest.json` and `sw.js` in the Meteor nginx template.

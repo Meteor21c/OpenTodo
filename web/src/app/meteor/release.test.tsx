@@ -4,7 +4,7 @@ import { click, render, waitFor } from '../../ui/test-utils'
 import type { TrustRecord } from '../../lib/appTrust'
 import * as trust from '../../lib/appTrust'
 import { writeString } from '../../lib/deviceStorage'
-import { available, candidate, checkRelease, current, deferRelease, deferred, fromTrust, releaseText } from './release'
+import { available, candidate, checkRelease, current, deferRelease, deferred, fromTrust, releaseText, updateProgress } from './release'
 import ReleaseNotice, { ReleaseCard } from './ReleaseNotice'
 
 const version = current.build.slice(1).replace(/\d+$/, n => String(Number(n) + 1))
@@ -19,6 +19,7 @@ const record = {
 afterEach(() => {
   delete window.meteorDesktop
   available.set(null)
+  updateProgress.set(null)
   writeString('meteor.updateDeferred', null)
   writeString('meteor.releaseSeen', null)
   vi.unstubAllGlobals()
@@ -103,5 +104,47 @@ describe('Meteor stable distribution', () => {
       expect(r.container.querySelector('[data-release]')?.textContent).toContain(releaseText.now)
       expect(deferred(next.build)).toBe(true)
     } finally { await r.unmount() }
+  })
+  it('shows determinate download progress and clears it when the update is ready', async () => {
+    const workers = Object.assign(new EventTarget(), { controller: { postMessage: vi.fn() } })
+    vi.stubGlobal('navigator', { onLine: true, serviceWorker: workers })
+    const loadSpy = vi.spyOn(trust, 'loadTrust').mockResolvedValue(null)
+    const r = await render(<><ReleaseNotice ready={false} /><ReleaseCard /></>)
+    try {
+      workers.dispatchEvent(Object.assign(new Event('message'), {
+        data: { type: 'opentodo-app', state: 'progress', progress: { phase: 'downloading', version, done: 120, total: 240 } },
+      }))
+      await waitFor(() => r.container.textContent?.includes(releaseText.downloading(120, 240)) ?? false)
+      const bar = r.container.querySelector('[role="progressbar"]')
+      expect(bar?.getAttribute('aria-valuenow')).toBe('50')
+      loadSpy.mockResolvedValue(record)
+      workers.dispatchEvent(Object.assign(new Event('message'), {
+        data: { type: 'opentodo-app', state: 'ready', version },
+      }))
+      await waitFor(() => !r.container.querySelector('[role="progressbar"]') && (r.container.textContent?.includes(releaseText.now) ?? false))
+    } finally { await r.unmount() }
+  })
+  it('keeps a manual check alive past the stall window while progress events arrive', async () => {
+    vi.useFakeTimers()
+    try {
+      let port: MessagePort | null = null
+      const controller = {
+        postMessage: vi.fn((_: unknown, ports: MessagePort[]) => { port = ports[0] }),
+      }
+      const workers = Object.assign(new EventTarget(), { controller })
+      vi.spyOn(trust, 'loadTrust').mockResolvedValue(record)
+      vi.stubGlobal('navigator', { onLine: true, serviceWorker: workers })
+      const promise = checkRelease()
+      await vi.advanceTimersByTimeAsync(30_000)
+      workers.dispatchEvent(Object.assign(new Event('message'), {
+        data: { type: 'opentodo-app', state: 'progress', progress: { phase: 'downloading', version, done: 100, total: 291 } },
+      }))
+      await vi.advanceTimersByTimeAsync(30_000)
+      port!.postMessage('installed')
+      port!.close()
+      expect(await promise).toEqual(next)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

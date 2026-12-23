@@ -128,3 +128,29 @@ export const prefsSaved = '已保存安排偏好'
 export const prefsSyncHint = '安排偏好与分类规则会随账号同步（端到端加密账号自动加密），随时可修改或删除。'
 export const prefsCandidatesSection = '智能录入候选查重'
 export const close = '关闭'
+
+// Multi-round refinement & duplicate batch controls.
+export const reviewSourceLabel = '录入原文'
+export const attachedPhotosCount = (n: number) => `附带 ${n} 张图片`
+export const attachedPhotoAlt = (idx: number) => `附带图片 ${idx}`
+export const refineInputAria = '补充说明或修改要求'
+export const refinePlaceholder = '结果不满意？继续告诉 AI 怎么修改…'
+export const refineReplyPlaceholder = '补充回答，或继续告诉 AI 怎么修改…'
+export const refineLimitHint = (max: number) => `已达最多 ${max} 轮，可直接确认或编辑单条`
+export const refineSendAria = '发送修改指令'
+export const refineStopAria = '停止本轮调整'
+export const refiningStatus = (round: number) => `正在生成第 ${round} 轮结果…`
+export const roundsTablistAria = '多轮识别结果切换'
+export const roundLabel = (round: number) => `第 ${round} 轮`
+export const roundAdoptedBadge = '当前采用'
+export const roundPickBtn = (round: number) => `采用第 ${round} 轮`
+export const adoptAndSaveCount = (round: number, n: number) => `采用第 ${round} 轮并保存 ${n} 项`
+export const adoptConfirmTitle = (round: number) => `采用第 ${round} 轮结果`
+export const adoptConfirmBody = (round: number, n: number) => `将按第 ${round} 轮识别结果保存 ${n} 项日程，保存后仍支持撤销。`
+export const adoptConfirmPrimary = (round: number) => `确认采用第 ${round} 轮`
+export const adoptToastPrefix = (round: number, label: string) => `已采用第 ${round} 轮结果 · ${label}`
+export const dupBatchAria = '疑似重复事项批量处理'
+export const dupBatchSummary = (n: number) => `发现 ${n} 条疑似重复（默认新建）`
+export const dupBatchAllCreate = '全部仍新建'
+export const dupBatchAllSkip = '全部跳过'
+export const dupBatchAllUpdate = '全部更新原项'

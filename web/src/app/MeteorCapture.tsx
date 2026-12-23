@@ -54,10 +54,11 @@ import { visibleProjects } from '../lib/projects'
 import { isReusable } from '../lib/reusable'
 import { canEditTask } from '../lib/sharing'
 import type { Route } from './router'
-import type { User } from '../lib/types'
-import { parseCapture, type CaptureTask } from '../meteor/parse'
+import type { Task, User } from '../lib/types'
+import { parseCapture, type CaptureDraftSummary, type CaptureTask, type CaptureTurn } from '../meteor/parse'
 import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
 import CaptureCards from './meteor/CaptureCards'
+import { MAX_CAPTURE_ROUNDS, type CaptureRound } from './meteor/CaptureRoundPanel'
 import DraftLocationBar from './meteor/DraftLocationBar'
 import { resolveInitialReminderAt } from './meteor/DraftReminderBar'
 import { markMeteorWorkDirty } from './meteor/dirtyGuard'
@@ -514,9 +515,24 @@ function mapParsedTasksForScope(
   })
 }
 
+function toDraftSummaries(tasks: readonly CaptureTask[]): CaptureDraftSummary[] {
+  return tasks.slice(0, 60).map(t => ({
+    title: t.title,
+    ...(t.due ? { due: t.due } : {}),
+    ...(t.deadline ? { deadline: t.deadline } : {}),
+    ...(t.recurrence ? { recurrence: t.recurrence } : {}),
+    ...(t.weekParity ? { weekParity: t.weekParity } : {}),
+    ...(t.project ? { project: t.project } : {}),
+    ...(t.notes ? { notes: t.notes } : {}),
+    reminderMinutes: t.reminderMinutes,
+    ...(t.urgent ? { urgent: true } : {}),
+  }))
+}
+
 async function executeSaveCapturePlan({
   reviewed,
   preview,
+  adoptedRound,
   scopeKey,
   refToTaskId,
   writeScope,
@@ -524,9 +540,11 @@ async function executeSaveCapturePlan({
   inline,
   capture,
   setReviewedState,
+  onFinished,
 }: {
   reviewed: ReviewedDraft[]
   preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string }
+  adoptedRound?: number
   scopeKey?: string
   refToTaskId?: Map<string, string>
   writeScope: CaptureWriteScope
@@ -534,11 +552,14 @@ async function executeSaveCapturePlan({
   inline: boolean
   capture: ReturnType<typeof createReview>
   setReviewedState: (s: ReviewedState | null) => void
+  onFinished: () => void
 }) {
   const readyItems = reviewed.filter(r => r.action !== 'skip' && r.action !== 'resolve')
   const unresolvedItems = reviewed.filter(r => r.action === 'resolve')
   if (!readyItems.length && !unresolvedItems.length) {
-    showBulkToast(smart.keptOriginalsToast, null); setReviewedState(null)
+    showBulkToast(smart.keptOriginalsToast, null)
+    setReviewedState(null)
+    onFinished()
     capture.change({ preview: null, text: '', saving: false, editing: null, destination: {}, error: '' })
     if (!inline) meteorRequest.set(null)
     return
@@ -550,13 +571,17 @@ async function executeSaveCapturePlan({
     if (sheet?.value && !sheet.notes && readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet)?.value === sheet.value) {
       writeQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet, { value: '' })
     }
-    if (result.undoId || result.created > 0 || result.updated > 0) showBulkToast(result.label, result.undoId)
+    if (result.undoId || result.created > 0 || result.updated > 0) {
+      const toastText = adoptedRound ? smart.adoptToastPrefix(adoptedRound, result.label) : result.label
+      showBulkToast(toastText, result.undoId)
+    }
     if (result.remaining.length > 0) {
       const nextPreview = { ...preview, tasks: result.remaining.map(r => r.task) }
       setReviewedState({ preview: nextPreview, items: result.remaining, refToTaskId })
       capture.change({ preview: nextPreview, saving: false, editing: null, error: smart.partialRemainingHint(result.remaining.length) })
     } else {
       setReviewedState(null)
+      onFinished()
       capture.change({ preview: null, text: '', saving: false, editing: null, destination: {}, error: '' })
       if (!inline) meteorRequest.set(null)
     }
@@ -630,6 +655,205 @@ function resolveTargetDestination(
   return rawTarget
 }
 
+async function runCaptureParseOrRefine(opts: {
+  text: string
+  instruction?: string
+  baseRound?: CaptureRound
+  history?: CaptureTurn[]
+  useAI: boolean
+  userId: string
+  prefs: CapturePrefs
+  target: Destination
+  writeScope: CaptureWriteScope
+  allWorkspaces: boolean
+  options: string[]
+  shareCandidates: boolean
+  encrypted: boolean
+  visibleTasks: readonly Task[]
+  projects: ReturnType<typeof useProjectsLoaded>
+  memberships: ReturnType<typeof useMembershipMapOrLoading>
+  labelNames: ReadonlyMap<string, string>
+  writableSharedProjects: { id: string; name: string }[]
+  defaultCollabProject: { id: string; name: string } | undefined
+  locationContext: InferredLocationContext
+  meteorPrefs: ReturnType<typeof useMeteorPrefs>
+  connection?: string
+  images?: ReturnType<ReturnType<typeof useMeteorPhotos>['toWireImages']>
+  signal: AbortSignal
+}) {
+  const {
+    text, instruction, baseRound, history, useAI, userId, prefs, target, writeScope, allWorkspaces,
+    options, shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+    writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection, images, signal,
+  } = opts
+  const zone = viewerZone()
+  const projectHints = prefs.autoClassify && !target.label ? allWorkspaces && useAI ? categories : options : []
+  const canSendCandidates = useAI && shareCandidates && !encrypted && !allWorkspaces && visibleTasks.length > 0
+  const queryText = instruction ? `${text.trim()} ${instruction}` : text.trim()
+  const shortlist = canSendCandidates
+    ? shortlistCandidatesForAI(queryText, visibleTasks, memberships ?? new Map(), labelNames, zone, target.targetTaskId, target.day, writeScope)
+    : { candidates: [], refToTaskId: new Map<string, string>() }
+  const personalList = projects && memberships && writeScope.kind === 'all'
+    ? visibleProjects(projects).filter(p => !isReusable(p) && !memberships.has(p.id) && canEditTask({ project_id: p.id }, memberships))
+    : []
+  const personalProjectNames = !target.projectId && writeScope.kind === 'all' ? personalList.map(p => p.name) : []
+  const locCtxForParse = meteorPrefs.autoLocation
+    ? (useAI && shareCandidates && !encrypted ? toServerLocationContext(locationContext) : { savedPlaces: locationContext.savedPlaces })
+    : undefined
+  const result = await parseCapture({
+    text: text.trim(),
+    images,
+    projects: projectHints,
+    personalProjects: personalProjectNames,
+    ...prefs,
+    autoLocation: meteorPrefs.autoLocation,
+    locationContext: locCtxForParse,
+    zone,
+    selectedDay: target.day,
+    useAI,
+    connection,
+    signal,
+    candidates: shortlist.candidates,
+    categoryRules: meteorPrefs.categoryRules,
+    ...(instruction && baseRound ? { currentDrafts: toDraftSummaries(baseRound.tasks), history, instruction } : {}),
+  })
+  if (signal.aborted || result.imagesUnsupported || !result.tasks.length) {
+    return { result, shortlist, mapped: null as CaptureTask[] | null, analyzed: null as ReviewedDraft[] | null, warning: result.warning }
+  }
+  const defaultScopePref = reminderScopePref(userId)
+  const rawCombined = instruction ? `${text}\n${instruction}` : text
+  const mapped = mapParsedTasksForScope(result.tasks, rawCombined, target, writeScope, personalList, writableSharedProjects, defaultCollabProject, memberships, defaultScopePref)
+  const collabWarn = writeScope.kind === 'collab' && writableSharedProjects.length === 0 ? scopedAiCopy.collabNoSharedWarning : undefined
+  const warning = [result.warning, collabWarn].filter(Boolean).join(' ') || undefined
+  const analyzed = analyzeDraftBatch(mapped, {
+    rawText: text.trim(), tasks: visibleTasks, memberships: memberships ?? new Map(), labelNames, zone,
+    targetTaskId: target.targetTaskId, weekendDefault: meteorPrefs.weekendDefault, writeScope,
+  }, shortlist.refToTaskId)
+  return { result, shortlist, mapped, analyzed, warning }
+}
+
+function buildRefinementHistory(rounds: readonly CaptureRound[], upToIndex: number): CaptureTurn[] {
+  const history: CaptureTurn[] = []
+  for (let i = 0; i <= upToIndex; i++) {
+    const r = rounds[i]
+    if (r.instruction) history.push({ role: 'user', text: r.instruction.slice(0, 600) })
+    const replyText = [r.summary, r.followUp].filter(Boolean).join(' ')
+    if (replyText) history.push({ role: 'assistant', text: replyText.slice(0, 600) })
+  }
+  return history.slice(-6)
+}
+
+function useCaptureRoundOps(opts: {
+  text: string
+  preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
+  busy: 'parse' | 'save' | null
+  refining: boolean
+  reviewed: ReviewedDraft[]
+  reviewedState: ReviewedState | null
+  effectiveRounds: CaptureRound[]
+  safeRoundIndex: number
+  visibleTasks: readonly Task[]
+  memberships: ReturnType<typeof useMembershipMapOrLoading>
+  meteorPrefs: ReturnType<typeof useMeteorPrefs>
+  scopeKey?: string
+  writeScope: CaptureWriteScope
+  sheet: { value: string; notes?: string | null } | null
+  inline: boolean
+  capture: ReturnType<typeof createReview>
+  setReviewedState: (s: ReviewedState | null) => void
+  setRounds: React.Dispatch<React.SetStateAction<CaptureRound[]>>
+  setActiveRoundIndex: (idx: number) => void
+  setRefineError: (err: string) => void
+  clearRoundsOnly: () => void
+  clearPhotos: () => void
+}) {
+  const {
+    text, preview, busy, refining, reviewed, reviewedState, effectiveRounds, safeRoundIndex,
+    visibleTasks, memberships, meteorPrefs, scopeKey, writeScope, sheet, inline, capture,
+    setReviewedState, setRounds, setActiveRoundIndex, setRefineError, clearRoundsOnly, clearPhotos,
+  } = opts
+
+  function syncActiveRound(nextItems: ReviewedDraft[], nextPreview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string }, refMap?: Map<string, string>) {
+    setReviewedState({ preview: nextPreview, items: nextItems, refToTaskId: refMap })
+    setRounds(cur => {
+      if (!cur.length) return cur
+      const idx = Math.min(safeRoundIndex, cur.length - 1)
+      return cur.map((r, i) => i === idx ? { ...r, tasks: nextPreview.tasks, reviewed: nextItems } : r)
+    })
+    capture.change({ preview: nextPreview, error: '' })
+  }
+
+  function selectRound(index: number) {
+    if (busy || refining || index < 0 || index >= effectiveRounds.length) return
+    const targetRound = effectiveRounds[index]
+    const nextPreview = { tasks: targetRound.tasks, source: targetRound.source, warning: targetRound.warning }
+    setActiveRoundIndex(index)
+    setRefineError('')
+    setReviewedState({ preview: nextPreview, items: targetRound.reviewed, refToTaskId: reviewedState?.refToTaskId })
+    capture.change({ preview: nextPreview, editing: null, error: '' })
+  }
+
+  function commitReviewed(nextItems: ReviewedDraft[]) {
+    if (!preview || busy || refining) return
+    if (!nextItems.length) { clearRoundsOnly(); setReviewedState(null); capture.change({ preview: null, error: '' }); return }
+    const nextPreview = { ...preview, tasks: nextItems.map(r => r.task) }
+    syncActiveRound(nextItems, nextPreview, reviewedState?.refToTaskId)
+  }
+
+  function updateReviewedItem(index: number, updater: (item: ReviewedDraft) => ReviewedDraft) {
+    if (!preview || busy || refining) return
+    commitReviewed(reviewed.map((item, i) => i === index ? updater(item) : item))
+  }
+
+  function handleBulkDuplicates(action: 'create' | 'skip' | 'update') {
+    if (!preview || busy || refining) return
+    const zone = viewerZone(), m = memberships ?? new Map()
+    commitReviewed(reviewed.map(item => {
+      if (item.relation !== 'duplicate') return item
+      if (action === 'update' && item.matchedSnapshot && !item.matchedSnapshot.readOnly) {
+        return selectUpdateTarget(item, item.matchedSnapshot, text.trim(), visibleTasks, m, zone, meteorPrefs.weekendDefault, item.noteMode)
+      }
+      if (action === 'create' || action === 'skip') return { ...item, action }
+      return item
+    }))
+  }
+
+  function handleSelectCandidate(index: number, candidate: MatchSnapshot, noteMode?: 'append' | 'replace') {
+    updateReviewedItem(index, item =>
+      selectUpdateTarget(item, candidate, text.trim(), visibleTasks, memberships ?? new Map(), viewerZone(), meteorPrefs.weekendDefault, noteMode ?? item.noteMode),
+    )
+  }
+
+  async function save() {
+    if (busy || refining || capture.read().saving || !preview) return
+    const adoptedRound = effectiveRounds.length >= 2 ? effectiveRounds[safeRoundIndex]?.round : undefined
+    await executeSaveCapturePlan({
+      reviewed, preview, adoptedRound, scopeKey, refToTaskId: reviewedState?.refToTaskId,
+      writeScope, sheet, inline, capture, setReviewedState,
+      onFinished: () => {
+        clearPhotos()
+        clearRoundsOnly()
+      },
+    })
+  }
+
+  function revise(tasks: CaptureTask[]) {
+    if (!preview || busy || refining) return
+    if (!tasks.length) { clearRoundsOnly(); setReviewedState(null); capture.change({ preview: null, error: '' }); return }
+    if (tasks.length === reviewed.length) {
+      const zone = viewerZone(), m = memberships ?? new Map()
+      commitReviewed(reviewed.map((item, i) => tasks[i] === item.task ? item : refreshEditedDraft(item, tasks[i], visibleTasks, m, zone, meteorPrefs.weekendDefault)))
+      return
+    }
+    const nextPreview = { ...preview, tasks }
+    const nextItems = reviewed.filter(r => tasks.includes(r.task))
+    if (nextItems.length === tasks.length) syncActiveRound(nextItems, nextPreview, reviewedState?.refToTaskId)
+    else { setReviewedState(null); capture.change({ preview: nextPreview, error: '' }) }
+  }
+
+  return { selectRound, updateReviewedItem, handleBulkDuplicates, handleSelectCandidate, save, revise }
+}
+
 function buildCaptureContextText(opts: {
   sharedProject: { name: string; memberCount: number } | undefined
   writeScope: CaptureWriteScope
@@ -650,40 +874,21 @@ function buildCaptureContextText(opts: {
   ].filter(Boolean).join(' · ')
 }
 
-export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, draftKey, route, manual, active = true }: {
-  active?: boolean
-  user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; draftKey?: string; route?: Route; manual?: () => void
+function useCaptureContextData(opts: {
+  inline: boolean
+  route?: Route
+  text: string
+  destination: Destination
+  labels: ReturnType<typeof useLabels>
+  allTasks: ReturnType<typeof useLiveTasks>
+  places: ReturnType<typeof useLivePlaces>
+  noteRows: ReturnType<typeof useNoteRows>
+  projects: ReturnType<typeof useProjectsLoaded>
+  memberships: ReturnType<typeof useMembershipMapOrLoading>
+  selected: ReturnType<typeof meteorSelection.use>
+  allWorkspaces: boolean
 }) {
-  const effectiveDraftKey = draftKey ?? scopeKey
-  const vaultKey = effectiveDraftKey ? photoVaultKey(user.id, effectiveDraftKey, 'capture') : undefined
-  const [sheet] = useState(() => fromSheet ? readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet) : null)
-  const [capture] = useState(() => {
-    const rev = createReview(sheet?.value, user.id, effectiveDraftKey)
-    const vaulted = readPhotoVault(vaultKey)
-    if (!rev.read().text && vaulted?.text) rev.change({ text: vaulted.text })
-    return rev
-  })
-  const { text, preview, editing, error, saving, destination, minimised } = useSyncExternalStore(capture.subscribe, capture.read)
-  const setError = (error: string) => capture.change({ error })
-  const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
-  const [shareCandidates, setShareCandidates] = useState(() => shareCandidatesPref(user.id))
-  const [parsing, setParsing] = useState(false)
-  const [reviewedState, setReviewedState] = useState<ReviewedState | null>(null)
-  const busy = saving ? 'save' : parsing ? 'parse' : null
-  const photoState = useMeteorPhotos(!!busy, vaultKey)
-  const hasDraft = !!text.trim() || photoState.photos.length > 0 || !!preview || !!busy
-  useCaptureDirtyAndVault(vaultKey, effectiveDraftKey, text, hasDraft)
-  const request = useRef<AbortController | null>(null)
-  const choices = useId()
-  const labels = useLabels(), allTasks = useLiveTasks(), places = useLivePlaces(), noteRows = useNoteRows()
-  const meteorPrefs = useMeteorPrefs(), enc = useEncryption()
-  const encrypted = enc.enabled || enc.recordMissing || !!enc.migration
-  const access = useCaptureAccess(user)
-  const { available: canAI, privacy, connection } = access
-  const selected = meteorSelection.use(), state = useWorkspaceState()
-  const defaultScope = inline && !state.all && state.current === state.defaultId ? state.defaultId : ''
-  useLayoutEffect(() => { if (defaultScope) capture.resolveDefault(defaultScope) }, [capture, defaultScope])
-  const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
+  const { inline, route, text, destination, labels, allTasks, places, noteRows, projects, memberships, selected, allWorkspaces } = opts
   const visibleTasks = useMemo(
     () => allTasks && projects ? withoutArchived(allTasks, projects).filter(t => !t.skipped && !t.deleted_at) : [],
     [allTasks, projects],
@@ -719,8 +924,6 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     () => inferLocationContext(visibleTasks, places, noteRows, target.day),
     [visibleTasks, places, noteRows, target.day],
   )
-  useCaptureBusEffects({ inline, active, hasDraft, text, target, contextKey, capture, setPending })
-
   const targetName = target.projectId && projects?.find(p => p.id === target.projectId)?.name
   const targetMembership = target.projectId ? memberships?.get(target.projectId) : undefined
   const person = targetMembership?.members.find(m => m.userId === target.assigneeId)
@@ -728,13 +931,8 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     ? { name: targetName, memberCount: targetMembership.members.length }
     : undefined
   const contextText = buildCaptureContextText({
-    sharedProject, writeScope, project, target, targetName: targetName || undefined, person, allWorkspaces: !!state.all,
+    sharedProject, writeScope, project, target, targetName: targetName || undefined, person, allWorkspaces,
   })
-  function setText(value: string, selected?: Destination) {
-    const next = selected ?? (value ? target : {})
-    setPending(!value && selected ? { key: contextKey, value: selected } : null)
-    capture.change({ text: value, destination: next, error: '' })
-  }
   const options = useMemo(() => [...new Set([...categories, ...labels.map(l => l.name).filter(s => s.length <= 48)])], [labels])
   const scopedProjects = useMemo(() => {
     if (!projects) return []
@@ -743,8 +941,66 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     return projects
   }, [projects, memberships, writeScope])
   const targets = useMemo(() => targetChoices(scopedProjects, memberships, options), [scopedProjects, memberships, options])
-  const ready = (!!text.trim() || photoState.photos.length > 0) && text.length <= 2000 && !busy
-  useEffect(() => () => request.current?.abort(), [])
+  return {
+    visibleTasks, labelNames, writeScope, placeholderText, scopeBadge, writableSharedProjects,
+    defaultCollabProject, contextKey, setPending, target, locationContext, sharedProject, contextText, options, targets,
+  }
+}
+
+export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, draftKey, route, manual, active = true }: {
+  active?: boolean
+  user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; draftKey?: string; route?: Route; manual?: () => void
+}) {
+  const effectiveDraftKey = draftKey ?? scopeKey
+  const vaultKey = effectiveDraftKey ? photoVaultKey(user.id, effectiveDraftKey, 'capture') : undefined
+  const [sheet] = useState(() => fromSheet ? readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet) : null)
+  const [capture] = useState(() => {
+    const rev = createReview(sheet?.value, user.id, effectiveDraftKey)
+    const vaulted = readPhotoVault(vaultKey)
+    if (!rev.read().text && vaulted?.text) rev.change({ text: vaulted.text })
+    return rev
+  })
+  const { text, preview, editing, error, saving, destination, minimised } = useSyncExternalStore(capture.subscribe, capture.read)
+  const setError = (error: string) => capture.change({ error })
+  const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
+  const [shareCandidates, setShareCandidates] = useState(() => shareCandidatesPref(user.id))
+  const [parsing, setParsing] = useState(false)
+  const [refining, setRefining] = useState(false)
+  const [refineError, setRefineError] = useState('')
+  const [rounds, setRounds] = useState<CaptureRound[]>([])
+  const [activeRoundIndex, setActiveRoundIndex] = useState(0)
+  const [reviewedState, setReviewedState] = useState<ReviewedState | null>(null)
+  const busy = saving ? 'save' : parsing ? 'parse' : null
+  const photoState = useMeteorPhotos(!!busy || refining, vaultKey)
+  const hasDraft = !!text.trim() || photoState.photos.length > 0 || !!preview || !!busy || refining
+  useCaptureDirtyAndVault(vaultKey, effectiveDraftKey, text, hasDraft)
+  const request = useRef<AbortController | null>(null)
+  const refineReq = useRef<AbortController | null>(null)
+  const choices = useId()
+  const labels = useLabels(), allTasks = useLiveTasks(), places = useLivePlaces(), noteRows = useNoteRows()
+  const meteorPrefs = useMeteorPrefs(), enc = useEncryption()
+  const encrypted = enc.enabled || enc.recordMissing || !!enc.migration
+  const access = useCaptureAccess(user)
+  const { available: canAI, privacy, connection } = access
+  const selected = meteorSelection.use(), state = useWorkspaceState()
+  const defaultScope = inline && !state.all && state.current === state.defaultId ? state.defaultId : ''
+  useLayoutEffect(() => { if (defaultScope) capture.resolveDefault(defaultScope) }, [capture, defaultScope])
+  const projects = useProjectsLoaded(), memberships = useMembershipMapOrLoading()
+  const {
+    visibleTasks, labelNames, writeScope, placeholderText, scopeBadge, writableSharedProjects,
+    defaultCollabProject, contextKey, setPending, target, locationContext, sharedProject, contextText, options, targets,
+  } = useCaptureContextData({
+    inline, route, text, destination, labels, allTasks, places, noteRows, projects, memberships, selected, allWorkspaces: !!state.all,
+  })
+  useCaptureBusEffects({ inline, active, hasDraft, text, target, contextKey, capture, setPending })
+
+  function setText(value: string, selected?: Destination) {
+    const next = selected ?? (value ? target : {})
+    setPending(!value && selected ? { key: contextKey, value: selected } : null)
+    capture.change({ text: value, destination: next, error: '' })
+  }
+  const ready = (!!text.trim() || photoState.photos.length > 0) && text.length <= 2000 && !busy && !photoState.preparing
+  useEffect(() => () => { request.current?.abort(); refineReq.current?.abort() }, [])
 
   const reviewed = useMemo<ReviewedDraft[]>(() => {
     if (!preview) return []
@@ -756,55 +1012,60 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     })
   }, [preview, reviewedState, text, visibleTasks, memberships, labelNames, destination.targetTaskId, meteorPrefs.weekendDefault, writeScope])
 
+  const effectiveRounds = useMemo<CaptureRound[]>(() => {
+    if (!preview) return []
+    if (rounds.length > 0) return rounds
+    return [{
+      round: 1,
+      source: preview.source,
+      warning: preview.warning,
+      tasks: preview.tasks,
+      reviewed,
+    }]
+  }, [preview, rounds, reviewed])
+
+  const safeRoundIndex = effectiveRounds.length > 0 ? Math.min(activeRoundIndex, effectiveRounds.length - 1) : 0
+
   function close() {
     if (busy === 'save') return
     request.current?.abort(); setParsing(false)
+    refineReq.current?.abort(); setRefining(false)
     if (!inline) meteorRequest.set(null)
+  }
+
+  function stopRefine() {
+    refineReq.current?.abort()
+    refineReq.current = null
+    setRefining(false)
+  }
+
+  function clearRoundsOnly() {
+    refineReq.current?.abort()
+    refineReq.current = null
+    setRefining(false)
+    setRefineError('')
+    setRounds([])
+    setActiveRoundIndex(0)
   }
 
   async function parse(useAI: boolean) {
     if (!ready || (useAI && !canAI) || request.current) return
     const controller = new AbortController()
-    request.current = controller; setParsing(true); setError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
+    request.current = controller; setParsing(true); setError(''); setRefineError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
     try {
-      const zone = viewerZone()
-      const projectHints = prefs.autoClassify && !target.label ? state.all && useAI ? categories : options : []
-      const canSendCandidates = useAI && shareCandidates && !encrypted && !state.all && visibleTasks.length > 0
-      const shortlist = canSendCandidates
-        ? shortlistCandidatesForAI(text.trim(), visibleTasks, memberships ?? new Map(), labelNames, zone, target.targetTaskId, target.day, writeScope)
-        : { candidates: [], refToTaskId: new Map<string, string>() }
-      const personalList = projects && memberships && writeScope.kind === 'all'
-        ? visibleProjects(projects).filter(p => !isReusable(p) && !memberships.has(p.id) && canEditTask({ project_id: p.id }, memberships))
-        : []
-      const personalProjectNames = !target.projectId && writeScope.kind === 'all' ? personalList.map(p => p.name) : []
-      const locCtxForParse = meteorPrefs.autoLocation
-        ? (useAI && shareCandidates && !encrypted ? toServerLocationContext(locationContext) : { savedPlaces: locationContext.savedPlaces })
-        : undefined
-      const result = await parseCapture({
-        text: text.trim(), images: photoState.toWireImages(), projects: projectHints, personalProjects: personalProjectNames, ...prefs,
-        autoLocation: meteorPrefs.autoLocation, locationContext: locCtxForParse,
-        zone, selectedDay: target.day, useAI, connection,
-        signal: controller.signal, candidates: shortlist.candidates, categoryRules: meteorPrefs.categoryRules,
+      const { result, shortlist, mapped, analyzed, warning } = await runCaptureParseOrRefine({
+        text, useAI, userId: user.id, prefs, target, writeScope, allWorkspaces: !!state.all, options,
+        shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+        writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+        images: photoState.toWireImages(), signal: controller.signal,
       })
       if (controller.signal.aborted) return
       if (useAI && result.source === 'local') refreshCaptureAccess()
-      if (result.imagesUnsupported) {
-        photoState.setImagesUnsupported(true)
-        return
-      }
-      if (!result.tasks.length) {
-        setError(result.warning || smart.noTaskFoundError)
-        return
-      }
-      const defaultScopePref = reminderScopePref(user.id)
-      const mapped = mapParsedTasksForScope(result.tasks, text, target, writeScope, personalList, writableSharedProjects, defaultCollabProject, memberships, defaultScopePref)
-      const collabWarn = writeScope.kind === 'collab' && writableSharedProjects.length === 0 ? scopedAiCopy.collabNoSharedWarning : undefined
-      const nextPreview = { ...result, warning: [result.warning, collabWarn].filter(Boolean).join(' ') || undefined, tasks: mapped }
-      const analyzed = analyzeDraftBatch(mapped, {
-        rawText: text.trim(), tasks: visibleTasks, memberships: memberships ?? new Map(), labelNames, zone,
-        targetTaskId: target.targetTaskId, weekendDefault: meteorPrefs.weekendDefault, writeScope,
-      }, shortlist.refToTaskId)
-      photoState.clear()
+      if (result.imagesUnsupported) { photoState.setImagesUnsupported(true); return }
+      if (!mapped || !analyzed) { setError(result.warning || smart.noTaskFoundError); return }
+      const nextPreview = { ...result, warning, tasks: mapped }
+      setRounds([{ round: 1, source: result.source, warning, followUp: result.followUp, quickReplies: result.quickReplies, tasks: mapped, reviewed: analyzed }])
+      setActiveRoundIndex(0)
       setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId: shortlist.refToTaskId })
       capture.change({ minimised: false, preview: nextPreview })
     } catch {
@@ -815,46 +1076,45 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     }
   }
 
-  function commitReviewed(nextItems: ReviewedDraft[]) {
-    if (!preview || busy) return
-    if (!nextItems.length) { setReviewedState(null); capture.change({ preview: null, error: '' }); return }
-    const nextPreview = { ...preview, tasks: nextItems.map(r => r.task) }
-    setReviewedState({ preview: nextPreview, items: nextItems, refToTaskId: reviewedState?.refToTaskId })
-    capture.change({ preview: nextPreview, error: '' })
-  }
-
-  function updateReviewedItem(index: number, updater: (item: ReviewedDraft) => ReviewedDraft) {
-    if (!preview || busy) return
-    commitReviewed(reviewed.map((item, i) => i === index ? updater(item) : item))
-  }
-
-  function handleSelectCandidate(index: number, candidate: MatchSnapshot, noteMode?: 'append' | 'replace') {
-    updateReviewedItem(index, item =>
-      selectUpdateTarget(item, candidate, text.trim(), visibleTasks, memberships ?? new Map(), viewerZone(), meteorPrefs.weekendDefault, noteMode ?? item.noteMode),
-    )
-  }
-
-  async function save() {
-    if (busy || capture.read().saving || !preview) return
-    await executeSaveCapturePlan({
-      reviewed, preview, scopeKey, refToTaskId: reviewedState?.refToTaskId,
-      writeScope, sheet, inline, capture, setReviewedState,
-    })
-  }
-
-  function revise(tasks: CaptureTask[]) {
-    if (!preview || busy) return
-    if (!tasks.length) { setReviewedState(null); capture.change({ preview: null, error: '' }); return }
-    if (tasks.length === reviewed.length) {
-      const zone = viewerZone(), m = memberships ?? new Map()
-      commitReviewed(reviewed.map((item, i) => tasks[i] === item.task ? item : refreshEditedDraft(item, tasks[i], visibleTasks, m, zone, meteorPrefs.weekendDefault)))
-      return
+  async function refine(instruction: string) {
+    const clean = instruction.trim()
+    const baseRound = effectiveRounds[safeRoundIndex]
+    if (!clean || busy || refining || !canAI || !preview || !baseRound || effectiveRounds.length >= MAX_CAPTURE_ROUNDS || refineReq.current) return
+    const controller = new AbortController()
+    refineReq.current = controller; setRefining(true); setRefineError('')
+    try {
+      const { result, shortlist, mapped, analyzed, warning } = await runCaptureParseOrRefine({
+        text, instruction: clean, baseRound, history: buildRefinementHistory(effectiveRounds, safeRoundIndex),
+        useAI: true, userId: user.id, prefs, target, writeScope, allWorkspaces: !!state.all, options,
+        shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+        writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+        images: photoState.toWireImages(), signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      if (!mapped || !analyzed) { setRefineError(result.warning || '本轮调整暂时失败，上一轮结果已保留，请重试。'); return }
+      const nextRound: CaptureRound = {
+        round: effectiveRounds.length + 1, instruction: clean, summary: result.summary,
+        followUp: result.followUp, quickReplies: result.quickReplies, source: result.source, warning, tasks: mapped, reviewed: analyzed,
+      }
+      const nextRounds = [...effectiveRounds, nextRound]
+      const nextPreview = { ...result, warning, tasks: mapped }
+      setRounds(nextRounds)
+      setActiveRoundIndex(nextRounds.length - 1)
+      setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId: shortlist.refToTaskId })
+      capture.change({ preview: nextPreview, editing: null, error: '' })
+    } catch {
+      if (!controller.signal.aborted) setRefineError('本轮调整暂时失败，上一轮结果已保留，请重试。')
+    } finally {
+      if (refineReq.current === controller) refineReq.current = null
+      if (!controller.signal.aborted) setRefining(false)
     }
-    const nextPreview = { ...preview, tasks }
-    const nextItems = reviewed.filter(r => tasks.includes(r.task))
-    setReviewedState(nextItems.length === tasks.length ? { preview: nextPreview, items: nextItems, refToTaskId: reviewedState?.refToTaskId } : null)
-    capture.change({ preview: nextPreview, error: '' })
   }
+
+  const { selectRound, updateReviewedItem, handleBulkDuplicates, handleSelectCandidate, save, revise } = useCaptureRoundOps({
+    text, preview, busy, refining, reviewed, reviewedState, effectiveRounds, safeRoundIndex,
+    visibleTasks, memberships, meteorPrefs, scopeKey, writeScope, sheet, inline, capture,
+    setReviewedState, setRounds, setActiveRoundIndex, setRefineError, clearRoundsOnly, clearPhotos: photoState.clear,
+  })
 
   function handleRememberCategory(keyword: string, category: string) {
     void writeMeteorPrefs({ ...meteorPrefs, categoryRules: { ...meteorPrefs.categoryRules, [keyword]: category } })
@@ -874,15 +1134,18 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   if (inline) return <CaptureCards active={active} userId={user.id} text={text} changeText={setText} contextText={contextText}
     sharedProject={sharedProject} scopeNote={scopeBadge}
     clearContext={() => setText(text, writeScope.kind === 'project' ? { projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) } : {})}
-    photos={photoState.photos} photoError={photoState.photoError} imagesUnsupported={photoState.imagesUnsupported}
+    photos={photoState.photos} photoPreparing={photoState.preparing} photoError={photoState.photoError} imagesUnsupported={photoState.imagesUnsupported}
     onAddPhotos={(files) => void photoState.addFiles(files)} onRemovePhoto={photoState.remove} onClearPhotos={photoState.clear}
     manual={manual} access={access} targets={targets}
     canClear={canClearTarget}
     pick={(rest, patch) => setText(rest, { ...target, ...patch, ...(writeScope.kind === 'project' ? { projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) } : {}) })}
     minimised={minimised} setMinimised={minimised => capture.change({ minimised })}
-    discard={() => { photoState.clear(); setReviewedState(null); capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' }) }}
+    discard={() => { photoState.clear(); clearRoundsOnly(); setReviewedState(null); capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' }) }}
     editing={editing} setEditing={value => capture.change({ editing: value })}
     ready={ready} busy={busy} error={error} preview={preview} reviewed={reviewed}
+    rounds={effectiveRounds} activeRoundIndex={safeRoundIndex} refining={refining} refineError={refineError}
+    onRefine={(inst) => void refine(inst)} onStopRefine={stopRefine} onSelectRound={selectRound}
+    onBulkDuplicates={handleBulkDuplicates}
     locationContext={locationContext} writeScope={writeScope} placeholderText={placeholderText}
     shareCandidates={!encrypted && shareCandidates} updateReviewed={updateReviewedItem} selectCandidate={handleSelectCandidate}
     preferences={preferences} parse={parse} save={save} close={close} revise={revise}

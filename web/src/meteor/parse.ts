@@ -114,6 +114,23 @@ export interface CaptureImage {
   data: string
 }
 
+export interface CaptureDraftSummary {
+  title: string
+  due?: string
+  deadline?: string
+  recurrence?: string
+  weekParity?: WeekParity
+  project?: string
+  notes?: string
+  reminderMinutes: number | null
+  urgent?: boolean
+}
+
+export interface CaptureTurn {
+  role: 'user' | 'assistant'
+  text: string
+}
+
 export interface CaptureOptions {
   connection?: string
   text: string
@@ -138,15 +155,25 @@ export interface CaptureOptions {
   selectedDay?: string
   candidates?: CaptureCandidate[]
   categoryRules?: Record<string, string>
+  /** Optional multi-round refinement inputs (round 2+). */
+  currentDrafts?: CaptureDraftSummary[]
+  history?: CaptureTurn[]
+  instruction?: string
   signal?: AbortSignal
 }
 
-interface CaptureResult {
+export interface CaptureResult {
   tasks: CaptureTask[]
   source: 'ai' | 'local'
   warning?: string
   /** True when the selected AI model rejected attached images (HTTP 422 images_unsupported). */
   imagesUnsupported?: boolean
+  /** Optional short Chinese clarifying prompt, only when input is genuinely ambiguous. */
+  followUp?: string
+  /** Optional quick-reply chips accompanying followUp. */
+  quickReplies?: string[]
+  /** Optional short summary of what changed in a multi-round refinement. */
+  summary?: string
 }
 
 const dayMs = 86_400_000
@@ -489,9 +516,11 @@ const errorHints: Record<string, string> = {
 export async function parseCapture(options: CaptureOptions): Promise<CaptureResult> {
   options.signal?.throwIfAborted()
   const hasImages = !!options.images?.length
-  if (!options.text.trim() && !hasImages) return { tasks: [], source: 'local' }
+  const hasRefine = !!options.instruction?.trim() && !!options.currentDrafts?.length
+  if (!options.text.trim() && !hasImages && !hasRefine) return { tasks: [], source: 'local' }
   if (!options.useAI) {
     if (hasImages) return { tasks: [], source: 'local', warning: '图片识图需要开启 AI 整理并连接支持识图的流星 API 模型。' }
+    if (hasRefine) return { tasks: [], source: 'local', warning: '多轮微调需要开启 AI 整理。' }
     return localCapture(options)
   }
   const enc = encryptionSnapshot()
@@ -501,6 +530,7 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     if (hasImages) return { tasks: [], source: 'local', warning: '当前离线，无法识别图片。请联网后再试或改用文字本地整理。' }
+    if (hasRefine) return { tasks: [], source: 'local', warning: '当前离线，无法继续微调。请联网后再试。' }
     return localCapture(options, '当前离线，已使用本地解析。')
   }
   if (options.text.length > 2000) return localCapture(options, '输入超过 2000 字，已使用本地解析。')
@@ -515,6 +545,12 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
       candidateRef?: string
       reason?: string
     }
+    interface ServerResponse {
+      tasks: ServerTask[]
+      followUp?: string
+      quickReplies?: string[]
+      summary?: string
+    }
     const autoLocation = options.autoLocation === true
     const payload: Record<string, unknown> = {
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
@@ -525,7 +561,15 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
     if (autoLocation && options.locationContext) payload.locationContext = options.locationContext
     if (personalProjects.length) payload.personalProjects = personalProjects
     if (candidates?.length) payload.candidates = candidates
-    const data = await request<{ tasks: ServerTask[] }>('POST', '/api/meteor/parse', payload, false, { signal, timeoutMs: hasImages ? 65_000 : 38_000 })
+    if (hasRefine) {
+      payload.currentDrafts = options.currentDrafts!.slice(0, 60)
+      payload.instruction = options.instruction!.trim().slice(0, 1000)
+      if (options.history?.length) payload.history = options.history.slice(-8)
+    }
+    const data = await request<ServerResponse>('POST', '/api/meteor/parse', payload, false, {
+      signal,
+      timeoutMs: hasImages || hasRefine ? 105_000 : 55_000,
+    })
     signal?.throwIfAborted()
     if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 60 && data.tasks.every(validDraft)) {
       const todayWall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai').date
@@ -569,12 +613,27 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
           if (anchorDue) tasks[i].due = computeRelativeDate(anchorDue.slice(0, 10), rel.offsetDays, !!rel.workdays).date
         }
       }
-      return { source: 'ai', tasks }
+      const followUp = typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
+      const quickReplies = followUp && Array.isArray(data.quickReplies)
+        ? data.quickReplies.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim().slice(0, 32)).slice(0, 4)
+        : undefined
+      const summary = typeof data.summary === 'string' ? data.summary.trim().slice(0, 140) : ''
+      return {
+        source: 'ai',
+        tasks,
+        ...(followUp ? { followUp } : {}),
+        ...(quickReplies?.length ? { quickReplies } : {}),
+        ...(summary ? { summary } : {}),
+      }
     }
   } catch (err) {
     signal?.throwIfAborted()
     if (err instanceof ApiError && err.code === 'images_unsupported') {
       return { tasks: [], source: 'ai', imagesUnsupported: true, warning: errorHints.images_unsupported }
+    }
+    if (hasRefine) {
+      const hint = err instanceof ApiError && errorHints[err.code] ? errorHints[err.code] : '本轮调整暂时失败，上一轮结果已保留，请重试。'
+      return { tasks: [], source: 'ai', warning: hint }
     }
     if (hasImages) {
       const hint = err instanceof ApiError && errorHints[err.code] ? errorHints[err.code] : '图片识别暂时失败，请稍后重试或检查所选模型是否支持识图。'
@@ -582,6 +641,7 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
     }
     if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])
   }
+  if (hasRefine) return { tasks: [], source: 'ai', warning: 'AI 未能返回有效的调整结果，上一轮结果已保留，请换一种说法重试。' }
   if (hasImages) return { tasks: [], source: 'ai', warning: 'AI 未能从图片中识别出有效日程，请换更清晰的截图或补充说明文字后重试。' }
   return localCapture(options, 'AI 暂时无响应，已使用本地解析，请核对日期和提醒。')
 }

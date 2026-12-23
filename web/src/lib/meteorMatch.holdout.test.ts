@@ -62,7 +62,7 @@ beforeEach(() => {
 })
 
 describe('meteorMatch independent holdout evaluation', () => {
-  it('achieves high recall on Chinese paraphrase duplicates and defaults safely to skip', () => {
+  it('achieves high recall on Chinese paraphrase duplicates and defaults to create with warning', () => {
     const pairs: [string, string, string][] = [
       ['准备毕业答辩PPT', '准备毕业答辩幻灯片', '2026-12-22'],
       ['提交差旅费报销单', '把出差费用报了', '2026-12-22'],
@@ -82,10 +82,51 @@ describe('meteorMatch independent holdout evaluation', () => {
         labelNames: new Map(),
         zone: ZONE,
       })
-      if (reviewed.relation === 'duplicate' && reviewed.action === 'skip') hits++
+      if (reviewed.relation === 'duplicate' && reviewed.action === 'create') hits++
     }
     expect(hits / pairs.length).toBeGreaterThanOrEqual(0.85)
     expect(hits).toBe(pairs.length)
+  })
+
+  it('never misclassifies same-day identical titles at different clock times (e.g. timetable periods) as duplicates', () => {
+    const drafts = [
+      makeDraft('初一23班生物课', { due: '2026-12-28T08:00', recurrence: 'every monday' }),
+      makeDraft('初一23班生物课', { due: '2026-12-28T08:50', recurrence: 'every monday' }),
+      makeDraft('初一23班生物课', { due: '2026-12-28T18:40', recurrence: 'every monday' }),
+      makeDraft('初一23班生物课', { due: '2026-12-28T19:40', recurrence: 'every monday' }),
+    ]
+    const existing = makeTask('bio-1', '初一23班生物课', {
+      due: { date: '2026-12-28', time: '14:20', tz: ZONE },
+      recurrence: 'every monday',
+    })
+    const reviewed = analyzeDraftBatch(drafts, {
+      rawText: '课表识别',
+      tasks: [existing],
+      memberships: new Map(),
+      labelNames: new Map(),
+      zone: ZONE,
+    })
+    for (const item of reviewed) {
+      expect(item.relation).toBe('new')
+      expect(item.action).toBe('create')
+    }
+
+    // Same title within 30 minutes on the same day IS flagged as suspected duplicate (defaulting to create).
+    const nearDup = analyzeDraftBatch(
+      [
+        makeDraft('初一23班生物课', { due: '2026-12-28T08:00' }),
+        makeDraft('初一23班生物课', { due: '2026-12-28T08:20' }),
+      ],
+      {
+        rawText: '生物课',
+        tasks: [],
+        memberships: new Map(),
+        labelNames: new Map(),
+        zone: ZONE,
+      },
+    )
+    expect(nearDup[1].relation).toBe('duplicate')
+    expect(nearDup[1].action).toBe('create')
   })
 
   it('never misclassifies distinct follow-up actions as duplicates (0% false merge rate)', () => {
@@ -233,11 +274,12 @@ describe('meteorMatch independent holdout evaluation', () => {
     expect(reviewed[1].relation).toBe('new')
     expect(reviewed[1].action).toBe('create')
     expect(reviewed[2].relation).toBe('duplicate')
-    expect(reviewed[2].action).toBe('skip')
+    expect(reviewed[2].action).toBe('create')
     expect(reviewed[2].withinBatchIndex).toBe(1)
 
-    // Partial batch commit: saves item 1, skips duplicate item 2, keeps item 0 unresolved!
-    const res = await applyCapturePlan(reviewed)
+    // User opts to skip item 2, then commits partial batch: saves item 1, skips item 2, keeps item 0 unresolved!
+    const adjusted = reviewed.map((r, i) => i === 2 ? { ...r, action: 'skip' as const } : r)
+    const res = await applyCapturePlan(adjusted)
     expect(res.created).toBe(1)
     expect(res.updated).toBe(0)
     expect(res.remaining).toHaveLength(1)

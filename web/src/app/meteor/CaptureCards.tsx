@@ -1,11 +1,11 @@
 import * as words from './messages'
 import * as smart from './smartMessages'
-import { Suspense, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { PreparedPhoto } from '../../lib/assistantImages'
 import { composing } from '../../lib/composeKey'
 import { lazy } from '../../lib/lazy'
 import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
-import { instantToLocalDue } from '../../lib/dates'
+import { instantToLocalDue, viewerZone } from '../../lib/dates'
 import { categoryColor, compactDate, dayIndex, relativeDay, weekNames } from '../../lib/meteorAgenda'
 import { captureDue, captureError, resolveCaptureReminder, type CaptureWriteScope } from '../../lib/meteorCapture'
 import type { InferredLocationContext } from '../../lib/meteorLocations'
@@ -19,6 +19,7 @@ import { Icon, Tooltip, TruncatedText } from '../../ui'
 import { navigate } from '../router'
 import BatchRecurrenceBar from './BatchRecurrenceBar'
 import { CaptureConnectionAction } from './CaptureConnectionAction'
+import { CaptureRefineTop, DuplicateBatchBar, RoundSelectorBar, type CaptureRound } from './CaptureRoundPanel'
 import { connectionRoute } from './connection'
 import { refreshCaptureAccess, type useCaptureAccess } from './useCaptureAccess'
 import DraftLocationBar from './DraftLocationBar'
@@ -27,6 +28,7 @@ import { Orb, PhoneSheet } from './Elements'
 import { MeteorPhotoStrip } from './MeteorPhotoStrip'
 import { r31Copy } from './r31Copy'
 import { collabLabels, scopeLabels } from './reminderCopy'
+import { computeOffsetMinutes, formatOffsetLeadLabel } from './ReminderOffsetSync'
 import { ReschedulePreviewList } from './ReschedulePreview'
 import { TargetList, useTargetMenu } from './TargetMenu'
 import type { Target } from './targets'
@@ -36,9 +38,7 @@ import './meteorReviewPolish.css'
 const ReminderGuideModal = lazy(() => import('./ReminderGuideModal'))
 
 const example = '明天下午三点开题汇报，提前半小时用闹钟提醒我带上电脑。\n明晚七点半去游泳。'
-const timing = /(提前\s*[零〇一二两三四五六七八九十百半个\d]+\s*(?:分钟|小时|钟头|天|刻钟|分)|大后天|今天|明天|后天|明晚|今晚|明早|今早|(?:下下|下|本|这)?(?:周|星期)[一二三四五六日天]|(?:凌晨|早上|上午|中午|下午|傍晚|晚上)?[零〇一二两三四五六七八九十\d]{1,3}(?:点(?:半|一刻|三刻|[零一二三四五六七八九十\d]+分?)?|[:：]\d{2}))/g
 const reviewCopy = {
-  source: '录入原文',
   settings: '项目、地点与提醒',
   ruleCount: (count: number) => `${count} 条规则`,
 }
@@ -56,6 +56,7 @@ type Props = {
   editing: Editing; setEditing: (value: Editing) => void
   text: string; changeText: (v: string) => void; preferences: ReactNode
   photos?: readonly PreparedPhoto[]
+  photoPreparing?: boolean
   photoError?: string
   imagesUnsupported?: boolean
   onAddPhotos?: (files: File[]) => void
@@ -65,6 +66,14 @@ type Props = {
   parse: (ai: boolean) => void; save: () => void; close: () => void
   preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
   reviewed: ReviewedDraft[]
+  rounds?: readonly CaptureRound[]
+  activeRoundIndex?: number
+  refining?: boolean
+  refineError?: string
+  onRefine?: (instruction: string) => void
+  onStopRefine?: () => void
+  onSelectRound?: (index: number) => void
+  onBulkDuplicates?: (action: 'create' | 'skip' | 'update') => void
   locationContext: InferredLocationContext
   writeScope?: CaptureWriteScope
   placeholderText?: string
@@ -239,6 +248,9 @@ function Draft({
   const resolved = resolveCaptureReminder(task)
   const ms = error ? null : resolved.ms
   const fire = ms !== null ? instantToLocalDue(ms, due?.tz ?? task.zone) : null
+  const relOffsetMin = !task.recurrence && due?.time && resolved.at
+    ? computeOffsetMinutes(due, resolved.at, due.tz ?? task.zone ?? viewerZone())
+    : null
   const needsProject = writeScope?.kind === 'collab' && !task.projectId
   const destination = task.projectId || needsProject ? project?.name ?? words.chooseAgain : captureExtraCopy.projectNone
   const needsLocationConfirmation = task.locationState === 'pending' && !!task.locationQuery?.trim()
@@ -302,7 +314,7 @@ function Draft({
             </span>
           ) : fire ? <span className={'mt-draft-info' + (task.urgent ? ' mt-urgent' : '')}>
             <Icon name={task.urgent ? 'alarm-clock' : 'bell'} size={15} />
-            {fire.date !== due?.date ? compactDate(fire.date) + ' ' : ''}{fire.time} {task.urgent ? smart.alarmShort : smart.notifyShort} · {scope}</span> :
+            {fire.date !== due?.date ? compactDate(fire.date) + ' ' : ''}{fire.time} {task.urgent ? smart.alarmShort : smart.notifyShort}{relOffsetMin !== null && relOffsetMin >= 0 ? ' · ' + formatOffsetLeadLabel(relOffsetMin) : ''} · {scope}</span> :
             <span className="mt-draft-note"><Icon name="bell" size={14} />{words.noReminder}</span>}
           {task.shared && task.collabUrgentPush && <span className="mt-draft-info mt-urgent">
             <Icon name="users" size={15} />{collabLabels.heading} · {collabLabels.urgent}
@@ -452,24 +464,297 @@ function ReviewBatchOptions({ tasks, busy, revise }: {
   )
 }
 
-function ReviewSource({ text, source, busy, onDiscard }: {
+function RoundPreviewCard({ item, now, onPick }: { item: ReviewedDraft; now: number; onPick: () => void }) {
+  const { task } = item
+  const due = captureDue(task.due, task.zone)
+  const today = instantToLocalDue(now, due?.tz).date
+  const name = due ? relativeDay(due.date, today) + '（周' + weekNames[dayIndex(due.date)] + '）' : words.noTime
+  const dueTime = due?.time ?? ''
+  return (
+    <button
+      type="button"
+      className={'mt-round-preview-card' + (item.action === 'skip' ? ' is-skipped' : '')}
+      style={{ '--category': categoryColor(task.project) } as CSSProperties}
+      onClick={onPick}
+    >
+      <span className="mt-draft-title">
+        <strong>{task.title || words.untitled}</strong>
+        {!!task.project && <span className="mt-tag">{task.project}</span>}
+        {item.relation === 'duplicate' && <span className="mt-rel-badge is-warn">{smart.relationLabels.duplicate}</span>}
+      </span>
+      <span className="mt-draft-info"><Icon name="calendar-days" size={14} />{name}{dueTime ? ' ' + dueTime : ''}</span>
+      {task.recurrence && (
+        <span className="mt-draft-info mt-draft-rec">
+          <Icon name="repeat" size={13} />{formatRecurrenceChinese(task.recurrence)}
+        </span>
+      )}
+      {task.notes && <span className="mt-draft-note"><Icon name="pencil" size={13} /><span className="truncate">{task.notes}</span></span>}
+    </button>
+  )
+}
+
+function CaptureReviewBody({
+  text,
+  photos,
+  preview,
+  tasks,
+  reviewed,
+  effectiveRounds,
+  safeRoundIdx,
+  activeRound,
+  multiRound,
+  deckRef,
+  canRefine,
+  refining,
+  refineError,
+  busy,
+  needsConnection,
+  label,
+  hasAlarm,
+  userId,
+  locationContext,
+  writeScope,
+  now,
+  onRefine,
+  onStopRefine,
+  onDiscard,
+  onPickRound,
+  onOpenConnection,
+  onBulkDuplicates,
+  revise,
+  setEditing,
+  updateReviewed,
+  selectCandidate,
+  handleSelectReminderMode,
+  handleOpenGuide,
+}: {
   text: string
-  source: 'ai' | 'local'
+  photos: readonly PreparedPhoto[]
+  preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string }
+  tasks: CaptureTask[]
+  reviewed: ReviewedDraft[]
+  effectiveRounds: readonly CaptureRound[]
+  safeRoundIdx: number
+  activeRound: CaptureRound | undefined
+  multiRound: boolean
+  deckRef: React.RefObject<HTMLDivElement | null>
+  canRefine: boolean
+  refining: boolean
+  refineError: string
   busy: boolean
+  needsConnection: boolean
+  label: string
+  hasAlarm: boolean
+  userId: string
+  locationContext: InferredLocationContext
+  writeScope?: CaptureWriteScope
+  now: number
+  onRefine?: (inst: string) => void
+  onStopRefine?: () => void
   onDiscard: () => void
+  onPickRound: (idx: number) => void
+  onOpenConnection: () => void
+  onBulkDuplicates?: (action: 'create' | 'skip' | 'update') => void
+  revise: (tasks: CaptureTask[]) => void
+  setEditing: (value: Editing) => void
+  updateReviewed: (index: number, updater: (item: ReviewedDraft) => ReviewedDraft) => void
+  selectCandidate: (index: number, candidate: MatchSnapshot, noteMode?: 'append' | 'replace') => void
+  handleSelectReminderMode: (mode: ReminderMode) => void
+  handleOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
 }) {
-  const status = <span role="status">{source === 'ai' ? words.aiComplete : words.localComplete}</span>
-  const discard = <button className="mt-use-example" disabled={busy} onClick={onDiscard}>{words.discard}</button>
-  if (!text.trim()) return <div className="mt-inputbase mt-review-source" tabIndex={-1} data-autofocus="">{status}{discard}</div>
-  return <details className="mt-review-disclosure mt-review-source">
-    <summary tabIndex={0} data-autofocus="">
-      <Icon name="chevron-right" size={15} className="mt-review-chevron" />
-      {reviewCopy.source}{status}
-    </summary>
-    <div className="mt-annotated">{text.split(timing).map((s, i) => i % 2 ?
-      <mark key={i} className={s.startsWith('提前') ? 'mt-urgent' : ''}>{s}</mark> : s)}</div>
-    {discard}
-  </details>
+  const locked = busy || refining
+  useEffect(() => {
+    if (!multiRound) return
+    const deck = deckRef.current
+    if (!deck) return
+    const col = deck.querySelector<HTMLElement>(`[data-round-index="${safeRoundIdx}"]`)
+    if (!col) return
+    const targetLeft = Math.max(0, col.offsetLeft - deck.offsetLeft)
+    if (typeof deck.scrollTo === 'function') deck.scrollTo({ left: targetLeft, behavior: 'smooth' })
+    else deck.scrollLeft = targetLeft
+  }, [deckRef, multiRound, safeRoundIdx, effectiveRounds.length])
+  const activeDraftList = (
+    <>
+      {onBulkDuplicates && <DuplicateBatchBar reviewed={reviewed} busy={locked} onBatchAction={onBulkDuplicates} />}
+      <ReviewBatchOptions tasks={tasks} busy={locked} revise={revise} />
+      <div className="mt-sets">{reviewed.map((item, index) => (
+        <Draft
+          key={item.id}
+          item={item}
+          index={index}
+          userId={userId}
+          locationContext={locationContext}
+          writeScope={writeScope}
+          now={now}
+          busy={locked}
+          showInlineError={reviewed.length > 1}
+          edit={() => setEditing({ index, task: item.task })}
+          onUpdate={updater => updateReviewed(index, updater)}
+          onSelectCandidate={(cand, mode) => selectCandidate(index, cand, mode)}
+          onPatchTask={patch => revise(tasks.map((t, i) => i === index ? { ...t, ...patch } : t))}
+          onSelectMode={handleSelectReminderMode}
+          onOpenGuide={handleOpenGuide}
+        />
+      ))}</div>
+    </>
+  )
+  return (
+    <>
+      {activeRound && (
+        <CaptureRefineTop
+          text={text}
+          photos={photos}
+          source={preview.source}
+          activeRound={activeRound}
+          roundsCount={effectiveRounds.length}
+          canRefine={canRefine}
+          refining={refining}
+          busy={busy}
+          refineError={refineError}
+          onRefine={(inst) => onRefine?.(inst)}
+          onStopRefine={() => onStopRefine?.()}
+          onDiscard={onDiscard}
+        />
+      )}
+      <RoundSelectorBar rounds={effectiveRounds} activeIndex={safeRoundIdx} busy={locked} onSelect={onPickRound} />
+      {!multiRound && <div className="mt-draftlabel"><strong>{words.reviewCount(tasks.length)}</strong></div>}
+      {preview.warning && <p role="status" className="mt-note">{preview.warning}</p>}
+      {preview.warning && needsConnection && (
+        <button className="mt-connect" onClick={onOpenConnection}>
+          {label}<Icon name="chevron-right" size={14} />
+        </button>
+      )}
+      {multiRound ? (
+        <div ref={deckRef} className="mt-rounds-deck" data-testid="meteor-rounds-deck">
+          {effectiveRounds.map((roundItem, rIdx) => {
+            const isActive = rIdx === safeRoundIdx
+            return (
+              <section
+                key={roundItem.round}
+                data-round={roundItem.round}
+                data-round-index={rIdx}
+                className={'mt-round-col' + (isActive ? ' is-active' : '')}
+              >
+                <header className="mt-round-col-head">
+                  <div className="mt-round-col-title">
+                    <strong>{smart.roundLabel(roundItem.round)}</strong>
+                    <span>{words.reviewCount(roundItem.tasks.length)}</span>
+                  </div>
+                  {isActive ? (
+                    <span className="mt-round-active-badge">{smart.roundAdoptedBadge}</span>
+                  ) : (
+                    <button type="button" className="mt-chip" disabled={locked} onClick={() => onPickRound(rIdx)}>
+                      {smart.roundPickBtn(roundItem.round)}
+                    </button>
+                  )}
+                </header>
+                {roundItem.instruction && <p className="mt-round-col-note">要求：{roundItem.instruction}</p>}
+                {isActive ? activeDraftList : (
+                  <div className="mt-sets">{roundItem.reviewed.map((item) => (
+                    <RoundPreviewCard key={item.id} item={item} now={now} onPick={() => onPickRound(rIdx)} />
+                  ))}</div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      ) : activeDraftList}
+      {tasks.some(t => t.shared) && <p className="mt-note">{words.visibleHint}</p>}
+      <p className="mt-note">{words.timezoneHint(tasks[0]?.zone)}{hasAlarm && words.alarmHint}</p>
+    </>
+  )
+}
+
+function CaptureOptionsSheet({
+  options,
+  setOptions,
+  canAI,
+  useAI,
+  checking,
+  ready,
+  choose,
+  privacy,
+  shareCandidates,
+  scopeNote,
+  writeScope,
+  targets,
+  text,
+  pick,
+  changeText,
+  parse,
+  setMinimised,
+  manual,
+  discard,
+  enter,
+  preferences,
+}: {
+  options: 'options' | 'consent' | 'enable' | 'discard' | 'targets'
+  setOptions: (v: 'options' | 'consent' | 'enable' | 'discard' | 'targets' | null) => void
+  canAI: boolean
+  useAI: boolean
+  checking: boolean
+  ready: boolean
+  choose: (v: 'ai' | 'local') => void
+  privacy: string
+  shareCandidates: boolean
+  scopeNote?: string
+  writeScope?: CaptureWriteScope
+  targets: { projects: Target[]; labels: Target[] }
+  text: string
+  pick: (rest: string, patch: Destination) => void
+  changeText: (v: string) => void
+  parse: (ai: boolean) => void
+  setMinimised: (v: boolean) => void
+  manual?: () => void
+  discard: () => void
+  enter: () => void
+  preferences: ReactNode
+}) {
+  const consenting = options === 'consent' || options === 'enable'
+  return (
+    <PhoneSheet
+      title={consenting ? words.askAI : options === 'discard' ? words.askDiscard : options === 'targets' ? words.placeEntry : words.captureOptions}
+      onClose={() => setOptions(null)}
+      footer={consenting ? <>
+        <button className="mt-secondary" onClick={() => {
+          if (options === 'consent') { choose('local'); parse(false) }
+          setOptions(null)
+        }}>{options === 'consent' ? words.useLocal : words.cancel}</button>
+        <button className="mt-primary" disabled={!canAI} onClick={() => {
+          choose('ai')
+          if (options === 'consent') parse(true)
+          setOptions(null)
+        }}>{options === 'consent' ? words.connectAI : words.enableAI}</button>
+      </> : options === 'discard' ? <>
+        <button className="mt-secondary" onClick={() => setOptions(null)}>{smart.keepDraft}</button>
+        <button className="mt-primary" onClick={() => { discard(); setOptions(null); enter() }}>{words.discard}</button>
+      </> : null}
+    >
+      {options === 'targets' ? <TargetList targets={targets} select={item => {
+        pick(text, item.patch); setOptions(null); enter()
+      }} /> : options === 'discard' ? <p className="mt-note">{words.discardHint}</p> : <>
+        <p className="mt-note">{privacy}</p>
+        {canAI && shareCandidates && <p className="mt-note">{smart.shareCandidatesHint}</p>}
+        {consenting ? <p className="mt-note">{words.consentHint}</p> : <>
+          {scopeNote && <p className="mt-note">{scopeNote}</p>}
+          <div className="mt-options">
+            {writeScope?.kind !== 'project' && (
+              <button className="mt-option" onClick={() => setOptions('targets')}>
+                <Icon name="users" size={17} />{words.placeEntry}<Icon name="chevron-right" size={16} /></button>
+            )}
+            {(useAI || checking) && ready && <button className="mt-option" onClick={() => { setOptions(null); setMinimised(false); parse(false) }}>
+              <Icon name="lock" size={17} />{words.onceLocal}</button>}
+            {manual && <button className="mt-option" onClick={() => { setOptions(null); manual() }}>
+              <Icon name="pencil" size={17} />{words.manualAdd}</button>}
+            {!text && <button className="mt-option" onClick={() => { setOptions(null); changeText(example); enter() }}>
+              <Icon name="sparkles" size={17} />{words.fillExample}</button>}
+            {!!text && <button className="mt-option" onClick={() => setOptions('discard')}><Icon name="trash-2" size={17} />{words.discard}</button>}
+          </div>
+          <div className="mt-pref">{preferences}</div>
+        </>}
+      </>}
+    </PhoneSheet>
+  )
 }
 
 function ReviewFooter({ error, children }: { error: string | undefined; children: ReactNode }) {
@@ -586,21 +871,174 @@ function CaptureComposeBar({
   )
 }
 
-export default function CaptureCards({ active, userId, text, changeText, preferences, photos = [], photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, error, parse, save, minimised, setMinimised,
-  close, preview, reviewed, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, sharedProject, scopeNote, clearContext, canClear, targets, pick }: Props) {
+function CaptureInlineEntry({
+  inputRef,
+  sharedProject,
+  contextText,
+  canClear,
+  clearContext,
+  photos,
+  photoPreparing,
+  photoError,
+  imagesUnsupported,
+  useAI,
+  onRemovePhoto,
+  onClearPhotos,
+  menu,
+  text,
+  changeText,
+  placeholderText,
+  busy,
+  ready,
+  checking,
+  onOpenOptions,
+  onAddPhotos,
+  onSubmit,
+  onClose,
+  needsConnection,
+  canAI,
+  toggleAI,
+  state,
+  label,
+  choice,
+  error,
+}: {
+  inputRef: React.RefObject<HTMLTextAreaElement | null>
+  sharedProject?: { name: string; memberCount: number }
+  contextText: string
+  canClear: boolean
+  clearContext: () => void
+  photos: readonly PreparedPhoto[]
+  photoPreparing: boolean
+  photoError: string
+  imagesUnsupported: boolean
+  useAI: boolean
+  onRemovePhoto?: (id: string) => void
+  onClearPhotos?: () => void
+  menu: ReturnType<typeof useTargetMenu>
+  text: string
+  changeText: (v: string) => void
+  placeholderText?: string
+  busy: 'parse' | 'save' | null
+  ready: boolean
+  checking: boolean
+  onOpenOptions: () => void
+  onAddPhotos?: (files: File[]) => void
+  onSubmit: () => void
+  onClose: () => void
+  needsConnection: boolean
+  canAI: boolean
+  toggleAI: () => void
+  state: ReturnType<typeof useCaptureAccess>['access']
+  label: string
+  choice: ReturnType<typeof useCaptureAccess>['choice']
+  error: string
+}) {
+  return <>
+    {(sharedProject || contextText) && <div className="mt-context">
+      {sharedProject && <>
+        <Icon name="users" size={14} />
+        <TruncatedText className="mt-context-project" text={smart.sharedPrefix + sharedProject.name} />
+        {sharedProject.memberCount > 0 && <span className="mt-context-members">{words.sharedVisibilityCount(sharedProject.memberCount)}</span>}
+      </>}
+      {contextText && <TruncatedText className={sharedProject ? 'mt-context-extra' : undefined} text={contextText} />}
+      {canClear && !busy && <button type="button" onClick={clearContext}
+        aria-label={words.clearContext}><Icon name="x" size={14} /></button>}
+    </div>}
+    <MeteorPhotoStrip
+      photos={photos}
+      busy={!!busy}
+      preparing={photoPreparing}
+      photoError={photoError}
+      imagesUnsupported={imagesUnsupported}
+      needAIWarning={photos.length > 0 && !useAI}
+      onRemove={(id) => onRemovePhoto?.(id)}
+      onClearAll={onClearPhotos}
+    />
+    {!busy && menu.menu}
+    <CaptureComposeBar
+      inputRef={inputRef}
+      text={text}
+      changeText={changeText}
+      placeholderText={placeholderText}
+      busy={busy}
+      ready={ready}
+      checking={checking}
+      photosCount={photos.length}
+      menu={menu}
+      onOpenOptions={onOpenOptions}
+      onAddPhotos={onAddPhotos}
+      onSubmit={onSubmit}
+      onClose={onClose}
+    />
+    <div className="mt-entry-info">
+      <div className="mt-entry-mode">
+        {!needsConnection && <button className="mt-ai-toggle" role="switch" aria-checked={useAI} aria-label={words.ai}
+          disabled={!canAI || !!busy} onClick={toggleAI}>
+          <Icon name="sparkles" size={15} />{words.ai}<span className="mt-switch" />
+        </button>}
+        {busy ? <span role="status">{words.parsing}</span> :
+          needsConnection ? <CaptureConnectionAction check={state === 'check'} description={label} /> :
+          state === 'error' ? <button className="mt-connect" onClick={refreshCaptureAccess}>{words.retryAccess}</button> :
+          !canAI ? <span role="status">{label}</span> :
+          !useAI && <span>{choice === 'ask' ? words.chooseMethod : words.local}</span>}
+      </div>
+      {error ? <span className="mt-late" role="alert">{error}</span> : text.length > 1800 ?
+        <span className={text.length > 2000 ? 'mt-late' : ''}>{text.length} / 2000</span> :
+        <span className="mt-entry-hint">{words.saveAfter}<span className="mt-hint-key">{smart.hintKeys}</span></span>}
+    </div>
+  </>
+}
+
+function useAutoFitTextarea(
+  input: React.RefObject<HTMLTextAreaElement | null>,
+  text: string,
+  preview: unknown,
+  reviewing: boolean,
+  active: boolean,
+) {
+  useLayoutEffect(() => {
+    if (input.current) fitInput(input.current)
+  }, [input, text, preview, active])
+  useLayoutEffect(() => {
+    const field = input.current
+    if (!field || typeof ResizeObserver === 'undefined') return
+    let width = field.clientWidth
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      if (field.clientWidth === width) return
+      width = field.clientWidth
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => fitInput(field))
+    })
+    observer.observe(field)
+    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
+  }, [input, reviewing, active])
+}
+
+export default function CaptureCards({ active, userId, text, changeText, preferences, photos = [], photoPreparing = false, photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, error, parse, save, minimised, setMinimised,
+  close, preview, reviewed, rounds = [], activeRoundIndex = 0, refining = false, refineError = '', onRefine, onStopRefine, onSelectRound, onBulkDuplicates, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, sharedProject, scopeNote, clearContext, canClear, targets, pick }: Props) {
   const { available: canAI, access: state, choice, choose, privacy, label } = access
   const reviewing = !!preview
   const now = useMinuteNow(reviewing)
   const input = useRef<HTMLTextAreaElement>(null)
+  const deckRef = useRef<HTMLDivElement>(null)
   const [options, setOptions] = useState<'options' | 'consent' | 'enable' | 'discard' | 'targets' | null>(null)
+  const [confirmAdoptOpen, setConfirmAdoptOpen] = useState(false)
   const [guideModal, setGuideModal] = useState<{ view: 'guide' | 'tutorial'; mode?: ReminderMode } | null>(null)
   const menu = useTargetMenu(text, targets, pick)
   const tasks = preview?.tasks ?? []
+  const effectiveRounds: readonly CaptureRound[] = rounds.length > 0
+    ? rounds
+    : preview ? [{ round: 1, source: preview.source, warning: preview.warning, tasks: preview.tasks, reviewed }] : []
+  const safeRoundIdx = effectiveRounds.length > 0 ? Math.min(activeRoundIndex, effectiveRounds.length - 1) : 0
+  const activeRound = effectiveRounds[safeRoundIdx]
+  const multiRound = effectiveRounds.length >= 2
   const useAI = canAI && choice === 'ai'
-  const consenting = options === 'consent' || options === 'enable'
   const needsConnection = state === 'connect' || state === 'check'
   const checking = state === 'loading'
   const hasAlarm = tasks.some(t => t.urgent && (t.reminderMinutes !== null || !!t.reminderAt?.trim()))
+  const canRefine = !!onRefine && canAI && preview?.source === 'ai'
 
   function handleSelectReminderMode(mode: ReminderMode) {
     if (needsReminderGuide(userId, mode)) setGuideModal({ view: 'guide', mode })
@@ -609,19 +1047,33 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
     setGuideModal({ view, mode })
   }
 
+  function handlePickRound(idx: number) {
+    onSelectRound?.(idx)
+  }
+
   const readyItems = reviewed.filter(r => r.action !== 'skip' && r.action !== 'resolve')
   const unresolvedCount = reviewed.filter(r => r.action === 'resolve').length
   const allPureCreates = reviewed.length > 0 && reviewed.every(r => r.action === 'create')
   const readyError = readyItems.map(r => captureError(r.task, writeScope)).find(Boolean)
 
-  const primaryDisabled = !!busy || (readyItems.length === 0 && unresolvedCount > 0) || !!readyError
+  const primaryDisabled = !!busy || refining || (readyItems.length === 0 && unresolvedCount > 0) || !!readyError
   const primaryLabel =
     busy === 'save' ? words.adding :
     readyItems.length === 0 && unresolvedCount > 0 ? smart.choosePending :
     readyItems.length === 0 && unresolvedCount === 0 ? smart.keepOriginalsClose :
     unresolvedCount > 0 ? smart.saveReadyCount(readyItems.length) :
+    multiRound && activeRound ? smart.adoptAndSaveCount(activeRound.round, readyItems.length) :
     allPureCreates ? words.addCount(readyItems.length) :
     smart.saveCount(readyItems.length)
+
+  function handlePrimarySaveClick() {
+    if (primaryDisabled) return
+    if (multiRound && activeRound && readyItems.length > 0) {
+      setConfirmAdoptOpen(true)
+      return
+    }
+    save()
+  }
 
   function toggleAI() {
     if (!canAI || busy) return
@@ -647,25 +1099,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
     revise(tasks.map((t, i) => i === editing.index ? editing.task : t))
     setEditing(null)
   }
-  useLayoutEffect(() => {
-    if (input.current) fitInput(input.current)
-  }, [text, preview, active])
-  useLayoutEffect(() => {
-    const field = input.current
-    if (!field || typeof ResizeObserver === 'undefined') return
-    let width = field.clientWidth
-    let frame = 0
-    const observer = new ResizeObserver(() => {
-      if (field.clientWidth === width) return
-      width = field.clientWidth
-      // Changing the observed height during delivery triggers a WebKit
-      // resize loop. Fit once after the last width change in this frame.
-      cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() => fitInput(field))
-    })
-    observer.observe(field)
-    return () => { observer.disconnect(); cancelAnimationFrame(frame) }
-  }, [reviewing, active])
+  useAutoFitTextarea(input, text, preview, reviewing, active)
   // A hidden footer cannot hide a portalled dialog. Keep the draft mounted,
   // but never cover a settings, read-only or task page with its review.
   if (!active) return null
@@ -675,146 +1109,141 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
     <button className="mt-secondary" onClick={back}>{words.cancel}</button>
     <button className="mt-primary" onClick={confirm} disabled={!!editingError}>{words.applyEdits}</button>
   </> : <>
-    <button className="mt-secondary" onClick={() => { revise([]); enter() }} disabled={!!busy}>{words.editInput}</button>
-    <button className="mt-primary" disabled={primaryDisabled} onClick={save}>{primaryLabel}</button>
+    <button className="mt-secondary" onClick={() => { revise([]); enter() }} disabled={!!busy || refining}>{words.editInput}</button>
+    <button className="mt-primary" disabled={primaryDisabled} onClick={handlePrimarySaveClick}>{primaryLabel}</button>
   </>
   return <>
     {preview ? <button className="mt-compose mt-resume" data-meteor-input="" onClick={() => setMinimised(false)}>
       <Icon name="layers" size={19} /><strong>{words.pendingCount(tasks.length)}</strong><span>{text}</span><Icon name="chevron-right" size={18} />
-    </button> : <>
-      {(sharedProject || contextText) && <div className="mt-context">
-        {sharedProject && <>
-          <Icon name="users" size={14} />
-          <TruncatedText className="mt-context-project" text={smart.sharedPrefix + sharedProject.name} />
-          {sharedProject.memberCount > 0 && <span className="mt-context-members">{words.sharedVisibilityCount(sharedProject.memberCount)}</span>}
-        </>}
-        {contextText && <TruncatedText className={sharedProject ? 'mt-context-extra' : undefined} text={contextText} />}
-        {canClear && !busy && <button type="button" onClick={clearContext}
-          aria-label={words.clearContext}><Icon name="x" size={14} /></button>}
-      </div>}
-      <MeteorPhotoStrip
+    </button> : (
+      <CaptureInlineEntry
+        inputRef={input}
+        sharedProject={sharedProject}
+        contextText={contextText}
+        canClear={canClear}
+        clearContext={clearContext}
         photos={photos}
-        busy={!!busy}
+        photoPreparing={photoPreparing}
         photoError={photoError}
         imagesUnsupported={imagesUnsupported}
-        needAIWarning={photos.length > 0 && !useAI}
-        onRemove={(id) => onRemovePhoto?.(id)}
-        onClearAll={onClearPhotos}
-      />
-      {!busy && menu.menu}
-      <CaptureComposeBar
-        inputRef={input}
+        useAI={useAI}
+        onRemovePhoto={onRemovePhoto}
+        onClearPhotos={onClearPhotos}
+        menu={menu}
         text={text}
         changeText={changeText}
         placeholderText={placeholderText}
         busy={busy}
         ready={ready}
         checking={checking}
-        photosCount={photos.length}
-        menu={menu}
         onOpenOptions={() => setOptions('options')}
         onAddPhotos={onAddPhotos}
         onSubmit={submit}
         onClose={close}
+        needsConnection={needsConnection}
+        canAI={canAI}
+        toggleAI={toggleAI}
+        state={state}
+        label={label}
+        choice={choice}
+        error={error}
       />
-      <div className="mt-entry-info">
-        <div className="mt-entry-mode">
-          {!needsConnection && <button className="mt-ai-toggle" role="switch" aria-checked={useAI} aria-label={words.ai}
-            disabled={!canAI || !!busy} onClick={toggleAI}>
-            <Icon name="sparkles" size={15} />{words.ai}<span className="mt-switch" />
-          </button>}
-          {busy ? <span role="status">{words.parsing}</span> :
-            needsConnection ? <CaptureConnectionAction check={state === 'check'} description={label} /> :
-            state === 'error' ? <button className="mt-connect" onClick={refreshCaptureAccess}>{words.retryAccess}</button> :
-            !canAI ? <span role="status">{label}</span> :
-            !useAI && <span>{choice === 'ask' ? words.chooseMethod : words.local}</span>}
-        </div>
-        {error ? <span className="mt-late" role="alert">{error}</span> : text.length > 1800 ?
-          <span className={text.length > 2000 ? 'mt-late' : ''}>{text.length} / 2000</span> :
-          <span className="mt-entry-hint">{words.saveAfter}<span className="mt-hint-key">{smart.hintKeys}</span></span>}
-      </div>
-    </>}
-    {options && <PhoneSheet title={consenting ? words.askAI : options === 'discard' ? words.askDiscard : options === 'targets' ? words.placeEntry : words.captureOptions}
-      onClose={() => setOptions(null)} footer={consenting ? <>
-        <button className="mt-secondary" onClick={() => {
-          if (options === 'consent') { choose('local'); parse(false) }
-          setOptions(null)
-        }}>{options === 'consent' ? words.useLocal : words.cancel}</button>
-        <button className="mt-primary" disabled={!canAI} onClick={() => {
-          choose('ai')
-          if (options === 'consent') parse(true)
-          setOptions(null)
-        }}>{options === 'consent' ? words.connectAI : words.enableAI}</button>
-      </> : options === 'discard' ? <>
-        <button className="mt-secondary" onClick={() => setOptions(null)}>{smart.keepDraft}</button>
-        <button className="mt-primary" onClick={() => { discard(); setOptions(null); enter() }}>{words.discard}</button>
-      </> : null}>
-      {options === 'targets' ? <TargetList targets={targets} select={item => {
-        pick(text, item.patch); setOptions(null); enter()
-      }} /> : options === 'discard' ? <p className="mt-note">{words.discardHint}</p> : <>
-        <p className="mt-note">{privacy}</p>
-        {canAI && shareCandidates && <p className="mt-note">{smart.shareCandidatesHint}</p>}
-        {consenting ? <p className="mt-note">{words.consentHint}</p> : <>
-          {scopeNote && <p className="mt-note">{scopeNote}</p>}
-          <div className="mt-options">
-            {writeScope?.kind !== 'project' && (
-              <button className="mt-option" onClick={() => setOptions('targets')}>
-                <Icon name="users" size={17} />{words.placeEntry}<Icon name="chevron-right" size={16} /></button>
-            )}
-            {(useAI || checking) && ready && <button className="mt-option" onClick={() => { setOptions(null); setMinimised(false); parse(false) }}>
-              <Icon name="lock" size={17} />{words.onceLocal}</button>}
-            {manual && <button className="mt-option" onClick={() => { setOptions(null); manual() }}>
-              <Icon name="pencil" size={17} />{words.manualAdd}</button>}
-            {!text && <button className="mt-option" onClick={() => { setOptions(null); changeText(example); enter() }}>
-              <Icon name="sparkles" size={17} />{words.fillExample}</button>}
-            {!!text && <button className="mt-option" onClick={() => setOptions('discard')}><Icon name="trash-2" size={17} />{words.discard}</button>}
-          </div>
-          <div className="mt-pref">{preferences}</div>
-        </>}
-      </>}
-    </PhoneSheet>}
+    )}
+    {options && (
+      <CaptureOptionsSheet
+        options={options}
+        setOptions={setOptions}
+        canAI={canAI}
+        useAI={useAI}
+        checking={checking}
+        ready={ready}
+        choose={choose}
+        privacy={privacy}
+        shareCandidates={shareCandidates}
+        scopeNote={scopeNote}
+        writeScope={writeScope}
+        targets={targets}
+        text={text}
+        pick={pick}
+        changeText={changeText}
+        parse={parse}
+        setMinimised={setMinimised}
+        manual={manual}
+        discard={discard}
+        enter={enter}
+        preferences={preferences}
+      />
+    )}
     {preview && !minimised && <PhoneSheet key={editing?.index ?? 'review'}
       title={<><Orb />{editing ? words.editTask : words.confirmPlan}</>} label={editing ? words.editTask : words.confirmPlan}
-      testId="meteor-capture" onClose={back} onEscape={back} dismissable={!busy}
+      testId="meteor-capture" data-multi-round={multiRound && !editing ? 'true' : undefined}
+      onClose={back} onEscape={back} dismissable={!busy && !refining}
       footer={<ReviewFooter error={actionError}>{actions}</ReviewFooter>}>
       {editing ? <div className="mt-edit">{editor(editing.task, editing.index,
         patch => setEditing({ ...editing, task: { ...editing.task, ...patch } }),
         () => { revise(tasks.filter((_, i) => i !== editing.index)); setEditing(null); if (tasks.length === 1) enter() },
         handleSelectReminderMode,
-        handleOpenGuide)}</div> :
-        <>
-          <ReviewSource text={text} source={preview.source} busy={!!busy}
-            onDiscard={() => { setMinimised(true); setOptions('discard') }} />
-          <div className="mt-draftlabel"><strong>{words.reviewCount(tasks.length)}</strong></div>
-          {preview.warning && <p role="status" className="mt-note">{preview.warning}</p>}
-          {preview.warning && needsConnection && <button className="mt-connect" onClick={() => {
-            setMinimised(true)
-            navigate(connectionRoute)
-          }}>{label}<Icon name="chevron-right" size={14} /></button>}
-          <ReviewBatchOptions tasks={tasks} busy={!!busy} revise={revise} />
-          <div className="mt-sets">{reviewed.map((item, index) => (
-            <Draft
-              key={item.id}
-              item={item}
-              index={index}
-              userId={userId}
-              locationContext={locationContext}
-              writeScope={writeScope}
-              now={now}
-              busy={!!busy}
-              showInlineError={reviewed.length > 1}
-              edit={() => setEditing({ index, task: item.task })}
-              onUpdate={updater => updateReviewed(index, updater)}
-              onSelectCandidate={(cand, mode) => selectCandidate(index, cand, mode)}
-              onPatchTask={patch => revise(tasks.map((t, i) => i === index ? { ...t, ...patch } : t))}
-              onSelectMode={handleSelectReminderMode}
-              onOpenGuide={handleOpenGuide}
-            />
-          ))}</div>
-          {tasks.some(t => t.shared) && <p className="mt-note">{words.visibleHint}</p>}
-          <p className="mt-note">{words.timezoneHint(tasks[0]?.zone)}{hasAlarm && words.alarmHint}</p>
-        </>}
+        handleOpenGuide)}</div> : (
+        <CaptureReviewBody
+          text={text}
+          photos={photos}
+          preview={preview}
+          tasks={tasks}
+          reviewed={reviewed}
+          effectiveRounds={effectiveRounds}
+          safeRoundIdx={safeRoundIdx}
+          activeRound={activeRound}
+          multiRound={multiRound}
+          deckRef={deckRef}
+          canRefine={canRefine}
+          refining={refining}
+          refineError={refineError}
+          busy={!!busy}
+          needsConnection={needsConnection}
+          label={label}
+          hasAlarm={hasAlarm}
+          userId={userId}
+          locationContext={locationContext}
+          writeScope={writeScope}
+          now={now}
+          onRefine={onRefine}
+          onStopRefine={onStopRefine}
+          onDiscard={() => { setMinimised(true); setOptions('discard') }}
+          onPickRound={handlePickRound}
+          onOpenConnection={() => { setMinimised(true); navigate(connectionRoute) }}
+          onBulkDuplicates={onBulkDuplicates}
+          revise={revise}
+          setEditing={setEditing}
+          updateReviewed={updateReviewed}
+          selectCandidate={selectCandidate}
+          handleSelectReminderMode={handleSelectReminderMode}
+          handleOpenGuide={handleOpenGuide}
+        />
+      )}
     </PhoneSheet>}
+    {confirmAdoptOpen && activeRound && (
+      <PhoneSheet
+        title={<><Orb />{smart.adoptConfirmTitle(activeRound.round)}</>}
+        testId="meteor-adopt-round-confirm"
+        onClose={() => setConfirmAdoptOpen(false)}
+        footer={<>
+          <button type="button" className="mt-secondary" onClick={() => setConfirmAdoptOpen(false)}>{words.cancel}</button>
+          <button
+            type="button"
+            className="mt-primary"
+            data-testid="meteor-adopt-round-confirm-btn"
+            onClick={() => {
+              setConfirmAdoptOpen(false)
+              save()
+            }}
+          >
+            {smart.adoptConfirmPrimary(activeRound.round)}
+          </button>
+        </>}
+      >
+        <p className="mt-note">{smart.adoptConfirmBody(activeRound.round, readyItems.length)}</p>
+      </PhoneSheet>
+    )}
     {guideModal && (
       <Suspense fallback={null}>
         <ReminderGuideModal

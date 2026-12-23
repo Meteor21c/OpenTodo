@@ -3,7 +3,7 @@ import { shell } from '../../lib/shell'
 import { ToastRegion } from '../../ui'
 import { onSyncStatus, syncSnapshot } from '../../lib/sync'
 import { hasDirtyMeteorWork } from './dirtyGuard'
-import { available, checkRelease, current, deferred, deferRelease, installed, markSeen, releaseText as text, type Release, type Result } from './release'
+import { available, checkRelease, current, deferred, deferRelease, installed, markSeen, releaseText as text, updateProgress, type Release, type Result } from './release'
 import './release.css'
 
 function ReloadAction() {
@@ -34,14 +34,24 @@ function desktopSettings() {
 
 export function ReleaseCard() {
   const next = available.use()
+  const progress = updateProgress.use()
   const [status, setStatus] = useState<Exclude<Result, Release> | 'checking' | null>(null)
   const [open, setOpen] = useState(false)
   const shown = next ?? current
+  const checking = status === 'checking' || !!progress
+  const determinate = !!progress && progress.phase === 'downloading' && progress.total > 0
+  const percent = determinate ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0
+  const statusLabel = next
+    ? text.found(next.version) + ' · ' + text.hint
+    : progress
+      ? (determinate ? text.downloading(progress.done, progress.total) : progress.phase === 'verifying' ? text.verifying : text.checking)
+      : status && text[status]
   async function check() {
     setStatus('checking')
     const found = await checkRelease()
     if (typeof found === 'object') {
       available.set(found)
+      updateProgress.set(null)
       setOpen(true)
       setStatus(null)
     } else {
@@ -55,13 +65,16 @@ export function ReleaseCard() {
         {text.brand} {current.version}<span aria-hidden="true">{open ? '−' : '＋'}</span>
       </button>
       {next ? <ReloadAction /> :
-        <button type="button" disabled={status === 'checking'} onClick={() => void check()}>{text.check}</button>}
+        <button type="button" disabled={checking} onClick={() => void check()}>{text.check}</button>}
     </div>
     {window.meteorDesktop?.protocol === 1 && <div className="mt-release-line">
       <span>{text.desktop} {shell()?.app}</span>
       <button type="button" onClick={desktopSettings}>{text.settings}</button>
     </div>}
-    {(status || next) && <p role="status">{next ? text.found(next.version) + ' · ' + text.hint : status && text[status]}</p>}
+    {!next && checking && (determinate
+      ? <div className="mt-release-progress" role="progressbar" aria-label={statusLabel || text.checking} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><i style={{ width: percent + '%' }} /></div>
+      : <div className="mt-release-progress" role="progressbar" aria-label={statusLabel || text.checking}><i /></div>)}
+    {(statusLabel || next) && <p role="status">{statusLabel}</p>}
     {open && <div className="mt-release-body">
       <strong>{text.updates} · {shown.date}</strong><Notes release={shown} />
       <a href={'https://github.com/Meteor21c/OpenTodo/tree/meteor-' + shown.version} target="_blank" rel="noopener noreferrer">{text.source} ↗</a>
@@ -115,7 +128,13 @@ export default function ReleaseNotice({ ready }: { ready: boolean }) {
       setPostponed(id => id && !deferred(id) ? '' : id)
     }
     const message = (event: MessageEvent) => {
-      if (event.data?.type === 'opentodo-app' && event.data.state === 'ready') void read(false)
+      if (event.data?.type !== 'opentodo-app') return
+      if (event.data.state === 'progress') {
+        updateProgress.set(event.data.progress ?? null)
+      } else if (event.data.state === 'ready' || event.data.state === 'installed' || event.data.state === 'refused') {
+        updateProgress.set(null)
+        if (event.data.state === 'ready') void read(false)
+      }
     }
     void read(!navigator.serviceWorker?.controller && ready)
     // A deployment reconnects the existing live event stream. Ask immediately

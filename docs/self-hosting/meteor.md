@@ -2,7 +2,7 @@
 title: Meteor distribution
 summary: How the optional Meteor workspace, reviewed capture, desktop client and stable release channel fit together.
 audience: admin
-specs: [meteor-workspace, meteor-phone, meteor-desktop, meteor-desktop-client, meteor-email-signup]
+specs: [meteor-workspace, meteor-capture, meteor-phone, meteor-desktop, meteor-desktop-client, meteor-email-signup]
 screens: []
 order: 72
 ---

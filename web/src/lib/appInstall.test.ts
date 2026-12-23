@@ -712,6 +712,22 @@ describe('caches', () => {
     expect(names).toContain('opentodo-policy')
     expect(names.some((n) => n.startsWith('workbox-'))).toBe(false)
   })
+
+  it('reports download progress for changed files only, excluding reused assets', async () => {
+    const srv = server()
+    await srv.serve({ ...v1, files: { ...v1.files, 'assets/shared.js': 'same' } })
+    const e = env(srv)
+    const events: { phase: string; version: string; done: number; total: number }[] = []
+    e.onProgress = (p) => events.push(p)
+    await checkForUpdate(e)
+    events.length = 0
+    let clock = 1_700_000_000_000
+    e.now = () => { clock += 500; return clock }
+    await srv.serve({ ...v2, files: { ...v2.files, 'assets/shared.js': 'same' } })
+    await checkForUpdate(e)
+    expect(events[0]).toEqual({ phase: 'downloading', version: '1.4.0', done: 0, total: 3 })
+    expect(events[events.length - 1]).toEqual({ phase: 'verifying', version: '1.4.0', done: 3, total: 3 })
+  })
 })
 
 describe('the trust record', () => {

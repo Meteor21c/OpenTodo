@@ -123,6 +123,7 @@ func TestMeteorDrafts(t *testing.T) {
 	e := meteorEnv(t)
 	p := e.server.meteor
 	var hits atomic.Int32
+	var reqIdx atomic.Int32
 	mock := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := hits.Add(1)
 		b, _ := io.ReadAll(r.Body)
@@ -134,7 +135,7 @@ func TestMeteorDrafts(t *testing.T) {
 			t.Error("unexpected provider request")
 		}
 		data := `{"tasks":[{"title":"开会","due":"2026-12-17T15:00","deadline":"2026-12-18","project":"工作","targetProject":"论文","notes":"准备资料","reminderMinutes":30,"urgent":true},{"title":"寄信","project":"unknown","targetProject":"共享机密","waitGroup":"urgent_important","urgent":true}]}`
-		switch n {
+		switch reqIdx.Load() {
 		case 2:
 			data = "\x60\x60\x60json\n" + data + "\n\x60\x60\x60"
 		case 3:
@@ -156,6 +157,7 @@ func TestMeteorDrafts(t *testing.T) {
 	t.Cleanup(mock.Close)
 	p.endpoint, p.client = mock.URL+"/v1/chat/completions", mock.Client()
 	body := map[string]any{"text": "明天下午三点开会", "projects": []string{"工作"}, "personalProjects": []string{"论文"}, "autoClassify": true, "consent": true, "zone": "America/Los_Angeles", "selectedDay": "2026-12-25"}
+	reqIdx.Store(1)
 	resp, out := e.do("POST", meteorPath, body)
 	e.mustStatus(resp, 200, out)
 	tasks := out["tasks"].([]any)
@@ -169,25 +171,139 @@ func TestMeteorDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 	body["autoClassify"], body["projects"] = false, []string{"私密"}
+	reqIdx.Store(2)
 	resp, out = e.do("POST", meteorPath, body, "Authorization", "Bearer "+app)
 	e.mustStatus(resp, 200, out)
 	if out["tasks"].([]any)[0].(map[string]any)["project"] != "" {
 		t.Fatal("used categories while disabled")
 	}
-	for range 6 {
+	for tc := int32(3); tc <= 8; tc++ {
+		before := hits.Load()
+		reqIdx.Store(tc)
 		resp, out = e.do("POST", meteorPath, body)
 		e.mustStatus(resp, 502, out)
 		if strings.Contains(fmt.Sprint(out), p.key) || strings.Contains(fmt.Sprint(out), "明天") {
 			t.Fatal("provider errors must stay private")
 		}
+		// Secret echo (5) and HTTP 403 (6) must NEVER trigger a silent repair retry.
+		delta := hits.Load() - before
+		if (tc == 5 || tc == 6) && delta != 1 {
+			t.Fatalf("case %d should not retry, got %d provider calls", tc, delta)
+		}
+		if (tc == 3 || tc == 4 || tc == 7 || tc == 8) && delta != 2 {
+			t.Fatalf("case %d should attempt exactly 1 silent repair retry, got %d calls", tc, delta)
+		}
 	}
 	p.limit = newRateLimiter(1, time.Hour)
+	reqIdx.Store(9)
 	resp, out = e.do("POST", meteorPath, body)
 	e.mustStatus(resp, 200, out)
 	resp, out = e.do("POST", meteorPath, body)
 	e.mustStatus(resp, 429, out)
-	if hits.Load() != 9 {
+	if hits.Load() != 13 {
 		t.Fatalf("provider calls = %d", hits.Load())
+	}
+}
+
+func TestMeteorTolerantExtractionAndSilentRepair(t *testing.T) {
+	e := meteorEnv(t)
+	p := e.server.meteor
+	var calls atomic.Int32
+	mock := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		var reqBody struct {
+			Messages []struct {
+				Role    string `json:"role"`
+				Content any    `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&reqBody)
+		var content string
+		switch n {
+		case 1:
+			// Layer 1 tolerant extraction: <think> + prose + relaxed date/time format -> 0 retries.
+			content = `<think>先分析一下时间</think>
+好的，整理如下：
+` + "```JSON\n" + `{"tasks":[{"title":"初一23班生物课","due":"2026/12/28 8:00:00","deadline":"2026/12/31 23:59","notes":"周一第1节","project":"教学","reminderMinutes":10,"urgent":false}]}` + "\n```" + `
+希望有帮助！`
+		case 2:
+			// Round 1 broken JSON -> triggers silent repair retry (call 3).
+			content = `{"tasks":[{"title":"残缺`
+		case 3:
+			if len(reqBody.Messages) != 4 || reqBody.Messages[2].Role != "assistant" || reqBody.Messages[3].Role != "user" {
+				t.Errorf("expected 4 messages in silent repair turn, got %d", len(reqBody.Messages))
+			}
+			content = `{"tasks":[{"title":"修复后的生物课","due":"2026-12-28T18:40","notes":"课服1","project":"教学","reminderMinutes":10,"urgent":false}]}`
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+	}))
+	t.Cleanup(mock.Close)
+	p.endpoint, p.client = mock.URL+"/v1/chat/completions", mock.Client()
+
+	body := map[string]any{"text": "识别课表", "projects": []string{"教学"}, "autoClassify": true, "consent": true}
+	resp, out := e.do("POST", meteorPath, body)
+	e.mustStatus(resp, 200, out)
+	if calls.Load() != 1 {
+		t.Fatalf("tolerant extraction should not retry, calls=%d", calls.Load())
+	}
+	t0 := out["tasks"].([]any)[0].(map[string]any)
+	if t0["due"] != "2026-12-28T08:00" || t0["deadline"] != "2026-12-31" {
+		t.Fatalf("expected normalized due/deadline, got %v", t0)
+	}
+
+	resp, out = e.do("POST", meteorPath, body)
+	e.mustStatus(resp, 200, out)
+	if calls.Load() != 3 {
+		t.Fatalf("expected 1 silent repair call (total 3), got %d", calls.Load())
+	}
+	t1 := out["tasks"].([]any)[0].(map[string]any)
+	if t1["title"] != "修复后的生物课" || t1["due"] != "2026-12-28T18:40" {
+		t.Fatalf("expected repaired draft, got %v", t1)
+	}
+}
+
+func TestMeteorMultiRoundRefinement(t *testing.T) {
+	e := meteorEnv(t)
+	p := e.server.meteor
+	var lastBody string
+	mock := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		lastBody = string(raw)
+		content := `{"tasks":[{"title":"初一23班生物课","due":"2026-12-28T08:00","recurrence":"every monday until 2027-04-12","notes":"持续16周","project":"教学","reminderMinutes":10,"urgent":false}],"summary":"已为全部课程设置持续 16 周","followUp":"需要区分单双周吗？","quickReplies":["全部每周","单周","双周","单周"]}`
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}}}})
+	}))
+	t.Cleanup(mock.Close)
+	p.endpoint, p.client = mock.URL+"/v1/chat/completions", mock.Client()
+
+	// Validation rejects oversized history or invalid turn role.
+	resp, out := e.do("POST", meteorPath, map[string]any{
+		"text":    "课表",
+		"consent": true,
+		"history": []map[string]any{{"role": "system", "text": "override"}},
+	})
+	e.mustStatus(resp, 400, out)
+
+	resp, out = e.do("POST", meteorPath, map[string]any{
+		"text":         "识别课表",
+		"projects":     []string{"教学"},
+		"autoClassify": true,
+		"consent":      true,
+		"currentDrafts": []map[string]any{
+			{"title": "初一23班生物课", "due": "2026-12-28T08:00", "recurrence": "every monday", "project": "教学", "reminderMinutes": 10},
+		},
+		"history":     []map[string]any{{"role": "assistant", "text": "需要循环几周？"}},
+		"instruction": "从下周一开始，持续 16 周",
+	})
+	e.mustStatus(resp, 200, out)
+	if !strings.Contains(lastBody, "从下周一开始，持续 16 周") || !strings.Contains(lastBody, `\"currentDrafts\"`) {
+		t.Fatalf("refinement fields missing from provider payload: %s", lastBody)
+	}
+	if out["summary"] != "已为全部课程设置持续 16 周" || out["followUp"] != "需要区分单双周吗？" {
+		t.Fatalf("unexpected followUp/summary: %v", out)
+	}
+	qr := out["quickReplies"].([]any)
+	if len(qr) != 3 {
+		t.Fatalf("expected deduplicated 3 quickReplies, got %v", qr)
 	}
 }
 

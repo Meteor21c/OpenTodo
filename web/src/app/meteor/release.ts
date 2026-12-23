@@ -1,4 +1,5 @@
 import { compareVersions, MANIFEST_PATH, parseList, sha256Hex, verifyList } from '../../lib/appCode'
+import type { UpdateProgress } from '../../lib/appInstall'
 import { loadTrust, type TrustRecord } from '../../lib/appTrust'
 import { readString, writeString } from '../../lib/deviceStorage'
 import { createStore } from '../../lib/store'
@@ -9,10 +10,13 @@ export { current }
 export type Release = typeof current
 export type Result = Release | 'current' | 'unknown' | 'offline' | 'refused'
 export const available = createStore<Release | null>('meteorStableRelease', null)
+export const updateProgress = createStore<UpdateProgress | null>('meteorUpdateProgress', null)
 export const releaseText = {
   desktop: '桌面客户端', settings: '桌面偏好设置', review: '查看桌面更新',
   nativeFound: (v: string) => '可更新桌面客户端至 ' + v,
   okay: '好', updates: '更新内容', check: '检查更新', checking: '正在检查…', now: '刷新更新', updating: '正在更新界面…', later: '稍后',
+  downloading: (done: number, total: number) => '正在下载更新（' + done + ' / ' + total + ' 个文件）',
+  verifying: '正在校验并准备更新…',
   offline: '当前离线，联网后再试。', unknown: '暂时无法检查，请稍后重试。',
   current: '已是最新版本', refused: '未通过版本校验，请稍后重试。',
   anyway: '仍然刷新', unsaved: '还有草稿或未同步的修改。建议先保存并完成同步。',
@@ -61,15 +65,25 @@ export async function installed(): Promise<Result> {
   return fromTrust(await loadTrust().catch(() => null))
 }
 
+const CHECK_STALL_MS = 45_000
+const CHECK_MAX_MS = 5 * 60_000
+
 async function ask(worker: ServiceWorker): Promise<Result> {
   const outcome = await new Promise<string>(resolve => {
     const workers = navigator.serviceWorker
     let channel: MessageChannel
+    let stallTimer: ReturnType<typeof setTimeout>
     const finish = (value: string) => {
-      clearTimeout(timeout)
+      clearTimeout(stallTimer)
+      clearTimeout(maxTimer)
       workers.removeEventListener('controllerchange', changed)
+      workers.removeEventListener('message', onMessage)
       channel.port1.close()
       resolve(value)
+    }
+    const resetStall = () => {
+      clearTimeout(stallTimer)
+      stallTimer = setTimeout(() => finish('unavailable'), CHECK_STALL_MS)
     }
     const send = (target: ServiceWorker) => {
       channel = new MessageChannel()
@@ -78,13 +92,22 @@ async function ask(worker: ServiceWorker): Promise<Result> {
         target.postMessage({ type: 'opentodo-app', check: true }, [channel.port2])
       } catch { finish('unavailable') }
     }
+    const onMessage = (e: Event) => {
+      const data = (e as MessageEvent).data as { type?: string; state?: string; progress?: UpdateProgress | null } | undefined
+      if (data?.type !== 'opentodo-app' || data.state !== 'progress') return
+      updateProgress.set(data.progress ?? null)
+      if (data.progress) resetStall()
+    }
     const changed = () => {
       channel.port1.close()
+      resetStall()
       if (workers.controller) send(workers.controller)
       else finish('unavailable')
     }
-    const timeout = setTimeout(() => finish('unavailable'), 25_000)
+    stallTimer = setTimeout(() => finish('unavailable'), CHECK_STALL_MS)
+    const maxTimer = setTimeout(() => finish('unavailable'), CHECK_MAX_MS)
     workers.addEventListener('controllerchange', changed)
+    workers.addEventListener('message', onMessage)
     send(worker)
   })
   if (outcome === 'refused') return 'refused'

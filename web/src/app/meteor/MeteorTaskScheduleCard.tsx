@@ -63,6 +63,7 @@ export default function MeteorTaskScheduleCard({
   const dueTime = localDue?.time ?? ''
 
   const [showYm, setShowYm] = useState(false)
+  const [showTimeInput, setShowTimeInput] = useState(false)
   const [showDeadlineInput, setShowDeadlineInput] = useState(false)
 
   function applyDate(nextDate: string, keepTime = dueTime) {
@@ -177,16 +178,32 @@ export default function MeteorTaskScheduleCard({
               className="mt-td-input"
               onChange={(e) => applyDate(e.target.value)}
             />
-            <input
-              type="time"
-              disabled={readOnly}
-              value={dueTime}
-              aria-label={taskDetailCopy.plannedTimeAria}
-              className="mt-td-input"
-              onChange={(e) => applyTime(e.target.value)}
-            />
+            {dueTime || showTimeInput ? (
+              <input
+                type="time"
+                disabled={readOnly}
+                value={dueTime}
+                aria-label={taskDetailCopy.plannedTimeAria}
+                className="mt-td-input"
+                onChange={(e) => applyTime(e.target.value)}
+                onBlur={() => { if (!dueTime) setShowTimeInput(false) }}
+              />
+            ) : !readOnly ? (
+              <button
+                type="button"
+                className="mt-td-pill-btn"
+                data-testid="meteor-detail-add-time"
+                onClick={() => {
+                  setShowTimeInput(true)
+                  applyTime('09:00')
+                }}
+              >
+                <Icon name="clock" size={13} />
+                {taskDetailCopy.addTimeBtn}
+              </button>
+            ) : null}
             {dueTime && !readOnly && (
-              <button type="button" className="mt-chip" onClick={() => applyTime('')}>
+              <button type="button" className="mt-chip" onClick={() => { setShowTimeInput(false); applyTime('') }}>
                 {taskDetailCopy.clearTimeAllDay}
               </button>
             )}

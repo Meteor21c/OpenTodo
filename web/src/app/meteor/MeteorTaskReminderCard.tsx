@@ -38,6 +38,7 @@ import {
 import { r31Copy } from './r31Copy'
 import release from './release.json'
 import { deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
+import ReminderOffsetSync from './ReminderOffsetSync'
 
 const ReminderGuideModal = lazy(() => import('./ReminderGuideModal'))
 
@@ -276,22 +277,26 @@ function DetailReminderInputs({
   activeLead,
   due,
   zone,
+  civil,
   remDate,
   remTime,
   readOnly,
   onChangeLead,
   onChangeCivil,
+  onChangeCivilString,
   onOpenGuide,
 }: {
   isRecurring: boolean
   activeLead: number
   due: Due | null
   zone: string
+  civil: string
   remDate: string
   remTime: string
   readOnly: boolean
   onChangeLead: (minutes: number) => void
   onChangeCivil: (date: string, time: string) => void
+  onChangeCivilString: (nextCivil: string) => void
   onOpenGuide: () => void
 }) {
   const nextClock = isRecurring ? previewRelativeClock(due, activeLead, zone) : ''
@@ -320,6 +325,13 @@ function DetailReminderInputs({
           <>
             <input type="date" disabled={readOnly} value={remDate} aria-label={inlineHints.reminderDateAria} onChange={(e) => onChangeCivil(e.target.value, remTime || '09:00')} />
             <input type="time" disabled={readOnly} value={remTime} aria-label={inlineHints.reminderTimeAria} onChange={(e) => onChangeCivil(remDate, e.target.value)} />
+            <ReminderOffsetSync
+              due={due}
+              civil={civil}
+              zone={zone}
+              disabled={readOnly}
+              onChangeCivil={onChangeCivilString}
+            />
           </>
         )}
         <button type="button" className="mt-rem-help" onClick={onOpenGuide}>
@@ -564,6 +576,7 @@ export default function MeteorTaskReminderCard({
               activeLead={activeLead}
               due={due}
               zone={zone}
+              civil={primary.civil}
               remDate={remDate}
               remTime={remTime}
               readOnly={readOnly}
@@ -571,6 +584,9 @@ export default function MeteorTaskReminderCard({
                 onChangeReminders(reminders.map((r, i) => (i === 0 ? { ...r, kind: 'relative', offsetMinutes: n } : r)))
               }
               onChangeCivil={changePrimaryCivil}
+              onChangeCivilString={(nextCivil) =>
+                onChangeReminders(reminders.map((r, i) => (i === 0 ? { ...r, civil: nextCivil } : r)))
+              }
               onOpenGuide={() => setGuideState({ view: 'guide', mode })}
             />
 

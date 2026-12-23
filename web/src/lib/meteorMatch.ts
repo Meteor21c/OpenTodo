@@ -232,13 +232,31 @@ function formatDueText(due: Due | null, zone: string): string {
   return local.time ? local.date + 'T' + local.time : local.date
 }
 
+function nearClockTime(aDue: string, bDue: string, windowMin = 30): boolean {
+  if (aDue.length < 16 || bDue.length < 16) return false
+  if (aDue.slice(0, 10) !== bDue.slice(0, 10)) return false
+  const ma = parseMinutes(aDue.slice(11, 16))
+  const mb = parseMinutes(bDue.slice(11, 16))
+  if (ma === null || mb === null) return false
+  return Math.abs(ma - mb) <= windowMin
+}
+
+function hasDistinctClockTime(aDue: string, bDue: string): boolean {
+  if (aDue.length < 16 || bDue.length < 16) return false
+  if (aDue.slice(0, 10) !== bDue.slice(0, 10)) return true
+  const ma = parseMinutes(aDue.slice(11, 16))
+  const mb = parseMinutes(bDue.slice(11, 16))
+  if (ma === null || mb === null) return false
+  return Math.abs(ma - mb) > 30
+}
+
 function timeOverlap(aDue: string, bDue: string): boolean {
   if (aDue.length < 16 || bDue.length < 16) return false
   if (aDue.slice(0, 10) !== bDue.slice(0, 10)) return false
   const ma = parseMinutes(aDue.slice(11, 16))
   const mb = parseMinutes(bDue.slice(11, 16))
   if (ma === null || mb === null) return false
-  return Math.abs(ma - mb) < 60
+  return Math.abs(ma - mb) < 45
 }
 
 function textSimilarity(aRaw: string, bRaw: string): number {
@@ -298,12 +316,14 @@ function scorePair(draft: CaptureTask, rawClause: string, existing: Task, zone: 
   textScore: number
   sameDay: boolean
   sameTime: boolean
+  conflictTime: boolean
+  distinctTime: boolean
   sameScope: boolean
   reasonParts: string[]
 } {
   const existingTitle = plainText(existing.title)
   const existingDesc = plainText(existing.description)
-  if (!existingTitle) return { score: 0, textScore: 0, sameDay: false, sameTime: false, sameScope: true, reasonParts: [] }
+  if (!existingTitle) return { score: 0, textScore: 0, sameDay: false, sameTime: false, conflictTime: false, distinctTime: false, sameScope: true, reasonParts: [] }
 
   const draftCombined = stripRescheduleBoilerplate(draft.title + ' ' + draft.notes) || draft.title
   const titleSim = textSimilarity(draftCombined, existingTitle)
@@ -313,7 +333,9 @@ function scorePair(draft: CaptureTask, rawClause: string, existing: Task, zone: 
 
   const existingDue = formatDueText(existing.due, zone)
   const sameDay = !!draft.due && !!existingDue && draft.due.slice(0, 10) === existingDue.slice(0, 10)
-  const sameTime = timeOverlap(draft.due, existingDue)
+  const sameTime = nearClockTime(draft.due, existingDue, 30)
+  const conflictTime = timeOverlap(draft.due, existingDue)
+  const distinctTime = hasDistinctClockTime(draft.due, existingDue)
   const existingCats = existing.labels.map(id => labelNames.get(id)).filter(Boolean)
   const sameCategory = !!draft.project && existingCats.includes(draft.project)
   const sameProject = !!draft.projectId && existing.project_id === draft.projectId
@@ -324,7 +346,7 @@ function scorePair(draft: CaptureTask, rawClause: string, existing: Task, zone: 
   if (sameTime) {
     score = Math.min(1, score + 0.16)
     reasonParts.push('同一时段')
-  } else if (sameDay) {
+  } else if (sameDay && !distinctTime) {
     score = Math.min(1, score + 0.08)
     reasonParts.push('同一天')
   }
@@ -334,7 +356,7 @@ function scorePair(draft: CaptureTask, rawClause: string, existing: Task, zone: 
   } else if (sameCategory) {
     score = Math.min(1, score + 0.04)
   }
-  return { score, textScore, sameDay, sameTime, sameScope: true, reasonParts }
+  return { score, textScore, sameDay, sameTime, conflictTime, distinctTime, sameScope: true, reasonParts }
 }
 
 function buildUpdateDiffs(draft: CaptureTask, target: MatchSnapshot, rawClause: string, noteMode: 'append' | 'replace'): {
@@ -464,6 +486,8 @@ export function analyzeDraftBatch(
     const isUpdate = !isRepeat && (UPDATE_INTENT.test(rawClause) || UPDATE_INTENT.test(draft.title) || (!!explicitTarget && i === 0))
 
     // 1. Check within-batch duplicate against earlier drafts first.
+    // Same-day items at distinct clock times (> 30 min apart) or distinct
+    // recurrence/week-parity (e.g. multiple classes in a timetable) are NEVER duplicates.
     let batchDupIndex: number | undefined
     for (let j = 0; j < i; j++) {
       const prev = drafts[j]
@@ -471,7 +495,11 @@ export function analyzeDraftBatch(
       const sa = actionStageOf(draft.title)
       const sb = actionStageOf(prev.title)
       const stageConflict = !!sa && !!sb && CONFLICTING_STAGE_PAIRS.has(sa + '|' + sb)
-      if (sim >= 0.72 && !stageConflict && !hasQualifierConflict(draft.title, prev.title)) {
+      const distinctSchedule =
+        hasDistinctClockTime(draft.due, prev.due) ||
+        (!!draft.weekParity && !!prev.weekParity && draft.weekParity !== prev.weekParity) ||
+        (!!draft.recurrence && !!prev.recurrence && draft.recurrence !== prev.recurrence)
+      if (sim >= 0.72 && !stageConflict && !hasQualifierConflict(draft.title, prev.title) && !distinctSchedule) {
         if (!draft.due || !prev.due || draft.due.slice(0, 10) === prev.due.slice(0, 10)) {
           batchDupIndex = j
           break
@@ -517,14 +545,14 @@ export function analyzeDraftBatch(
 
     // 3. Score all open live tasks locally (restricted to compatible sharing scope if destination project set).
     const draftScope = draft.projectId ? scopeOf(draft.projectId, memberships) : undefined
-    const ranked: { task: Task; snap: MatchSnapshot; textScore: number; sameDay: boolean; sameTime: boolean }[] = []
+    const ranked: { task: Task; snap: MatchSnapshot; textScore: number; sameDay: boolean; sameTime: boolean; distinctTime: boolean }[] = []
     let timeConflict: MatchSnapshot | undefined
 
     for (const existing of liveOpen) {
       if (draftScope && scopeOf(existing.project_id, memberships) !== draftScope) continue
       const res = scorePair(draft, rawClause, existing, zone, labelNames)
       const reason = res.reasonParts.join(' · ') || '已有事项'
-      if (res.sameTime && res.textScore < 0.34 && !timeConflict) {
+      if (res.conflictTime && res.textScore < 0.34 && !timeConflict) {
         timeConflict = toSnapshot(existing, zone, memberships, res.score, '同一时段已有安排', writeScope)
       }
       if (res.score >= 0.36) {
@@ -534,6 +562,7 @@ export function analyzeDraftBatch(
           textScore: res.textScore,
           sameDay: res.sameDay,
           sameTime: res.sameTime,
+          distinctTime: res.distinctTime,
         })
       }
     }
@@ -562,10 +591,11 @@ export function analyzeDraftBatch(
     const stageConflict = !!draftStage && !!targetStage && CONFLICTING_STAGE_PAIRS.has(draftStage + '|' + targetStage)
     const qualConflict = chosenSnap ? hasQualifierConflict(draft.title + ' ' + rawClause, chosenSnap.title) : false
 
-    // 6. Classify relation & safe default action.
+    // 6. Classify relation & default action (suspected duplicates default to create
+    // with a visible warning and a batch switch so users never have to opt in one-by-one).
     if (batchDupIndex !== undefined) {
       out.push({
-        id, task: draft, relation: 'duplicate', action: 'skip', candidates: candidateSnaps,
+        id, task: draft, relation: 'duplicate', action: 'create', candidates: candidateSnaps,
         withinBatchIndex: batchDupIndex,
         reason: '与本批第 ' + (batchDupIndex + 1) + ' 条「' + drafts[batchDupIndex].title + '」疑似重复',
         diffs: [], noteMode: 'append',
@@ -640,14 +670,17 @@ export function analyzeDraftBatch(
       continue
     }
 
-    // Suspected duplicate (same action stage, no qualifier conflict, strong similarity or AI duplicate).
-    if (chosenSnap && !stageConflict && !qualConflict && (
-      (chosenEntry && chosenEntry.textScore >= 0.62 && (!draft.due || !chosenSnap.dueText || chosenEntry.sameDay)) ||
+    // Suspected duplicate (same action stage, no qualifier conflict, and NOT at distinct clock times > 30 min apart).
+    const existingDistinctSchedule =
+      (chosenSnap ? hasDistinctClockTime(draft.due, chosenSnap.dueText) : false) ||
+      (!!draft.recurrence && !!chosenTask?.recurrence && draft.recurrence !== chosenTask.recurrence)
+    if (chosenSnap && !stageConflict && !qualConflict && !existingDistinctSchedule && (
+      (chosenEntry && chosenEntry.textScore >= 0.62 && (!draft.due || !chosenSnap.dueText || (chosenEntry.sameDay && !chosenEntry.distinctTime))) ||
       (chosenEntry && chosenEntry.textScore >= 0.45 && chosenEntry.sameTime) ||
       (aiRelation === 'duplicate')
     )) {
       out.push({
-        id, task: draft, relation: 'duplicate', action: 'skip', matchedTaskId: chosenSnap.id, matchedSnapshot: chosenSnap,
+        id, task: draft, relation: 'duplicate', action: 'create', matchedTaskId: chosenSnap.id, matchedSnapshot: chosenSnap,
         candidates: candidateSnaps,
         reason: draft.aiReason || ('与已有事项「' + chosenSnap.title + '」疑似重复（' + chosenSnap.reason + '）'),
         diffs: [], noteMode: 'append', fromAI: !!aiMatch,

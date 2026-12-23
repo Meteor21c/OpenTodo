@@ -233,4 +233,21 @@ describe('the worker decides each request from one snapshot', () => {
     expect((await respond('/assets/other-1.js')).status).toBe(404)
     expect(network).not.toHaveBeenCalled()
   })
+
+  it('serializes update checks through Web Locks when available', async () => {
+    const calls: string[] = []
+    const lockRequest = vi.fn(async (name: string, fn: () => Promise<unknown>) => {
+      calls.push(name)
+      return fn()
+    })
+    const prevNav = (g.self as { navigator: Record<string, unknown> }).navigator
+    ;(g.self as { navigator: Record<string, unknown> }).navigator = { ...prevNav, locks: { request: lockRequest } }
+    try {
+      await startWorker()
+      await install()
+      expect(calls).toEqual(['opentodo-app-update'])
+    } finally {
+      ;(g.self as { navigator: Record<string, unknown> }).navigator = prevNav
+    }
+  })
 })

@@ -1,0 +1,1 @@
+Added synced relative lead-time presets (`准时`, `10分钟前`, `30分钟前`, `1小时前`, `5小时前`, `1天前`) and custom duration inputs (`分钟` / `小时` / `天`) alongside absolute reminder date/time pickers for timed non-recurring tasks.

@@ -33,7 +33,9 @@ export function PhonePageHeader({ title, meta, subtitle, leading, actions, barAc
   useEffect(() => {
     const el = head.current
     if (!el || typeof IntersectionObserver === 'undefined') return
-    const io = new IntersectionObserver(([e]) => setTitled(!e.isIntersecting), { root: scrollParent(el), rootMargin: '-48px 0px 0px 0px' })
+    const bar = el.parentElement?.previousElementSibling as HTMLElement | null
+    const barH = Math.max(48, Math.round(bar?.getBoundingClientRect().height || 0))
+    const io = new IntersectionObserver(([e]) => setTitled(!e.isIntersecting), { root: scrollParent(el), rootMargin: `-${barH}px 0px 0px 0px` })
     io.observe(el)
     return () => io.disconnect()
   }, [])

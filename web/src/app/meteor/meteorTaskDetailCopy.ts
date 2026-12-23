@@ -41,6 +41,7 @@ export const taskDetailCopy = {
   ymFastPick: '年月快选',
   plannedDateAria: '计划日期',
   plannedTimeAria: '计划时间',
+  addTimeBtn: '添加具体时间',
   clearTimeAllDay: '设为全天',
   moveToWaitlistBtn: '移回待安排',
   scheduleDateBtn: '安排日期',

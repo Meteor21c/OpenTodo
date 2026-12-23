@@ -272,4 +272,112 @@ describe('R23 reminder UI components', () => {
 
     await r.unmount()
   })
+
+  it('keeps relative presets, custom duration and absolute reminder time bidirectionally synced on timed tasks', async () => {
+    await db.meta.put({ key: 'userId', value: 'u1' })
+    const now = Date.parse('2026-12-23T13:10:00Z')
+    let current: CaptureTask = {
+      title: '乘高铁前往重庆北',
+      notes: '',
+      project: '生活',
+      due: '2026-12-31T10:23',
+      zone: 'Asia/Shanghai',
+      reminderMinutes: 10,
+      urgent: true,
+    }
+
+    const r = await render(
+      <DraftReminderBar
+        task={current}
+        userId="u1"
+        now={now}
+        busy={false}
+        onChange={(patch) => { current = { ...current, ...patch } }}
+        onSelectMode={() => {}}
+        onOpenGuide={() => {}}
+      />,
+    )
+    const rerenderBar = () => r.rerender(
+      <DraftReminderBar
+        task={current}
+        userId="u1"
+        now={now}
+        busy={false}
+        onChange={(patch) => { current = { ...current, ...patch } }}
+        onSelectMode={() => {}}
+        onOpenGuide={() => {}}
+      />,
+    )
+    const offsetSelect = () =>
+      r.container.querySelector<HTMLSelectElement>('[data-testid="meteor-reminder-offset-select"]')!
+    const pickOffset = async (val: string) => {
+      await act(async () => {
+        const el = offsetSelect()
+        el.value = val
+        el.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+
+    // Initial state mirrors the screenshot: 10:23 task with 10m lead => 10:13
+    expect(offsetSelect().value).toBe('10')
+    expect(r.container.querySelector<HTMLInputElement>('input[type="time"]')?.value).toBe('10:13')
+    expect(r.container.querySelector('[data-testid="meteor-reminder-offset-custom"]')).toBeNull()
+
+    // Dropdown presets update absolute date/time immediately
+    await pickOffset('30')
+    expect(current.reminderAt).toBe('2026-12-31T09:53')
+    await rerenderBar()
+    expect(offsetSelect().value).toBe('30')
+
+    await pickOffset('300')
+    expect(current.reminderAt).toBe('2026-12-31T05:23')
+    await rerenderBar()
+
+    await pickOffset('1440')
+    expect(current.reminderAt).toBe('2026-12-30T10:23')
+    await rerenderBar()
+    expect(r.container.querySelector<HTMLInputElement>('input[type="date"]')?.value).toBe('2026-12-30')
+
+    // Editing absolute date/time syncs dropdown back to matching preset
+    const dateInput = r.container.querySelector<HTMLInputElement>('input[type="date"]')!
+    const timeInput = r.container.querySelector<HTMLInputElement>('input[type="time"]')!
+    await type(dateInput, '2026-12-31')
+    await rerenderBar()
+    await type(timeInput, '09:23')
+    await rerenderBar()
+    await waitFor(() => offsetSelect().value === '60')
+
+    // Custom option opens inline duration inputs and updates absolute time
+    await pickOffset('custom')
+    await waitFor(() => !!r.container.querySelector('[data-testid="meteor-reminder-offset-custom"]'))
+    const amountInput = r.container.querySelector<HTMLInputElement>('[data-testid="meteor-reminder-offset-custom"] input[type="number"]')!
+    const unitSelect = r.container.querySelector<HTMLSelectElement>('[data-testid="meteor-reminder-offset-custom"] select')!
+    await type(amountInput, '2')
+    await act(async () => {
+      unitSelect.value = 'hour'
+      unitSelect.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await rerenderBar()
+    expect(current.reminderAt).toBe('2026-12-31T08:23')
+    expect(offsetSelect().value).toBe('custom')
+    expect(offsetSelect().selectedOptions[0]?.textContent).toContain('提前 2 小时')
+
+    // Editing absolute time to non-preset keeps custom synced with new duration
+    await type(r.container.querySelector<HTMLInputElement>('input[type="time"]')!, '09:38')
+    await rerenderBar()
+    await waitFor(() => r.container.querySelector<HTMLInputElement>('[data-testid="meteor-reminder-offset-custom"] input[type="number"]')?.value === '45')
+
+    // Absolute time after scheduled instant shows late option cleanly
+    await type(r.container.querySelector<HTMLInputElement>('input[type="time"]')!, '10:30')
+    await rerenderBar()
+    await waitFor(() => offsetSelect().value === 'late')
+    expect(offsetSelect().selectedOptions[0]?.textContent).toBe('晚于日程 7 分钟')
+
+    // All-day task hides relative offset row
+    current = { ...current, due: '2026-12-31', reminderAt: '2026-12-31T09:00' }
+    await rerenderBar()
+    expect(r.container.querySelector('[data-testid="meteor-reminder-offset-sync"]')).toBeNull()
+
+    await r.unmount()
+  })
 })

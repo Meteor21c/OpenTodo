@@ -1,0 +1,1 @@
+- Added silent server-side self-repair retry, multi-round refinement with side-by-side / swipeable multi-column comparison, duplicate batch controls, memory photo retention across 「编辑原文」, and Assistant settings polish.

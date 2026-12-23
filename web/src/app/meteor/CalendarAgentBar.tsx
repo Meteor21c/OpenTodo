@@ -863,7 +863,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
 
   async function handleSubmit() {
     const wireImgs = photoState.toWireImages()
-    if ((!text.trim() && !wireImgs?.length) || busy) return
+    if ((!text.trim() && !wireImgs?.length) || busy || photoState.preparing) return
     const ctrl = new AbortController()
     abortRef.current = ctrl
     setBusy(true)
@@ -898,7 +898,6 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         photoState.setImagesUnsupported(true)
         return
       }
-      if (res.mode === 'create' || res.mode === 'workflow') photoState.clear()
       setOutcome(res)
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null
@@ -912,6 +911,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
     setExecError('')
     try {
       const count = await executeCalendarWorkflow(outcome.workflow, zone)
+      photoState.clear()
       setOutcome(null)
       setText('')
       if (count > 0) showBulkToast(calendarUpgradeCopy.workflowExecutedToast(count), null)
@@ -939,6 +939,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
     setBusy(true)
     try {
       const saved = await saveCapture(list)
+      photoState.clear()
       setOutcome(null)
       setText('')
       showBulkToast(saved.label, saved.undoId)
@@ -1002,6 +1003,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
       <MeteorPhotoStrip
         photos={photoState.photos}
         busy={busy}
+        preparing={photoState.preparing}
         photoError={photoState.photoError}
         imagesUnsupported={photoState.imagesUnsupported}
         needAIWarning={photoState.photos.length > 0 && !useAI}
@@ -1013,7 +1015,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         text={text}
         setText={setText}
         placeholder={placeholder}
-        busy={busy}
+        busy={busy || photoState.preparing}
         photoCount={photoState.photos.length}
         onAddPhotos={(files) => void photoState.addFiles(files)}
         onSubmit={() => void handleSubmit()}

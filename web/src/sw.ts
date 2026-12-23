@@ -6,7 +6,7 @@
 // and the share sheet's POST /share with files, handed to the page through
 // IndexedDB (attachments D9). While refusal is off (report-only, design D17),
 // every check runs and is recorded, and updates are installed anyway.
-import { checkForUpdate, cachedFile, fetchLazy, pruneCaches, type CheckOutcome, type InstallEnv } from './lib/appInstall'
+import { checkForUpdate, cachedFile, fetchLazy, pruneCaches, type CheckOutcome, type InstallEnv, type UpdateProgress } from './lib/appInstall'
 import { loadTrust, rememberedMode, trustReader, updateTrust, trustsOwnKey, type TrustRecord, type TrustState } from './lib/appTrust'
 import { taskPageId, withAppBanner } from './lib/appBanner'
 import { pagePolicy, sandboxed } from './lib/pagePolicy'
@@ -26,11 +26,27 @@ declare const __APP_KEYS__: string[]
 // (design D6). Nothing here reads it.
 ;(self as unknown as { opentodoPrecache: unknown }).opentodoPrecache = self.__WB_MANIFEST
 
+const UPDATE_LOCK = 'opentodo-app-update'
+
+function withUpdateLock<T>(run: () => Promise<T>): Promise<T> {
+  const locks = (self.navigator as (WorkerNavigator & { locks?: { request: <R>(name: string, fn: () => Promise<R>) => Promise<R> } }) | undefined)?.locks
+  if (!locks?.request) return run()
+  return locks.request(UPDATE_LOCK, run)
+}
+
+async function tellProgress(progress: UpdateProgress | null): Promise<void> {
+  state.progress = progress
+  for (const c of await self.clients.matchAll({ includeUncontrolled: true, type: 'window' })) {
+    c.postMessage({ type: 'opentodo-app', state: 'progress', progress })
+  }
+}
+
 const env: InstallEnv = {
   fetch: (path, init) => fetch(new URL(path, self.location.origin).href, init),
   caches: self.caches,
   builtinKeys: __APP_KEYS__,
   languages: () => self.navigator.languages ?? [],
+  onProgress: (progress) => { void tellProgress(progress).catch(() => undefined) },
   now: () => Date.now(),
   load: () => loadTrust(self.indexedDB),
   // Every write, the update check's included, also sets the record that stands in and the remembered mode.
@@ -41,7 +57,7 @@ const env: InstallEnv = {
 // The trust record is read once per worker start and after every write; a read
 // that fails is not kept, and the refusal mode is remembered beside the page
 // policy so a worker that cannot read its record still fails closed.
-const state: { running: Promise<CheckOutcome | null> | null; lastCheck: number } = { running: null, lastCheck: -Infinity }
+const state: { running: Promise<CheckOutcome | null> | null; lastCheck: number; progress: UpdateProgress | null } = { running: null, lastCheck: -Infinity, progress: null }
 // The page's policy follows the owner's settings only in connect-src (the
 // on-device assistant's provider origins, assistant-on-device D4): the latest
 // policy the server sent, refreshed in the background on every navigation.
@@ -88,7 +104,8 @@ function check(force = false): Promise<CheckOutcome | null> {
   state.lastCheck = performance.now()
   state.running = (async () => {
     try {
-      const outcome = await checkForUpdate(env)
+      // Serialize active and installing workers so one release is downloaded once.
+      const outcome = await withUpdateLock(() => checkForUpdate(env))
       records.forget()
       if (outcome.kind === 'installed') await tell({ state: outcome.first ? 'installed' : 'ready', version: outcome.version, check: outcome.check })
       else if (outcome.kind === 'refused' && outcome.announce) await tell({ state: 'refused', check: outcome.check })
@@ -96,6 +113,7 @@ function check(force = false): Promise<CheckOutcome | null> {
     } catch {
       return null
     } finally {
+      if (state.progress) await tellProgress(null).catch(() => undefined)
       state.running = null
     }
   })()
@@ -133,11 +151,14 @@ self.addEventListener('message', (event) => {
   event.waitUntil((async () => {
     // A user-initiated check gets a reply after the staged cache is committed.
     const reply = event.ports?.[0]
+    const source = event.source as Client | null
+    if (reply && state.progress && source) {
+      source.postMessage({ type: 'opentodo-app', state: 'progress', progress: state.progress })
+    }
     const result = await check(!!reply)
     reply?.postMessage(result?.kind ?? 'unavailable')
     records.forget() // another worker may have written it
     const r = await trust()
-    const source = event.source as Client | null
     if (r?.lastCheck?.refused && source) source.postMessage({ type: 'opentodo-app', state: 'refused', check: r.lastCheck, ownKey: await trustsOwnKey(r).catch(() => false) })
   })())
 })

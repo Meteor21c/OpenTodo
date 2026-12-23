@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { viewerZone } from '../../lib/dates'
 import { useMembershipMapOrLoading, useProjectsLoaded } from '../../lib/localData'
-import { resolveCaptureReminder, type CaptureWriteScope } from '../../lib/meteorCapture'
+import { resolveCaptureReminder, captureDue, type CaptureWriteScope } from '../../lib/meteorCapture'
+import type { Due } from '../../lib/types'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import { allWaitCategories, resolveWaitGroupId } from '../../lib/meteorWaitlist'
 import { visibleProjects } from '../../lib/projects'
@@ -28,6 +29,7 @@ import { scopedAiCopy } from './r25Copy'
 import { r31Copy } from './r31Copy'
 import release from './release.json'
 import { collabLabels, deviceSettingsCopy, inlineHints, modeLabels, scopeLabels } from './reminderCopy'
+import ReminderOffsetSync from './ReminderOffsetSync'
 import { captureExtraCopy } from './waitlistCopy'
 
 export function resolveInitialReminderAt(task: CaptureTask, now: number): string {
@@ -119,6 +121,9 @@ function DraftProjectAndWaitRow({
 function DraftReminderInputs({
   isRecurring,
   activeLead,
+  due,
+  zone,
+  civil,
   remDate,
   remTime,
   mode,
@@ -126,10 +131,14 @@ function DraftReminderInputs({
   onChangeLead,
   onChangeDate,
   onChangeTime,
+  onChangeCivil,
   onOpenGuide,
 }: {
   isRecurring: boolean
   activeLead: number
+  due: Due | null
+  zone: string
+  civil: string
   remDate: string
   remTime: string
   mode: ReminderMode
@@ -137,6 +146,7 @@ function DraftReminderInputs({
   onChangeLead: (minutes: number) => void
   onChangeDate: (d: string) => void
   onChangeTime: (t: string) => void
+  onChangeCivil: (nextCivil: string) => void
   onOpenGuide: (view: 'guide' | 'tutorial', mode?: ReminderMode) => void
 }) {
   return (
@@ -164,6 +174,13 @@ function DraftReminderInputs({
           <>
             <input type="date" disabled={busy} value={remDate} aria-label={inlineHints.reminderDateAria} onChange={(e) => onChangeDate(e.target.value)} />
             <input type="time" disabled={busy} value={remTime} aria-label={inlineHints.reminderTimeAria} onChange={(e) => onChangeTime(e.target.value)} />
+            <ReminderOffsetSync
+              due={due}
+              civil={civil}
+              zone={zone}
+              disabled={busy}
+              onChangeCivil={onChangeCivil}
+            />
           </>
         )}
         <button type="button" className="mt-rem-help" disabled={busy} onClick={() => onOpenGuide('guide', mode)}>
@@ -210,6 +227,8 @@ export default function DraftReminderBar({
   const waitCategories = allWaitCategories(prefs)
   const activeWaitGroup = resolveWaitGroupId(task.waitGroup, prefs)
   const [enabling, setEnabling] = useState(false)
+  const taskZone = task.zone || viewerZone()
+  const due = captureDue(task.due, taskZone)
   const resolved = resolveCaptureReminder(task)
   const isRecurring = !!task.recurrence?.trim()
   const activeLead = task.reminderMinutes ?? 0
@@ -322,6 +341,9 @@ export default function DraftReminderBar({
           <DraftReminderInputs
             isRecurring={isRecurring}
             activeLead={activeLead}
+            due={due}
+            zone={due?.tz ?? taskZone}
+            civil={resolved.at ?? ''}
             remDate={remDate}
             remTime={remTime}
             mode={mode}
@@ -329,6 +351,7 @@ export default function DraftReminderBar({
             onChangeLead={(n) => onChange({ reminderMinutes: n, reminderAt: undefined })}
             onChangeDate={changeDate}
             onChangeTime={changeTime}
+            onChangeCivil={(nextCivil) => onChange({ reminderMinutes: null, reminderAt: nextCivil })}
             onOpenGuide={onOpenGuide}
           />
 

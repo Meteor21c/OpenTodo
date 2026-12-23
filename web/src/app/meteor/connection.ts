@@ -58,6 +58,7 @@ export const copy = {
   again: '重新登录',
   switch: '更换分组或模型',
   opening: '正在跳转…',
+  assistantUsageNote: '当前通过流星 API 使用你的个人额度，实际用量与限额请前往「流星 API」连接页查看。',
   openBrowser: '正在打开…',
   finishBrowser: '确认中…',
   refreshSpending: '检查并刷新用量',

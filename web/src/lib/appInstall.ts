@@ -10,6 +10,13 @@ import { compareVersions, MANIFEST_PATH, parseList, sha256Hex, verifyList, type 
 import type { CheckCause, CheckResult, InstalledVersion, TrustMode, TrustRecord } from './appTrust'
 import { uuid } from './ids'
 
+export interface UpdateProgress {
+  phase: 'downloading' | 'verifying'
+  version: string
+  done: number
+  total: number
+}
+
 export interface InstallEnv {
   /** A same-origin fetch from the worker (never through its own fetch handler). */
   fetch: (path: string, init?: RequestInit) => Promise<Response>
@@ -18,6 +25,8 @@ export interface InstallEnv {
   builtinKeys: readonly string[]
   /** The device's languages (the worker's navigator.languages), for a list that names no catalogue's language. */
   languages?: () => readonly string[]
+  /** Optional throttled download progress callback for active windows. */
+  onProgress?: (progress: UpdateProgress) => void
   now: () => number
   load: () => Promise<TrustRecord | null>
   /** Changes the record as stored in one transaction (`updateTrust`): null from `change` leaves it. Every write goes through it. */
@@ -144,32 +153,51 @@ async function heldLanguages(current: InstalledVersion | undefined, currentCache
  * fails stops the download; otherwise every file is stored as served and the
  * first failure is reported. A network error throws Interrupted.
  */
-async function stage(env: InstallEnv, staging: Cache, files: Record<string, ManifestFile>, current: InstalledVersion | undefined, stopOnFailure: boolean): Promise<StageResult> {
+async function stage(env: InstallEnv, staging: Cache, files: Record<string, ManifestFile>, current: InstalledVersion | undefined, stopOnFailure: boolean, version: string): Promise<StageResult> {
   const result: StageResult = {}
   const currentCache = current ? await env.caches.open(current.cache) : null
   const held = await heldLanguages(current, currentCache, env.languages?.() ?? [])
   const queue = Object.keys(files).filter((p) => files[p].load === 'install' || (files[p].lang !== undefined && held.has(files[p].lang!))).sort()
+  const toDownload: string[] = []
+  for (const path of queue) {
+    const want = files[path]
+    if (currentCache && current?.files[path]?.sha256 === want.sha256) {
+      const kept = await currentCache.match(cacheKey(path))
+      if (kept) { await staging.put(cacheKey(path), kept); continue }
+    }
+    toDownload.push(path)
+  }
+  const total = toDownload.length
+  let done = 0
+  let lastEmit = 0
+  const emit = (phase: UpdateProgress['phase'], force = false) => {
+    if (!env.onProgress || total === 0) return
+    const now = env.now()
+    if (!force && now - lastEmit < 150 && done < total) return
+    lastEmit = now
+    env.onProgress({ phase, version, done, total })
+  }
   const fail = (cause: CheckCause, path: string) => {
     if (!result.failure || path < result.failure.path) result.failure = { cause, path }
   }
+  emit('downloading', true)
   const worker = async () => {
-    for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
+    for (let path = toDownload.shift(); path !== undefined; path = toDownload.shift()) {
       if (stopOnFailure && result.failure) return
       const want = files[path]
-      if (currentCache && current?.files[path]?.sha256 === want.sha256) {
-        const kept = await currentCache.match(cacheKey(path))
-        if (kept) { await staging.put(cacheKey(path), kept); continue }
-      }
       const got = await download(env, path)
-      if (!got) { fail('missing-file', path); continue }
+      if (!got) { fail('missing-file', path); done += 1; emit('downloading'); continue }
       if (got.body.byteLength !== want.size || (await sha256Hex(got.body)) !== want.sha256) {
         fail('changed-file', path)
         if (stopOnFailure) return
       }
       await staging.put(cacheKey(path), fileResponse(got.body, got.type))
+      done += 1
+      emit('downloading')
     }
   }
   await Promise.all(Array.from({ length: DOWNLOADS }, worker))
+  if (!stopOnFailure || !result.failure) emit('verifying', true)
   return result
 }
 
@@ -285,7 +313,7 @@ export async function checkForUpdate(env: InstallEnv): Promise<CheckOutcome> {
   const staging = await env.caches.open(cacheName)
   let staged: StageResult
   try {
-    staged = await stage(env, staging, list.manifest.files, record?.current, refuse)
+    staged = await stage(env, staging, list.manifest.files, record?.current, refuse, version)
   } catch (err) {
     await env.caches.delete(cacheName)
     throw err
