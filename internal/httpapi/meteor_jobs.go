@@ -73,6 +73,26 @@ func liftMeteorWriteDeadline(w http.ResponseWriter) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(meteorWriteTimeout))
 }
 
+// writeMeteorError answers the synchronous capture and calendar-agent routes.
+// The codes stay literal writeError calls so the v1 surface and error-code
+// fixtures keep seeing them; behavior matches the pre-job routes exactly.
+func writeMeteorError(w http.ResponseWriter, err error, personal bool, fallbackMsg string) {
+	switch {
+	case personal && errors.Is(err, errMeteorAuthorization):
+		writeError(w, http.StatusBadGateway, "connection_rejected", "check your personal Meteor connection")
+	case errors.Is(err, errMeteorImagesUnsupported):
+		writeError(w, http.StatusUnprocessableEntity, assistant.CodeImagesUnsupported, "the selected model does not support image recognition")
+	case errors.Is(err, errMeteorForbidden):
+		writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
+	case errors.Is(err, errMeteorLimited):
+		writeError(w, http.StatusBadGateway, "provider_limited", "model request limited, try again later")
+	default:
+		writeError(w, http.StatusBadGateway, "upstream_failed", fallbackMsg)
+	}
+}
+
+// meteorErrorSpec is the same mapping for detached jobs, whose outcome is read
+// later from GET .../jobs/{id}; a job that ran out of time reports upstream_timeout.
 func meteorErrorSpec(err error, personal bool, fallbackMsg string) (int, string, string) {
 	switch {
 	case personal && errors.Is(err, errMeteorAuthorization):

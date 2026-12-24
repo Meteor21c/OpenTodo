@@ -335,8 +335,7 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 		if s.log != nil {
 			s.log.Warn("meteor capture failed", "reason", meteorErrorCategory(err), "has_images", len(prep.in.Images) > 0, "refine", prep.in.Instruction != "")
 		}
-		status, code, msg := meteorErrorSpec(err, prep.personal, "could not generate suggestions")
-		writeError(w, status, code, msg)
+		writeMeteorError(w, err, prep.personal, "could not generate suggestions")
 		return
 	}
 	writeJSON(w, http.StatusOK, drafts)

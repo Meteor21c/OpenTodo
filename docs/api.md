@@ -2494,6 +2494,12 @@ The calendar protects grants in its secrets directory. They allow up to 90 days 
 | `GET` | `/api/meteor/status` | Returns `{available, connection?}` locally. The optional connection revision identifies the selected route and grants no access. |
 | `POST` | `/api/meteor/parse` | With consent, proposes up to 20 drafts. The request never creates tasks or sends notifications. |
 | `POST` | `/api/meteor/calendar-agent` | With consent, plans a concise Calendar Agent reply, date clarification, draft creation or structured batch workflow preview without mutating tasks. |
+| `POST` | `/api/meteor/parse/jobs` | Same body and checks as `/api/meteor/parse`, but answers 202 `{jobId, status}` at once and runs the model call detached from the upload connection, so a page switch or brief network drop does not cancel it. 503 `assistant_busy` when too many jobs are in progress. |
+| `GET` | `/api/meteor/parse/jobs/{id}` | Polls a capture job: `{jobId, status}` with `running`, `done` (plus `result`, the `/api/meteor/parse` response), `error` (plus `error {status, code, message}`; `upstream_timeout` when the model ran out of time) or `canceled`. Another account's job, an expired job or a scope-restricted token returns 404. |
+| `DELETE` | `/api/meteor/parse/jobs/{id}` | Cancels the caller's capture job and stops the upstream model request. |
+| `POST` | `/api/meteor/calendar-agent/jobs` | Detached variant of `/api/meteor/calendar-agent` with the same 202 job contract. |
+| `GET` | `/api/meteor/calendar-agent/jobs/{id}` | Polls a Calendar Agent job; same states and isolation as capture jobs. |
+| `DELETE` | `/api/meteor/calendar-agent/jobs/{id}` | Cancels the caller's Calendar Agent job. |
 | `GET`, `PUT`, `DELETE` | `/api/meteor/maps-key` | Read masked status, store an encrypted personal Amap Web Service API key, or clear it without returning cleartext. |
 | `GET` | `/api/meteor/places/search` | Search places via the user's optional Amap Web Service key (converting GCJ-02 to WGS-84) with automatic fallback to proximity-biased built-in geocoding. |
 | `GET` | `/api/meteor/places/reverse` | Reverse-geocode WGS-84 coordinates via the user's optional Amap Web Service key with automatic fallback to built-in reverse geocoding. |
@@ -2502,7 +2508,7 @@ After explicit opt-in, submitting the field sends `{text, projects, autoClassify
 
 Each draft in `tasks` contains `title`, `notes`, `project` (a personal category), `due` (a local date or minute), optional `deadline` (the independent last acceptable date), `reminderMinutes` (minutes before the planned time or null), `urgent`, and optional validated relation/link hints (`relation`, `candidateRef`, `reason`, `waitingFor`, `fixedDate`, `relative`, `blockedByRefs`). Project IDs and member choices stay on the device. The user reviews every item before the device applies a single undoable sync batch. Local capture remains available when the model is unavailable.
 
-The operator sets `OPENTODO_METEOR_BASE_URL` to a public HTTPS Chat Completions base URL ending in `/v1`, sets `OPENTODO_METEOR_MODEL` and mounts the key at `OPENTODO_METEOR_API_KEY_FILE`. Without a file path the server reads `OPENTODO_METEOR_API_KEY`. Its separate limit is one request at a time and 60 requests an hour. Missing consent returns 403, disabled model access or encryption returns 409, rate limiting returns 429 and an invalid provider response returns 502.
+The operator sets `OPENTODO_METEOR_BASE_URL` to a public HTTPS Chat Completions base URL ending in `/v1`, sets `OPENTODO_METEOR_MODEL` and mounts the key at `OPENTODO_METEOR_API_KEY_FILE`. Without a file path the server reads `OPENTODO_METEOR_API_KEY`. Its separate limit is one request at a time and 60 requests an hour. Missing consent returns 403, disabled model access or encryption returns 409, rate limiting returns 429 and an invalid provider response returns 502. Jobs keep inputs in memory only: images are dropped as soon as the model answers, finished jobs expire after 10 minutes, and nothing is written to disk.
 
 ### Hosted servers
 

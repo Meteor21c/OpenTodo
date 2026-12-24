@@ -209,8 +209,7 @@ func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Reques
 		if s.log != nil {
 			s.log.Warn("meteor calendar agent failed", "reason", meteorErrorCategory(err), "has_images", len(prep.in.Images) > 0)
 		}
-		status, code, msg := meteorErrorSpec(err, prep.personal, "could not process calendar agent request")
-		writeError(w, status, code, msg)
+		writeMeteorError(w, err, prep.personal, "could not process calendar agent request")
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
