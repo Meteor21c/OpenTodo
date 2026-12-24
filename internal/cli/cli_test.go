@@ -1013,8 +1013,33 @@ func TestAddRepeatAndRemind(t *testing.T) {
 	if tk := h.task(id); tk["recurrence"] != "every week" {
 		t.Fatalf("task = %v", tk)
 	}
+	// The collection breaks created_at ties by ID. Check command order at
+	// the HTTP boundary, even when both POSTs land in the same millisecond.
+	h.reqMu.Lock()
+	bodies := append([]string(nil), h.bodies...)
+	h.reqMu.Unlock()
+	var offsets []int
+	for _, entry := range bodies {
+		if body, ok := strings.CutPrefix(entry, "POST /api/v1/reminders "); ok {
+			var posted struct {
+				TaskID string `json:"task_id"`
+				Kind   string `json:"kind"`
+				Offset int    `json:"offset_minutes"`
+			}
+			if err := json.Unmarshal([]byte(body), &posted); err != nil || posted.TaskID != id || posted.Kind != "relative" {
+				t.Fatalf("reminder POST = %s, err = %v", body, err)
+			}
+			offsets = append(offsets, posted.Offset)
+		}
+	}
+	if len(offsets) != 2 || offsets[0] != -30 || offsets[1] != -1440 {
+		t.Fatalf("posted reminder offsets = %v", offsets)
+	}
 	rs := reminders(id)
-	if len(rs) != 2 || rs[0]["offset_minutes"] != float64(-30) || rs[1]["offset_minutes"] != float64(-1440) || rs[0]["kind"] != "relative" {
+	if len(rs) == 2 && rs[0]["created_at"] == rs[1]["created_at"] && rs[0]["offset_minutes"] == float64(-1440) {
+		rs[0], rs[1] = rs[1], rs[0]
+	}
+	if len(rs) != 2 || rs[0]["offset_minutes"] != float64(-30) || rs[1]["offset_minutes"] != float64(-1440) || rs[0]["kind"] != "relative" || rs[1]["kind"] != "relative" {
 		t.Fatalf("reminders = %v", rs)
 	}
 	// An invalid rule never reaches the server.
