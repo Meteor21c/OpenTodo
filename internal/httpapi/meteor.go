@@ -126,6 +126,7 @@ func (s *Server) registerMeteor(mux *routes) {
 		p.limit = s.limit("meteor.parse", 60, time.Hour)
 	}
 	s.meteor = p
+	s.meteorJobs = newMeteorJobStore()
 	s.registerMeteorConnections(mux)
 	s.registerMeteorMaps(mux)
 	s.registerMeteorCalendarAgent(mux)
@@ -135,6 +136,9 @@ func (s *Server) registerMeteor(mux *routes) {
 	}
 	mux.handle("GET /api/meteor/status", capture.FullTokens().DemoDenied(), s.handleMeteorStatus)
 	mux.handle("POST /api/meteor/parse", capture.FullTokens().DemoDenied(), s.handleMeteor)
+	mux.handle("POST /api/meteor/parse/jobs", capture.FullTokens().DemoDenied(), s.handleMeteorParseJobCreate)
+	mux.handle("GET /api/meteor/parse/jobs/{id}", capture.FullTokens().DemoDenied(), s.handleMeteorParseJobGet)
+	mux.handle("DELETE /api/meteor/parse/jobs/{id}", capture.FullTokens().DemoDenied(), s.handleMeteorParseJobDelete)
 }
 
 // The composer may check availability without sending a draft or contacting a model.
@@ -194,74 +198,83 @@ func (p *meteorParser) configure() bool {
 	return true
 }
 
-func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
+type meteorPreparedParse struct {
+	uid          string
+	parser       *meteorParser
+	in           meteorInput
+	personal     bool
+	connectionID string
+	release      func()
+}
+
+func (s *Server) prepareMeteorParse(w http.ResponseWriter, r *http.Request) (*meteorPreparedParse, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, p := r.Context(), s.meteor
 	if sessionFrom(ctx) == nil && tokenFrom(ctx).Scope != auth.ScopeApp {
 		writeError(w, http.StatusForbidden, "session_required", "sign in to use smart capture")
-		return
+		return nil, false
 	}
 	uid := userFrom(ctx).ID
 	g, personal := s.personalMeteor(uid)
 	if s.meteorLinks.provider != nil && g == nil {
 		writeError(w, http.StatusConflict, "connection_required", "check your personal Meteor connection")
-		return
+		return nil, false
 	}
 	if !personal && userFrom(ctx).Role != auth.RoleOwner {
 		writeError(w, 403, "forbidden", "connect your own account to use smart capture")
-		return
+		return nil, false
 	}
 	if personal && g == nil || !personal && p.limit == nil {
 		writeError(w, http.StatusConflict, "assistant_disabled", "smart capture provider is unavailable")
-		return
+		return nil, false
 	}
 	encrypted, err := s.keys().Enabled(ctx, uid)
 	if err != nil {
 		s.internal(w, err)
-		return
+		return nil, false
 	}
 	if encrypted {
 		writeError(w, http.StatusConflict, "encryption_enabled", "use local capture on encrypted accounts")
-		return
+		return nil, false
 	}
 	var in meteorInput
 	if err := readJSONLimit(r, &in, 16<<20); err != nil {
 		badBody(w, err)
-		return
+		return nil, false
 	}
 	if len(in.Text) > 24<<10 {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "request text is too large")
-		return
+		return nil, false
 	}
 	if !in.Consent {
 		writeError(w, http.StatusForbidden, "consent_required", "allow model processing before requesting suggestions")
-		return
+		return nil, false
 	}
 	// Reject an old tab after switching accounts, even when the owner has
 	// also configured a site-wide provider. Never send the revision to AI.
 	if g != nil && in.Connection != g.ID || g == nil && in.Connection != "" {
 		writeError(w, 409, "provider_changed", "check your AI connection")
-		return
+		return nil, false
 	}
 	in.Connection = ""
 	if !validateMeteorImages(w, in.Images) {
-		return
+		return nil, false
 	}
 	if in.Zone == "" {
 		in.Zone = "Asia/Shanghai"
 	}
 	if !meteorString(in.Zone, 64) || in.Zone == "Local" {
 		writeError(w, http.StatusBadRequest, "invalid_input", "invalid time zone")
-		return
+		return nil, false
 	}
 	if _, err := time.LoadLocation(in.Zone); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", "unknown time zone")
-		return
+		return nil, false
 	}
 	if in.SelectedDay != "" {
 		if _, err := time.Parse(time.DateOnly, in.SelectedDay); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_input", "invalid selected date")
-			return
+			return nil, false
 		}
 	}
 	in.Text = strings.TrimSpace(in.Text)
@@ -278,48 +291,52 @@ func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 		!validateMeteorCandidates(in.Candidates) ||
 		!validateMeteorRefinement(in.CurrentDrafts, in.History, in.Instruction) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "check your text, category names, candidates and reminder settings")
-		return
+		return nil, false
 	}
+	var release func()
+	var connID string
 	if g != nil {
-		release, err := s.assistant.Acquire(uid)
+		rel, err := s.assistant.Acquire(uid)
 		if err != nil {
 			writeError(w, 503, "assistant_busy", "another request is in progress")
-			return
+			return nil, false
 		}
-		defer release()
+		release = rel
+		connID = g.ID
 		p = &meteorParser{endpoint: s.meteorLinks.provider.issuer + "/v1/chat/completions", model: g.Model, key: g.Token, client: s.meteorClient(uid, g), limit: s.meteorLinks.parseLimit}
 	} else {
 		select {
 		case p.busy <- struct{}{}:
-			defer func() { <-p.busy }()
+			release = func() { <-p.busy }
 		default:
 			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another capture is in progress")
-			return
+			return nil, false
 		}
 	}
 	if !p.limit.allow(uid) {
+		release()
 		refuseLimited(w, p.limit, uid, "too many capture requests")
+		return nil, false
+	}
+	return &meteorPreparedParse{uid: uid, parser: p, in: in, personal: g != nil, connectionID: connID, release: release}, true
+}
+
+func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
+	liftMeteorWriteDeadline(w)
+	prep, ok := s.prepareMeteorParse(w, r)
+	if !ok {
 		return
 	}
-	drafts, err := p.parse(ctx, in, s.now())
+	defer prep.release()
+	drafts, err := prep.parser.parse(r.Context(), prep.in, s.now())
 	if err != nil {
 		// Provider bodies, errors, prompts and headers may contain private data.
 		// Log only a desensitized error category for operational diagnostics.
 		if s.log != nil {
-			s.log.Warn("meteor capture failed", "reason", meteorErrorCategory(err), "has_images", len(in.Images) > 0, "refine", in.Instruction != "")
+			s.log.Warn("meteor capture failed", "reason", meteorErrorCategory(err), "has_images", len(prep.in.Images) > 0, "refine", prep.in.Instruction != "")
 		}
-		switch {
-		case g != nil && errors.Is(err, errMeteorAuthorization):
-			writeError(w, http.StatusBadGateway, "connection_rejected", "check your personal Meteor connection")
-		case errors.Is(err, errMeteorImagesUnsupported):
-			writeError(w, http.StatusUnprocessableEntity, assistant.CodeImagesUnsupported, "the selected model does not support image recognition")
-		case errors.Is(err, errMeteorForbidden):
-			writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
-		case errors.Is(err, errMeteorLimited):
-			writeError(w, http.StatusBadGateway, "provider_limited", "model request limited, try again later")
-		default:
-			writeError(w, http.StatusBadGateway, "upstream_failed", "could not generate suggestions")
-		}
+		status, code, msg := meteorErrorSpec(err, prep.personal, "could not generate suggestions")
+		writeError(w, status, code, msg)
 		return
 	}
 	writeJSON(w, http.StatusOK, drafts)

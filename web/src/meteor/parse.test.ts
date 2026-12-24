@@ -99,7 +99,7 @@ describe('Chinese capture', () => {
     expect(result.warning).toContain('本地')
     expect(result.tasks[0].due).toBe('2026-12-17T15:00')
     expect(fetch).toHaveBeenCalledTimes(1)
-    expect(fetch.mock.calls[0][0]).toBe('/api/meteor/parse')
+    expect(fetch.mock.calls[0][0]).toBe('/api/meteor/parse/jobs')
     expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ text: '明天下午三点开会', projects: [], autoClassify: false, defaultMinutes: 10, defaultUrgent: false, consent: true })
   })
 

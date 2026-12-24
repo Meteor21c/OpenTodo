@@ -478,3 +478,98 @@
     max-width: 460px;
   }
 }
+
+/* Cross-page floating status pill for detached background AI jobs */
+.meteor-ui .mt-bg-job-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 760px;
+  width: calc(100% - 20px);
+  margin: 0 auto 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--blue) 32%, var(--hair));
+  background: color-mix(in srgb, var(--base) 88%, var(--blue) 12%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 10%, transparent);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--fg);
+}
+
+.meteor-ui .mt-bg-job-pill.is-ready {
+  border-color: color-mix(in srgb, var(--green, #16a34a) 38%, var(--hair));
+  background: color-mix(in srgb, var(--base) 88%, var(--green, #16a34a) 12%);
+}
+
+.meteor-ui .mt-bg-job-pill.is-error {
+  border-color: color-mix(in srgb, var(--red, #dc2626) 38%, var(--hair));
+  background: color-mix(in srgb, var(--base) 90%, var(--red, #dc2626) 10%);
+}
+
+.meteor-ui .mt-bg-job-dot {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 14%, transparent);
+}
+
+.meteor-ui .mt-bg-job-pill.is-ready .mt-bg-job-dot {
+  color: var(--green, #16a34a);
+  background: color-mix(in srgb, var(--green, #16a34a) 16%, transparent);
+}
+
+.meteor-ui .mt-bg-job-pill.is-error .mt-bg-job-dot {
+  color: var(--red, #dc2626);
+  background: color-mix(in srgb, var(--red, #dc2626) 16%, transparent);
+}
+
+.meteor-ui .mt-bg-job-text {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meteor-ui .mt-bg-job-btn {
+  flex: none;
+  padding: 5px 12px;
+  min-height: 30px;
+  border-radius: 999px;
+  border: 1px solid var(--hair);
+  background: var(--base);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.meteor-ui .mt-bg-job-btn.is-primary {
+  border-color: transparent;
+  background: var(--solid);
+  color: #fff;
+}
+
+.meteor-ui .mt-bg-job-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  background: transparent;
+}

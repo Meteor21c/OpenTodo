@@ -55,10 +55,22 @@ import { isReusable } from '../lib/reusable'
 import { canEditTask } from '../lib/sharing'
 import type { Route } from './router'
 import type { Task, User } from '../lib/types'
-import { parseCapture, type CaptureDraftSummary, type CaptureTask, type CaptureTurn } from '../meteor/parse'
+import { parseCapture, resumeCaptureJob, type CaptureDraftSummary, type CaptureTask, type CaptureTurn } from '../meteor/parse'
+import type { JobPollPhase } from '../meteor/jobClient'
 import { Button, Dialog, DialogFooter, ErrorText, Field, Icon, IconButton, Input, Select, Switch, Textarea } from '../ui'
 import CaptureCards from './meteor/CaptureCards'
 import { MAX_CAPTURE_ROUNDS, type CaptureRound } from './meteor/CaptureRoundPanel'
+import {
+  clearCaptureRoundsMemory,
+  consumeCaptureRunnerJob,
+  readCaptureRoundsMemory,
+  readPersistedCaptureJob,
+  startCaptureRunnerJob,
+  stopCaptureRunnerJob,
+  useCaptureJob,
+  writeCaptureRoundsMemory,
+  type CaptureJobOutcome,
+} from './meteor/captureRunner'
 import DraftLocationBar from './meteor/DraftLocationBar'
 import { resolveInitialReminderAt } from './meteor/DraftReminderBar'
 import { markMeteorWorkDirty } from './meteor/dirtyGuard'
@@ -680,11 +692,15 @@ async function runCaptureParseOrRefine(opts: {
   connection?: string
   images?: ReturnType<ReturnType<typeof useMeteorPhotos>['toWireImages']>
   signal: AbortSignal
-}) {
+  onJobId?: (jobId: string) => void
+  onPhase?: (phase: JobPollPhase) => void
+  resumeJobId?: string
+}): Promise<CaptureJobOutcome> {
   const {
     text, instruction, baseRound, history, useAI, userId, prefs, target, writeScope, allWorkspaces,
     options, shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
     writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection, images, signal,
+    onJobId, onPhase, resumeJobId,
   } = opts
   const zone = viewerZone()
   const projectHints = prefs.autoClassify && !target.label ? allWorkspaces && useAI ? categories : options : []
@@ -700,7 +716,7 @@ async function runCaptureParseOrRefine(opts: {
   const locCtxForParse = meteorPrefs.autoLocation
     ? (useAI && shareCandidates && !encrypted ? toServerLocationContext(locationContext) : { savedPlaces: locationContext.savedPlaces })
     : undefined
-  const result = await parseCapture({
+  const captureOpts = {
     text: text.trim(),
     images,
     projects: projectHints,
@@ -713,12 +729,17 @@ async function runCaptureParseOrRefine(opts: {
     useAI,
     connection,
     signal,
+    onJobId,
+    onPhase,
     candidates: shortlist.candidates,
     categoryRules: meteorPrefs.categoryRules,
     ...(instruction && baseRound ? { currentDrafts: toDraftSummaries(baseRound.tasks), history, instruction } : {}),
-  })
+  }
+  const result = resumeJobId
+    ? await resumeCaptureJob(resumeJobId, captureOpts)
+    : await parseCapture(captureOpts)
   if (signal.aborted || result.imagesUnsupported || !result.tasks.length) {
-    return { result, shortlist, mapped: null as CaptureTask[] | null, analyzed: null as ReviewedDraft[] | null, warning: result.warning }
+    return { result, mapped: null, analyzed: null, warning: result.warning, refToTaskId: shortlist.refToTaskId }
   }
   const defaultScopePref = reminderScopePref(userId)
   const rawCombined = instruction ? `${text}\n${instruction}` : text
@@ -729,7 +750,7 @@ async function runCaptureParseOrRefine(opts: {
     rawText: text.trim(), tasks: visibleTasks, memberships: memberships ?? new Map(), labelNames, zone,
     targetTaskId: target.targetTaskId, weekendDefault: meteorPrefs.weekendDefault, writeScope,
   }, shortlist.refToTaskId)
-  return { result, shortlist, mapped, analyzed, warning }
+  return { result, mapped, analyzed, warning, refToTaskId: shortlist.refToTaskId }
 }
 
 function buildRefinementHistory(rounds: readonly CaptureRound[], upToIndex: number): CaptureTurn[] {
@@ -947,6 +968,313 @@ function useCaptureContextData(opts: {
   }
 }
 
+function useCaptureRunnerBridge(opts: {
+  inline: boolean
+  active: boolean
+  encrypted: boolean
+  userId: string
+  runnerDraftKey: string
+  scopeKey?: string
+  scopedJob: ReturnType<typeof useCaptureJob>
+  runnerJob: ReturnType<typeof useCaptureJob>
+  effectiveRounds: CaptureRound[]
+  capture: ReturnType<typeof createReview>
+  setRounds: React.Dispatch<React.SetStateAction<CaptureRound[]>>
+  setActiveRoundIndex: (idx: number) => void
+  setReviewedState: (s: ReviewedState | null) => void
+  setRefineError: (err: string) => void
+  setImagesUnsupported: (flag: boolean) => void
+  prefs: CapturePrefs
+  target: Destination
+  writeScope: CaptureWriteScope
+  allWorkspaces: boolean
+  options: string[]
+  shareCandidates: boolean
+  visibleTasks: readonly Task[]
+  projects: ReturnType<typeof useProjectsLoaded>
+  memberships: ReturnType<typeof useMembershipMapOrLoading>
+  labelNames: ReadonlyMap<string, string>
+  writableSharedProjects: { id: string; name: string }[]
+  defaultCollabProject: { id: string; name: string } | undefined
+  locationContext: InferredLocationContext
+  meteorPrefs: ReturnType<typeof useMeteorPrefs>
+  connection?: string
+}) {
+  const {
+    inline, active, encrypted, userId, runnerDraftKey, scopeKey, scopedJob, runnerJob, effectiveRounds,
+    capture, setRounds, setActiveRoundIndex, setReviewedState, setRefineError, setImagesUnsupported,
+    prefs, target, writeScope, allWorkspaces, options, shareCandidates, visibleTasks, projects,
+    memberships, labelNames, writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+  } = opts
+
+  // Consume finished/errored background runner job only when this capture surface is active,
+  // so the floating pill remains visible while the user is on another route.
+  useEffect(() => {
+    if (!inline || !active || !scopedJob) return
+    if (scopedJob.status !== 'ready' && scopedJob.status !== 'error') return
+    const finished = consumeCaptureRunnerJob(userId, scopedJob.id)
+    if (!finished) return
+    if (finished.usedAI && finished.outcome?.result.source === 'local') refreshCaptureAccess()
+    if (finished.imagesUnsupported) {
+      setImagesUnsupported(true)
+      return
+    }
+    if (finished.status === 'error' || !finished.outcome?.mapped || !finished.outcome.analyzed) {
+      if (finished.mode === 'refine') setRefineError(finished.error || '本轮调整暂时失败，上一轮结果已保留，请重试。')
+      else capture.change({ error: finished.error || smart.noTaskFoundError })
+      return
+    }
+    const { result, mapped, analyzed, warning, refToTaskId } = finished.outcome
+    const nextPreview = { ...result, warning, tasks: mapped }
+    if (finished.mode === 'refine') {
+      const nextRound: CaptureRound = {
+        round: effectiveRounds.length + 1,
+        instruction: finished.instruction,
+        summary: result.summary,
+        followUp: result.followUp,
+        quickReplies: result.quickReplies,
+        source: result.source,
+        warning,
+        tasks: mapped,
+        reviewed: analyzed,
+      }
+      const nextRounds = [...effectiveRounds, nextRound]
+      setRounds(nextRounds)
+      setActiveRoundIndex(nextRounds.length - 1)
+      setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId })
+      capture.change({ preview: nextPreview, editing: null, error: '', minimised: false })
+    } else {
+      const nextRounds: CaptureRound[] = [{
+        round: 1,
+        source: result.source,
+        warning,
+        followUp: result.followUp,
+        quickReplies: result.quickReplies,
+        tasks: mapped,
+        reviewed: analyzed,
+      }]
+      setRounds(nextRounds)
+      setActiveRoundIndex(0)
+      setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId })
+      capture.change({ minimised: false, preview: nextPreview, error: '' })
+    }
+  }, [
+    inline, active, scopedJob, userId, effectiveRounds, capture,
+    setRounds, setActiveRoundIndex, setReviewedState, setRefineError, setImagesUnsupported,
+  ])
+
+  // Resume a persisted server job after full tab reload / iOS WebView eviction (non-encrypted only).
+  const resumedOnce = useRef(false)
+  useEffect(() => {
+    if (!inline || !active || encrypted || resumedOnce.current || runnerJob) return
+    const saved = readPersistedCaptureJob(userId, runnerDraftKey)
+    if (!saved) return
+    resumedOnce.current = true
+    startCaptureRunnerJob({
+      userId,
+      draftKey: runnerDraftKey,
+      scopeKey,
+      mode: saved.mode,
+      text: saved.text,
+      hasImages: saved.hasImages,
+      usedAI: true,
+      encrypted: false,
+      originRoute: saved.originRoute,
+      roundNumber: saved.roundNumber,
+      instruction: saved.instruction,
+      fallbackError: saved.mode === 'refine' ? '本轮调整暂时失败，上一轮结果已保留，请重试。' : smart.parseFailedError,
+      run: ({ signal, onJobId, onPhase }) => runCaptureParseOrRefine({
+        text: saved.text,
+        instruction: saved.instruction,
+        useAI: true,
+        userId,
+        prefs,
+        target,
+        writeScope,
+        allWorkspaces,
+        options,
+        shareCandidates,
+        encrypted: false,
+        visibleTasks,
+        projects,
+        memberships,
+        labelNames,
+        writableSharedProjects,
+        defaultCollabProject,
+        locationContext,
+        meteorPrefs,
+        connection,
+        images: saved.hasImages ? [{ media_type: 'image/jpeg', data: '' }] : undefined,
+        signal,
+        onJobId,
+        onPhase,
+        resumeJobId: saved.jobId,
+      }),
+    })
+  }, [
+    inline, active, encrypted, runnerJob, userId, runnerDraftKey, scopeKey, prefs, target, writeScope,
+    allWorkspaces, options, shareCandidates, visibleTasks, projects, memberships, labelNames,
+    writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+  ])
+}
+
+function useCaptureParseActions(opts: {
+  inline: boolean
+  ready: boolean
+  canAI: boolean
+  busy: 'parse' | 'save' | null
+  refining: boolean
+  encrypted: boolean
+  text: string
+  preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
+  effectiveRounds: CaptureRound[]
+  safeRoundIndex: number
+  userId: string
+  runnerDraftKey: string
+  scopeKey?: string
+  route?: Route
+  prefs: CapturePrefs
+  target: Destination
+  writeScope: CaptureWriteScope
+  allWorkspaces: boolean
+  options: string[]
+  shareCandidates: boolean
+  visibleTasks: readonly Task[]
+  projects: ReturnType<typeof useProjectsLoaded>
+  memberships: ReturnType<typeof useMembershipMapOrLoading>
+  labelNames: ReadonlyMap<string, string>
+  writableSharedProjects: { id: string; name: string }[]
+  defaultCollabProject: { id: string; name: string } | undefined
+  locationContext: InferredLocationContext
+  meteorPrefs: ReturnType<typeof useMeteorPrefs>
+  connection?: string
+  photoState: ReturnType<typeof useMeteorPhotos>
+  capture: ReturnType<typeof createReview>
+  requestRef: React.RefObject<AbortController | null>
+  setLocalParsing: (v: boolean) => void
+  setError: (v: string) => void
+  setRefineError: (v: string) => void
+  setRounds: React.Dispatch<React.SetStateAction<CaptureRound[]>>
+  setActiveRoundIndex: (idx: number) => void
+  setReviewedState: (s: ReviewedState | null) => void
+}) {
+  const {
+    inline, ready, canAI, busy, refining, encrypted, text, preview, effectiveRounds, safeRoundIndex,
+    userId, runnerDraftKey, scopeKey, route, prefs, target, writeScope, allWorkspaces, options,
+    shareCandidates, visibleTasks, projects, memberships, labelNames, writableSharedProjects,
+    defaultCollabProject, locationContext, meteorPrefs, connection, photoState, capture,
+    requestRef, setLocalParsing, setError, setRefineError, setRounds, setActiveRoundIndex, setReviewedState,
+  } = opts
+
+  function close() {
+    if (busy === 'save') return
+    if (inline) {
+      stopCaptureRunnerJob(userId)
+      return
+    }
+    requestRef.current?.abort(); setLocalParsing(false)
+    meteorRequest.set(null)
+  }
+
+  function stopRefine() {
+    if (inline) stopCaptureRunnerJob(userId)
+  }
+
+  function clearRoundsOnly() {
+    if (inline && refining) stopCaptureRunnerJob(userId)
+    setRefineError('')
+    setRounds([])
+    setActiveRoundIndex(0)
+    clearCaptureRoundsMemory(userId, runnerDraftKey)
+  }
+
+  async function parse(useAI: boolean) {
+    if (!ready || (useAI && !canAI)) return
+    setError(''); setRefineError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
+    const wireImgs = photoState.toWireImages()
+    if (inline) {
+      startCaptureRunnerJob({
+        userId,
+        draftKey: runnerDraftKey,
+        scopeKey,
+        mode: 'parse',
+        text,
+        hasImages: !!wireImgs?.length,
+        usedAI: useAI,
+        encrypted,
+        originRoute: route ?? { view: 'today' },
+        roundNumber: 1,
+        fallbackError: smart.parseFailedError,
+        run: ({ signal, onJobId, onPhase }) => runCaptureParseOrRefine({
+          text, useAI, userId, prefs, target, writeScope, allWorkspaces, options,
+          shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+          writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+          images: wireImgs, signal, onJobId, onPhase,
+        }),
+      })
+      return
+    }
+    if (requestRef.current) return
+    const controller = new AbortController()
+    requestRef.current = controller; setLocalParsing(true)
+    try {
+      const { result, mapped, analyzed, warning, refToTaskId } = await runCaptureParseOrRefine({
+        text, useAI, userId, prefs, target, writeScope, allWorkspaces, options,
+        shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+        writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+        images: wireImgs, signal: controller.signal,
+      })
+      if (controller.signal.aborted) return
+      if (useAI && result.source === 'local') refreshCaptureAccess()
+      if (result.imagesUnsupported) { photoState.setImagesUnsupported(true); return }
+      if (!mapped || !analyzed) { setError(result.warning || smart.noTaskFoundError); return }
+      const nextPreview = { ...result, warning, tasks: mapped }
+      setRounds([{ round: 1, source: result.source, warning, followUp: result.followUp, quickReplies: result.quickReplies, tasks: mapped, reviewed: analyzed }])
+      setActiveRoundIndex(0)
+      setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId })
+      capture.change({ minimised: false, preview: nextPreview })
+    } catch {
+      if (!controller.signal.aborted) setError(smart.parseFailedError)
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null
+      if (!controller.signal.aborted) setLocalParsing(false)
+    }
+  }
+
+  function refine(instruction: string) {
+    const clean = instruction.trim()
+    const baseRound = effectiveRounds[safeRoundIndex]
+    if (!inline || !clean || busy || refining || !canAI || !preview || !baseRound || effectiveRounds.length >= MAX_CAPTURE_ROUNDS) return
+    setRefineError('')
+    const wireImgs = photoState.toWireImages()
+    const history = buildRefinementHistory(effectiveRounds, safeRoundIndex)
+    startCaptureRunnerJob({
+      userId,
+      draftKey: runnerDraftKey,
+      scopeKey,
+      mode: 'refine',
+      text,
+      hasImages: !!wireImgs?.length,
+      usedAI: true,
+      encrypted,
+      originRoute: route ?? { view: 'today' },
+      roundNumber: effectiveRounds.length + 1,
+      instruction: clean,
+      baseRoundIndex: safeRoundIndex,
+      fallbackError: '本轮调整暂时失败，上一轮结果已保留，请重试。',
+      run: ({ signal, onJobId, onPhase }) => runCaptureParseOrRefine({
+        text, instruction: clean, baseRound, history,
+        useAI: true, userId, prefs, target, writeScope, allWorkspaces, options,
+        shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+        writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+        images: wireImgs, signal, onJobId, onPhase,
+      }),
+    })
+  }
+
+  return { close, stopRefine, clearRoundsOnly, parse, refine }
+}
+
 export default function MeteorCapture({ user, fromSheet, inline = false, scopeKey, draftKey, route, manual, active = true }: {
   active?: boolean
   user: Pick<User, 'id' | 'role'>; fromSheet: boolean; inline?: boolean; scopeKey?: string; draftKey?: string; route?: Route; manual?: () => void
@@ -964,18 +1292,32 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const setError = (error: string) => capture.change({ error })
   const [prefs, setPrefs] = useState(() => capturePrefs(user.id))
   const [shareCandidates, setShareCandidates] = useState(() => shareCandidatesPref(user.id))
-  const [parsing, setParsing] = useState(false)
-  const [refining, setRefining] = useState(false)
+  const [localParsing, setLocalParsing] = useState(false)
   const [refineError, setRefineError] = useState('')
-  const [rounds, setRounds] = useState<CaptureRound[]>([])
-  const [activeRoundIndex, setActiveRoundIndex] = useState(0)
+  const runnerDraftKey = effectiveDraftKey ?? 'inline'
+  const runnerJob = useCaptureJob(user.id)
+  const scopedJob = inline && runnerJob && runnerJob.draftKey === runnerDraftKey ? runnerJob : null
+  const parsing = inline
+    ? scopedJob?.mode === 'parse' && (scopedJob.status === 'running' || scopedJob.status === 'reconnecting')
+    : localParsing
+  const refining = inline && scopedJob?.mode === 'refine' && (scopedJob.status === 'running' || scopedJob.status === 'reconnecting')
+  const reconnecting = inline && scopedJob?.status === 'reconnecting'
+  const [rounds, setRounds] = useState<CaptureRound[]>(() => {
+    if (!inline) return []
+    const mem = readCaptureRoundsMemory(user.id, runnerDraftKey)
+    return mem && capture.read().preview ? mem.rounds : []
+  })
+  const [activeRoundIndex, setActiveRoundIndex] = useState(() => {
+    if (!inline) return 0
+    const mem = readCaptureRoundsMemory(user.id, runnerDraftKey)
+    return mem && capture.read().preview ? mem.activeRoundIndex : 0
+  })
   const [reviewedState, setReviewedState] = useState<ReviewedState | null>(null)
   const busy = saving ? 'save' : parsing ? 'parse' : null
   const photoState = useMeteorPhotos(!!busy || refining, vaultKey)
   const hasDraft = !!text.trim() || photoState.photos.length > 0 || !!preview || !!busy || refining
   useCaptureDirtyAndVault(vaultKey, effectiveDraftKey, text, hasDraft)
   const request = useRef<AbortController | null>(null)
-  const refineReq = useRef<AbortController | null>(null)
   const choices = useId()
   const labels = useLabels(), allTasks = useLiveTasks(), places = useLivePlaces(), noteRows = useNoteRows()
   const meteorPrefs = useMeteorPrefs(), enc = useEncryption()
@@ -1000,7 +1342,14 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     capture.change({ text: value, destination: next, error: '' })
   }
   const ready = (!!text.trim() || photoState.photos.length > 0) && text.length <= 2000 && !busy && !photoState.preparing
-  useEffect(() => () => { request.current?.abort(); refineReq.current?.abort() }, [])
+  // Inline capture runs in captureRunner so switching pages never aborts an in-flight AI job.
+  useEffect(() => () => { if (!inline) request.current?.abort() }, [inline])
+
+  useEffect(() => {
+    if (!inline) return
+    if (rounds.length > 0) writeCaptureRoundsMemory(user.id, runnerDraftKey, { rounds, activeRoundIndex, refToTaskId: reviewedState?.refToTaskId })
+    else clearCaptureRoundsMemory(user.id, runnerDraftKey)
+  }, [inline, user.id, runnerDraftKey, rounds, activeRoundIndex, reviewedState?.refToTaskId])
 
   const reviewed = useMemo<ReviewedDraft[]>(() => {
     if (!preview) return []
@@ -1026,89 +1375,21 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
 
   const safeRoundIndex = effectiveRounds.length > 0 ? Math.min(activeRoundIndex, effectiveRounds.length - 1) : 0
 
-  function close() {
-    if (busy === 'save') return
-    request.current?.abort(); setParsing(false)
-    refineReq.current?.abort(); setRefining(false)
-    if (!inline) meteorRequest.set(null)
-  }
+  useCaptureRunnerBridge({
+    inline, active, encrypted, userId: user.id, runnerDraftKey, scopeKey, scopedJob, runnerJob, effectiveRounds,
+    capture, setRounds, setActiveRoundIndex, setReviewedState, setRefineError,
+    setImagesUnsupported: photoState.setImagesUnsupported,
+    prefs, target, writeScope, allWorkspaces: !!state.all, options, shareCandidates, visibleTasks, projects,
+    memberships, labelNames, writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
+  })
 
-  function stopRefine() {
-    refineReq.current?.abort()
-    refineReq.current = null
-    setRefining(false)
-  }
-
-  function clearRoundsOnly() {
-    refineReq.current?.abort()
-    refineReq.current = null
-    setRefining(false)
-    setRefineError('')
-    setRounds([])
-    setActiveRoundIndex(0)
-  }
-
-  async function parse(useAI: boolean) {
-    if (!ready || (useAI && !canAI) || request.current) return
-    const controller = new AbortController()
-    request.current = controller; setParsing(true); setError(''); setRefineError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
-    try {
-      const { result, shortlist, mapped, analyzed, warning } = await runCaptureParseOrRefine({
-        text, useAI, userId: user.id, prefs, target, writeScope, allWorkspaces: !!state.all, options,
-        shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
-        writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
-        images: photoState.toWireImages(), signal: controller.signal,
-      })
-      if (controller.signal.aborted) return
-      if (useAI && result.source === 'local') refreshCaptureAccess()
-      if (result.imagesUnsupported) { photoState.setImagesUnsupported(true); return }
-      if (!mapped || !analyzed) { setError(result.warning || smart.noTaskFoundError); return }
-      const nextPreview = { ...result, warning, tasks: mapped }
-      setRounds([{ round: 1, source: result.source, warning, followUp: result.followUp, quickReplies: result.quickReplies, tasks: mapped, reviewed: analyzed }])
-      setActiveRoundIndex(0)
-      setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId: shortlist.refToTaskId })
-      capture.change({ minimised: false, preview: nextPreview })
-    } catch {
-      if (!controller.signal.aborted) setError(smart.parseFailedError)
-    } finally {
-      if (request.current === controller) request.current = null
-      if (!controller.signal.aborted) setParsing(false)
-    }
-  }
-
-  async function refine(instruction: string) {
-    const clean = instruction.trim()
-    const baseRound = effectiveRounds[safeRoundIndex]
-    if (!clean || busy || refining || !canAI || !preview || !baseRound || effectiveRounds.length >= MAX_CAPTURE_ROUNDS || refineReq.current) return
-    const controller = new AbortController()
-    refineReq.current = controller; setRefining(true); setRefineError('')
-    try {
-      const { result, shortlist, mapped, analyzed, warning } = await runCaptureParseOrRefine({
-        text, instruction: clean, baseRound, history: buildRefinementHistory(effectiveRounds, safeRoundIndex),
-        useAI: true, userId: user.id, prefs, target, writeScope, allWorkspaces: !!state.all, options,
-        shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
-        writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
-        images: photoState.toWireImages(), signal: controller.signal,
-      })
-      if (controller.signal.aborted) return
-      if (!mapped || !analyzed) { setRefineError(result.warning || '本轮调整暂时失败，上一轮结果已保留，请重试。'); return }
-      const nextRound: CaptureRound = {
-        round: effectiveRounds.length + 1, instruction: clean, summary: result.summary,
-        followUp: result.followUp, quickReplies: result.quickReplies, source: result.source, warning, tasks: mapped, reviewed: analyzed,
-      }
-      const nextRounds = [...effectiveRounds, nextRound]
-      const nextPreview = { ...result, warning, tasks: mapped }
-      setRounds(nextRounds)
-      setActiveRoundIndex(nextRounds.length - 1)
-      setReviewedState({ preview: nextPreview, items: analyzed, refToTaskId: shortlist.refToTaskId })
-      capture.change({ preview: nextPreview, editing: null, error: '' })
-    } catch {
-      if (!controller.signal.aborted) setRefineError('本轮调整暂时失败，上一轮结果已保留，请重试。')
-    } finally {
-      if (refineReq.current === controller) refineReq.current = null
-      if (!controller.signal.aborted) setRefining(false)
-    }
-  }
+  const { close, stopRefine, clearRoundsOnly, parse, refine } = useCaptureParseActions({
+    inline, ready, canAI, busy, refining, encrypted, text, preview, effectiveRounds, safeRoundIndex,
+    userId: user.id, runnerDraftKey, scopeKey, route, prefs, target, writeScope, allWorkspaces: !!state.all,
+    options, shareCandidates, visibleTasks, projects, memberships, labelNames, writableSharedProjects,
+    defaultCollabProject, locationContext, meteorPrefs, connection, photoState, capture,
+    requestRef: request, setLocalParsing, setError, setRefineError, setRounds, setActiveRoundIndex, setReviewedState,
+  })
 
   const { selectRound, updateReviewedItem, handleBulkDuplicates, handleSelectCandidate, save, revise } = useCaptureRoundOps({
     text, preview, busy, refining, reviewed, reviewedState, effectiveRounds, safeRoundIndex,
@@ -1142,9 +1423,9 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     minimised={minimised} setMinimised={minimised => capture.change({ minimised })}
     discard={() => { photoState.clear(); clearRoundsOnly(); setReviewedState(null); capture.change({ text: '', destination: {}, preview: null, editing: null, error: '' }) }}
     editing={editing} setEditing={value => capture.change({ editing: value })}
-    ready={ready} busy={busy} error={error} preview={preview} reviewed={reviewed}
+    ready={ready} busy={busy} reconnecting={reconnecting} error={error} preview={preview} reviewed={reviewed}
     rounds={effectiveRounds} activeRoundIndex={safeRoundIndex} refining={refining} refineError={refineError}
-    onRefine={(inst) => void refine(inst)} onStopRefine={stopRefine} onSelectRound={selectRound}
+    onRefine={(inst) => refine(inst)} onStopRefine={stopRefine} onSelectRound={selectRound}
     onBulkDuplicates={handleBulkDuplicates}
     locationContext={locationContext} writeScope={writeScope} placeholderText={placeholderText}
     shareCandidates={!encrypted && shareCandidates} updateReviewed={updateReviewedItem} selectCandidate={handleSelectCandidate}

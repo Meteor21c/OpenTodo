@@ -62,7 +62,7 @@ type Props = {
   onAddPhotos?: (files: File[]) => void
   onRemovePhoto?: (id: string) => void
   onClearPhotos?: () => void
-  ready: boolean; busy: 'parse' | 'save' | null; error: string
+  ready: boolean; busy: 'parse' | 'save' | null; reconnecting?: boolean; error: string
   parse: (ai: boolean) => void; save: () => void; close: () => void
   preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
   reviewed: ReviewedDraft[]
@@ -889,6 +889,7 @@ function CaptureInlineEntry({
   changeText,
   placeholderText,
   busy,
+  reconnecting,
   ready,
   checking,
   onOpenOptions,
@@ -920,6 +921,7 @@ function CaptureInlineEntry({
   changeText: (v: string) => void
   placeholderText?: string
   busy: 'parse' | 'save' | null
+  reconnecting?: boolean
   ready: boolean
   checking: boolean
   onOpenOptions: () => void
@@ -977,7 +979,7 @@ function CaptureInlineEntry({
           disabled={!canAI || !!busy} onClick={toggleAI}>
           <Icon name="sparkles" size={15} />{words.ai}<span className="mt-switch" />
         </button>}
-        {busy ? <span role="status">{words.parsing}</span> :
+        {busy ? <span role="status">{busy === 'parse' && reconnecting ? smart.inlineReconnectingHint : words.parsing}</span> :
           needsConnection ? <CaptureConnectionAction check={state === 'check'} description={label} /> :
           state === 'error' ? <button className="mt-connect" onClick={refreshCaptureAccess}>{words.retryAccess}</button> :
           !canAI ? <span role="status">{label}</span> :
@@ -1016,7 +1018,7 @@ function useAutoFitTextarea(
   }, [input, reviewing, active])
 }
 
-export default function CaptureCards({ active, userId, text, changeText, preferences, photos = [], photoPreparing = false, photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, error, parse, save, minimised, setMinimised,
+export default function CaptureCards({ active, userId, text, changeText, preferences, photos = [], photoPreparing = false, photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, reconnecting = false, error, parse, save, minimised, setMinimised,
   close, preview, reviewed, rounds = [], activeRoundIndex = 0, refining = false, refineError = '', onRefine, onStopRefine, onSelectRound, onBulkDuplicates, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, sharedProject, scopeNote, clearContext, canClear, targets, pick }: Props) {
   const { available: canAI, access: state, choice, choose, privacy, label } = access
   const reviewing = !!preview
@@ -1134,6 +1136,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
         changeText={changeText}
         placeholderText={placeholderText}
         busy={busy}
+        reconnecting={reconnecting}
         ready={ready}
         checking={checking}
         onOpenOptions={() => setOptions('options')}

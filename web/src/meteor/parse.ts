@@ -1,4 +1,6 @@
-import { ApiError, request } from '../lib/api'
+import { ApiError } from '../lib/api'
+import { NetworkError, RequestTimeoutError } from '../lib/http'
+import { resumeMeteorJob, submitAndPollMeteorJob, type JobPollPhase } from './jobClient'
 import { addDaysISO, instantToLocalDue } from '../lib/dates'
 import { encryptionSnapshot } from '../lib/e2ee'
 import { computeRelativeDate, extractLinkHints } from '../lib/meteorLinks'
@@ -160,6 +162,10 @@ export interface CaptureOptions {
   history?: CaptureTurn[]
   instruction?: string
   signal?: AbortSignal
+  /** Invoked as soon as the server creates a detached background job. */
+  onJobId?: (jobId: string) => void
+  /** Invoked when polling switches between normal running and transient reconnect. */
+  onPhase?: (phase: JobPollPhase) => void
 }
 
 export interface CaptureResult {
@@ -504,12 +510,152 @@ const errorHints: Record<string, string> = {
   connection_required: '请先连接流星 API。本次已在本机整理。',
   provider_forbidden: '流星 API 拒绝了这次请求。请检查分组和模型权限，本次已在本机整理。',
   provider_limited: '流星 API 请求受限，本次已在本机整理。请稍后再试。',
+  upstream_timeout: 'AI 整理响应超时，请稍后重试。',
+  job_expired: '后台整理记录已过期，请重新提交。',
   upstream_failed: 'AI 未能返回有效结果，本次已在本机整理。请核对日期和提醒。',
   encryption_enabled: '加密账户仅使用本地解析。',
   rate_limited: 'AI 请求次数已达上限，已使用本地解析。',
   assistant_busy: 'AI 正在处理另一条输入，已使用本地解析。',
   forbidden: '此账户无权调用服务端模型，已使用本地解析。',
   images_unsupported: '当前所选模型不支持图片识别，请更换支持识图的模型后重试，或移除图片改用文字输入。',
+}
+
+interface ServerTask extends CaptureTask {
+  location?: string
+  relation?: CaptureTask['aiRelation']
+  candidateRef?: string
+  reason?: string
+}
+
+interface ServerResponse {
+  tasks: ServerTask[]
+  followUp?: string
+  quickReplies?: string[]
+  summary?: string
+}
+
+function hydrateServerDrafts(
+  data: ServerResponse | null | undefined,
+  options: Pick<CaptureOptions, 'zone' | 'selectedDay' | 'autoLocation'>,
+  projects: string[],
+  personalProjects: string[],
+): CaptureResult | null {
+  if (!Array.isArray(data?.tasks) || !data.tasks.length || data.tasks.length > 60 || !data.tasks.every(validDraft)) {
+    return null
+  }
+  const autoLocation = options.autoLocation === true
+  const todayWall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai').date
+  // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
+  const tasks = data.tasks.map(({
+    title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, recurrence, weekParity, reminderMinutes, urgent,
+    relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
+  }) => {
+    const parsedRec = typeof recurrence === 'string' && recurrence.trim() ? parseRule(recurrence.trim()) : null
+    const cleanRec = parsedRec?.ok ? parsedRec.canonical : ''
+    const finalDue = due || (cleanRec && parsedRec?.ok ? firstOccurrence(parsedRec.rule, todayWall) : '') || (!deadline && !waitingFor && options.selectedDay) || ''
+    const locQuery = autoLocation && typeof location === 'string' ? location.trim().slice(0, 120) : ''
+    const locHint = autoLocation && typeof locationHint === 'string' ? locationHint.trim().slice(0, 64) : ''
+    return {
+      title, notes, project: projects.includes(project) ? project : '',
+      ...(targetProject && personalProjects.includes(targetProject) ? { targetProject } : {}),
+      ...(!finalDue ? { waitGroup: isBuiltinWaitGroup(waitGroup) ? waitGroup : DEFAULT_WAIT_GROUP } : {}),
+      ...(locQuery ? {
+        locationQuery: locQuery,
+        ...(locHint ? { locationHint: locHint } : {}),
+        locationState: 'pending' as const,
+      } : {}),
+      due: finalDue,
+      ...(cleanRec ? { recurrence: cleanRec } : {}),
+      ...(cleanRec && (weekParity === 'all' || weekParity === 'odd' || weekParity === 'even') ? { weekParity } : {}),
+      zone: options.zone, deadline, reminderMinutes, urgent,
+      ...(waitingFor ? { waitingFor } : {}),
+      ...(fixedDate ? { fixedDate: true } : {}),
+      ...(relative ? { relative } : {}),
+      ...(blockedByRefs?.length ? { blockedByRefs } : {}),
+      ...(relation ? { aiRelation: relation } : {}),
+      ...(candidateRef ? { aiCandidateRef: candidateRef } : {}),
+      ...(reason ? { aiReason: reason } : {}),
+    }
+  })
+  for (let i = 0; i < tasks.length; i++) {
+    const rel = tasks[i].relative
+    if (rel && !tasks[i].due && rel.targetRef.startsWith('batch:')) {
+      const idx = Number(rel.targetRef.slice(6))
+      const anchorDue = tasks[idx]?.due
+      if (anchorDue) tasks[i].due = computeRelativeDate(anchorDue.slice(0, 10), rel.offsetDays, !!rel.workdays).date
+    }
+  }
+  const followUp = typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
+  const quickReplies = followUp && Array.isArray(data.quickReplies)
+    ? data.quickReplies.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim().slice(0, 32)).slice(0, 4)
+    : undefined
+  const summary = typeof data.summary === 'string' ? data.summary.trim().slice(0, 140) : ''
+  return {
+    source: 'ai',
+    tasks,
+    ...(followUp ? { followUp } : {}),
+    ...(quickReplies?.length ? { quickReplies } : {}),
+    ...(summary ? { summary } : {}),
+  }
+}
+
+function classifyCaptureFailure(err: unknown, options: CaptureOptions, hasImages: boolean, hasRefine: boolean): CaptureResult | null {
+  if (err instanceof ApiError && err.code === 'images_unsupported') {
+    return { tasks: [], source: 'ai', imagesUnsupported: true, warning: errorHints.images_unsupported }
+  }
+  const timedOut = err instanceof RequestTimeoutError || (err instanceof ApiError && err.code === 'upstream_timeout')
+  const netDropped = err instanceof NetworkError
+  if (hasRefine) {
+    const hint = timedOut
+      ? '本轮调整响应超时，上一轮结果已保留，请重试。'
+      : netDropped
+        ? '网络连接中断，上一轮结果已保留，请检查网络后重试。'
+        : err instanceof ApiError && errorHints[err.code]
+          ? errorHints[err.code]
+          : '本轮调整暂时失败，上一轮结果已保留，请重试。'
+    return { tasks: [], source: 'ai', warning: hint }
+  }
+  if (hasImages) {
+    let hint = '图片识别暂时失败，请稍后重试或补充说明文字。'
+    if (timedOut) hint = '图片识别超时，请稍后重试；若图片信息较多可分次或补充简短文字说明。'
+    else if (netDropped) hint = '网络连接中断，暂时无法获取识图结果，请检查网络后重试。'
+    else if (err instanceof ApiError && err.code === 'upstream_failed') hint = 'AI 暂时未能返回有效识图结果，请稍后重试或补充说明文字。'
+    else if (err instanceof ApiError && errorHints[err.code]) hint = errorHints[err.code]
+    return { tasks: [], source: 'ai', warning: hint }
+  }
+  if (timedOut) return localCapture(options, 'AI 响应超时，已使用本地解析，请核对日期和提醒。')
+  if (netDropped) return localCapture(options, '网络连接中断，已使用本地解析，请核对日期和提醒。')
+  if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])
+  return null
+}
+
+/** Resumes polling an existing server-side detached parse job after reload or reconnection. */
+export async function resumeCaptureJob(
+  jobId: string,
+  options: CaptureOptions,
+): Promise<CaptureResult> {
+  const hasImages = !!options.images?.length
+  const hasRefine = !!options.instruction?.trim() && !!options.currentDrafts?.length
+  const projects = options.autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
+  const personalProjects = [...new Set((options.personalProjects ?? []).map(p => p.trim()).filter(p => p && p.length <= 64))].slice(0, 32)
+  try {
+    const data = await resumeMeteorJob<ServerResponse>({
+      jobsPath: '/api/meteor/parse/jobs',
+      jobId,
+      signal: options.signal,
+      onPhase: options.onPhase,
+    })
+    options.signal?.throwIfAborted()
+    const hydrated = hydrateServerDrafts(data, options, projects, personalProjects)
+    if (hydrated) return hydrated
+  } catch (err) {
+    options.signal?.throwIfAborted()
+    const classified = classifyCaptureFailure(err, options, hasImages, hasRefine)
+    if (classified) return classified
+  }
+  if (hasRefine) return { tasks: [], source: 'ai', warning: 'AI 未能返回有效的调整结果，上一轮结果已保留，请换一种说法重试。' }
+  if (hasImages) return { tasks: [], source: 'ai', warning: 'AI 未能从图片中识别出有效日程，请换更清晰的截图或补充说明文字后重试。' }
+  return localCapture(options, 'AI 暂时无响应，已使用本地解析，请核对日期和提醒。')
 }
 
 /** No mutation is made until the user reviews the returned drafts. */
@@ -539,18 +685,6 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   const personalProjects = [...new Set((options.personalProjects ?? []).map(p => p.trim()).filter(p => p && p.length <= 64))].slice(0, 32)
   const candidates = options.candidates?.slice(0, 5)
   try {
-    interface ServerTask extends CaptureTask {
-      location?: string
-      relation?: CaptureTask['aiRelation']
-      candidateRef?: string
-      reason?: string
-    }
-    interface ServerResponse {
-      tasks: ServerTask[]
-      followUp?: string
-      quickReplies?: string[]
-      summary?: string
-    }
     const autoLocation = options.autoLocation === true
     const payload: Record<string, unknown> = {
       text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
@@ -566,80 +700,22 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
       payload.instruction = options.instruction!.trim().slice(0, 1000)
       if (options.history?.length) payload.history = options.history.slice(-8)
     }
-    const data = await request<ServerResponse>('POST', '/api/meteor/parse', payload, false, {
+    const data = await submitAndPollMeteorJob<ServerResponse>({
+      jobsPath: '/api/meteor/parse/jobs',
+      syncPath: '/api/meteor/parse',
+      payload,
+      syncTimeoutMs: hasImages || hasRefine ? 105_000 : 55_000,
       signal,
-      timeoutMs: hasImages || hasRefine ? 105_000 : 55_000,
+      onJobId: options.onJobId,
+      onPhase: options.onPhase,
     })
     signal?.throwIfAborted()
-    if (Array.isArray(data?.tasks) && data.tasks.length && data.tasks.length <= 60 && data.tasks.every(validDraft)) {
-      const todayWall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai').date
-      // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
-      const tasks = data.tasks.map(({
-        title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, recurrence, weekParity, reminderMinutes, urgent,
-        relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
-      }) => {
-        const parsedRec = typeof recurrence === 'string' && recurrence.trim() ? parseRule(recurrence.trim()) : null
-        const cleanRec = parsedRec?.ok ? parsedRec.canonical : ''
-        const finalDue = due || (cleanRec && parsedRec?.ok ? firstOccurrence(parsedRec.rule, todayWall) : '') || (!deadline && !waitingFor && options.selectedDay) || ''
-        const locQuery = autoLocation && typeof location === 'string' ? location.trim().slice(0, 120) : ''
-        const locHint = autoLocation && typeof locationHint === 'string' ? locationHint.trim().slice(0, 64) : ''
-        return {
-          title, notes, project: projects.includes(project) ? project : '',
-          ...(targetProject && personalProjects.includes(targetProject) ? { targetProject } : {}),
-          ...(!finalDue ? { waitGroup: isBuiltinWaitGroup(waitGroup) ? waitGroup : DEFAULT_WAIT_GROUP } : {}),
-          ...(locQuery ? {
-            locationQuery: locQuery,
-            ...(locHint ? { locationHint: locHint } : {}),
-            locationState: 'pending' as const,
-          } : {}),
-          due: finalDue,
-          ...(cleanRec ? { recurrence: cleanRec } : {}),
-          ...(cleanRec && (weekParity === 'all' || weekParity === 'odd' || weekParity === 'even') ? { weekParity } : {}),
-          zone: options.zone, deadline, reminderMinutes, urgent,
-          ...(waitingFor ? { waitingFor } : {}),
-          ...(fixedDate ? { fixedDate: true } : {}),
-          ...(relative ? { relative } : {}),
-          ...(blockedByRefs?.length ? { blockedByRefs } : {}),
-          ...(relation ? { aiRelation: relation } : {}),
-          ...(candidateRef ? { aiCandidateRef: candidateRef } : {}),
-          ...(reason ? { aiReason: reason } : {}),
-        }
-      })
-      for (let i = 0; i < tasks.length; i++) {
-        const rel = tasks[i].relative
-        if (rel && !tasks[i].due && rel.targetRef.startsWith('batch:')) {
-          const idx = Number(rel.targetRef.slice(6))
-          const anchorDue = tasks[idx]?.due
-          if (anchorDue) tasks[i].due = computeRelativeDate(anchorDue.slice(0, 10), rel.offsetDays, !!rel.workdays).date
-        }
-      }
-      const followUp = typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
-      const quickReplies = followUp && Array.isArray(data.quickReplies)
-        ? data.quickReplies.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim().slice(0, 32)).slice(0, 4)
-        : undefined
-      const summary = typeof data.summary === 'string' ? data.summary.trim().slice(0, 140) : ''
-      return {
-        source: 'ai',
-        tasks,
-        ...(followUp ? { followUp } : {}),
-        ...(quickReplies?.length ? { quickReplies } : {}),
-        ...(summary ? { summary } : {}),
-      }
-    }
+    const hydrated = hydrateServerDrafts(data, options, projects, personalProjects)
+    if (hydrated) return hydrated
   } catch (err) {
     signal?.throwIfAborted()
-    if (err instanceof ApiError && err.code === 'images_unsupported') {
-      return { tasks: [], source: 'ai', imagesUnsupported: true, warning: errorHints.images_unsupported }
-    }
-    if (hasRefine) {
-      const hint = err instanceof ApiError && errorHints[err.code] ? errorHints[err.code] : '本轮调整暂时失败，上一轮结果已保留，请重试。'
-      return { tasks: [], source: 'ai', warning: hint }
-    }
-    if (hasImages) {
-      const hint = err instanceof ApiError && errorHints[err.code] ? errorHints[err.code] : '图片识别暂时失败，请稍后重试或检查所选模型是否支持识图。'
-      return { tasks: [], source: 'ai', warning: hint }
-    }
-    if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])
+    const classified = classifyCaptureFailure(err, options, hasImages, hasRefine)
+    if (classified) return classified
   }
   if (hasRefine) return { tasks: [], source: 'ai', warning: 'AI 未能返回有效的调整结果，上一轮结果已保留，请换一种说法重试。' }
   if (hasImages) return { tasks: [], source: 'ai', warning: 'AI 未能从图片中识别出有效日程，请换更清晰的截图或补充说明文字后重试。' }

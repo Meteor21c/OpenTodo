@@ -54,6 +54,7 @@ type Server struct {
 	meteor      *meteorParser
 	meteorLinks *meteorConnections
 	meteorMaps  *meteorMapsStore
+	meteorJobs  *meteorJobStore
 	// clock is the request path's time source (clock.go): time.Now unless WithClock.
 	clock   func() time.Time
 	cfg     config.Config

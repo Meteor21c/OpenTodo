@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -89,110 +88,129 @@ func (s *Server) registerMeteorCalendarAgent(mux *routes) {
 		policy = signedIn
 	}
 	mux.handle("POST /api/meteor/calendar-agent", policy.FullTokens().DemoDenied(), s.handleMeteorCalendarAgent)
+	mux.handle("POST /api/meteor/calendar-agent/jobs", policy.FullTokens().DemoDenied(), s.handleMeteorCalendarAgentJobCreate)
+	mux.handle("GET /api/meteor/calendar-agent/jobs/{id}", policy.FullTokens().DemoDenied(), s.handleMeteorCalendarAgentJobGet)
+	mux.handle("DELETE /api/meteor/calendar-agent/jobs/{id}", policy.FullTokens().DemoDenied(), s.handleMeteorCalendarAgentJobDelete)
 }
 
-func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Request) {
+type meteorPreparedCalAgent struct {
+	uid          string
+	parser       *meteorParser
+	in           meteorCalendarAgentInput
+	personal     bool
+	connectionID string
+	release      func()
+}
+
+func (s *Server) prepareMeteorCalendarAgent(w http.ResponseWriter, r *http.Request) (*meteorPreparedCalAgent, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx, p := r.Context(), s.meteor
 	if sessionFrom(ctx) == nil && tokenFrom(ctx).Scope != auth.ScopeApp {
 		writeError(w, http.StatusForbidden, "session_required", "sign in to use calendar agent")
-		return
+		return nil, false
 	}
 	uid := userFrom(ctx).ID
 	g, personal := s.personalMeteor(uid)
 	if s.meteorLinks.provider != nil && g == nil {
 		writeError(w, http.StatusConflict, "connection_required", "check your personal Meteor connection")
-		return
+		return nil, false
 	}
 	if !personal && userFrom(ctx).Role != auth.RoleOwner {
 		writeError(w, http.StatusForbidden, "forbidden", "connect your own account to use calendar agent")
-		return
+		return nil, false
 	}
 	if personal && g == nil || !personal && p.limit == nil {
 		writeError(w, http.StatusConflict, "assistant_disabled", "calendar agent provider is unavailable")
-		return
+		return nil, false
 	}
 	encrypted, err := s.keys().Enabled(ctx, uid)
 	if err != nil {
 		s.internal(w, err)
-		return
+		return nil, false
 	}
 	if encrypted {
 		writeError(w, http.StatusConflict, "encryption_enabled", "use local calendar actions on encrypted accounts")
-		return
+		return nil, false
 	}
 	var in meteorCalendarAgentInput
 	if err := readJSONLimit(r, &in, 16<<20); err != nil {
 		badBody(w, err)
-		return
+		return nil, false
 	}
 	if len(in.Text) > 48<<10 {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "request text is too large")
-		return
+		return nil, false
 	}
 	if !in.Consent {
 		writeError(w, http.StatusForbidden, "consent_required", "allow model processing before requesting suggestions")
-		return
+		return nil, false
 	}
 	if g != nil && in.Connection != g.ID || g == nil && in.Connection != "" {
 		writeError(w, http.StatusConflict, "provider_changed", "check your AI connection")
-		return
+		return nil, false
 	}
 	in.Connection = ""
 	if !validateMeteorImages(w, in.Images) {
-		return
+		return nil, false
 	}
 	if in.Zone == "" {
 		in.Zone = "Asia/Shanghai"
 	}
 	if !meteorString(in.Zone, 64) || in.Zone == "Local" {
 		writeError(w, http.StatusBadRequest, "invalid_input", "invalid time zone")
-		return
+		return nil, false
 	}
 	if _, err := time.LoadLocation(in.Zone); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_input", "unknown time zone")
-		return
+		return nil, false
 	}
 	in.Text = strings.TrimSpace(in.Text)
 	if !validateCalendarAgentInput(in) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "invalid calendar agent payload")
-		return
+		return nil, false
 	}
+	var release func()
+	var connID string
 	if g != nil {
-		release, err := s.assistant.Acquire(uid)
+		rel, err := s.assistant.Acquire(uid)
 		if err != nil {
 			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another request is in progress")
-			return
+			return nil, false
 		}
-		defer release()
+		release = rel
+		connID = g.ID
 		p = &meteorParser{endpoint: s.meteorLinks.provider.issuer + "/v1/chat/completions", model: g.Model, key: g.Token, client: s.meteorClient(uid, g), limit: s.meteorLinks.parseLimit}
 	} else {
 		select {
 		case p.busy <- struct{}{}:
-			defer func() { <-p.busy }()
+			release = func() { <-p.busy }
 		default:
 			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another request is in progress")
-			return
+			return nil, false
 		}
 	}
 	if !p.limit.allow(uid) {
+		release()
 		refuseLimited(w, p.limit, uid, "too many calendar agent requests")
+		return nil, false
+	}
+	return &meteorPreparedCalAgent{uid: uid, parser: p, in: in, personal: g != nil, connectionID: connID, release: release}, true
+}
+
+func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Request) {
+	liftMeteorWriteDeadline(w)
+	prep, ok := s.prepareMeteorCalendarAgent(w, r)
+	if !ok {
 		return
 	}
-	out, err := p.runCalendarAgent(ctx, in, s.now())
+	defer prep.release()
+	out, err := prep.parser.runCalendarAgent(r.Context(), prep.in, s.now())
 	if err != nil {
-		switch {
-		case g != nil && errors.Is(err, errMeteorAuthorization):
-			writeError(w, http.StatusBadGateway, "connection_rejected", "check your personal Meteor connection")
-		case errors.Is(err, errMeteorImagesUnsupported):
-			writeError(w, http.StatusUnprocessableEntity, assistant.CodeImagesUnsupported, "the selected model does not support image recognition")
-		case errors.Is(err, errMeteorForbidden):
-			writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
-		case errors.Is(err, errMeteorLimited):
-			writeError(w, http.StatusBadGateway, "provider_limited", "model request limited, try again later")
-		default:
-			writeError(w, http.StatusBadGateway, "upstream_failed", "could not process calendar agent request")
+		if s.log != nil {
+			s.log.Warn("meteor calendar agent failed", "reason", meteorErrorCategory(err), "has_images", len(prep.in.Images) > 0)
 		}
+		status, code, msg := meteorErrorSpec(err, prep.personal, "could not process calendar agent request")
+		writeError(w, status, code, msg)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -295,7 +313,7 @@ func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAg
 	payload, _ := json.Marshal(inForPrompt)
 	maxTokens := 2200
 	if len(imgs) > 0 {
-		maxTokens = 4096
+		maxTokens = 8192
 	}
 	raw, err := json.Marshal(map[string]any{
 		"model": p.model,
@@ -349,13 +367,13 @@ func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAg
 	if json.Unmarshal(body, &result) != nil || len(result.Choices) == 0 {
 		return empty, errMeteor
 	}
-	content := strings.TrimSpace(result.Choices[0].Message.Content)
-	if strings.HasPrefix(content, "```") && strings.HasSuffix(content, "```") {
-		content = strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(strings.TrimPrefix(content, "```"), "```"), "json"))
-	}
+	content := stripMeteorThinkAndFence(result.Choices[0].Message.Content)
 	var out meteorCalendarAgentResponse
 	if err := json.Unmarshal([]byte(content), &out); err != nil {
-		return empty, errMeteor
+		obj, ok := extractOuterJSONObject(content)
+		if !ok || json.Unmarshal([]byte(obj), &out) != nil {
+			return empty, errMeteor
+		}
 	}
 	sanitized, err := sanitizeCalendarAgentResponse(out, in)
 	if err != nil {

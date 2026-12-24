@@ -265,11 +265,11 @@ var demoRules = []demoRule{
 	// The in-app assistant would make outbound requests on the operator's key
 	// (in-app-assistant): every method, so the app sees it as unavailable.
 	{"The assistant", false, prefix("/api/v1/assistant")},
-	{"Smart capture", false, exact("/api/meteor/parse")},
+	{"Smart capture", false, prefix("/api/meteor/parse")},
 	{"Smart capture status", false, exact("/api/meteor/status")},
 	{"Personal AI connection", false, prefix("/api/meteor/connection")},
 	{"Personal map key", false, exact("/api/meteor/maps-key")},
-	{"Calendar AI agent", false, exact("/api/meteor/calendar-agent")},
+	{"Calendar AI agent", false, prefix("/api/meteor/calendar-agent")},
 	{"The assistant", false, prefix("/api/v1/me/assistant")},
 	// Listing archives contacts the destination, and restore is never for a
 	// demo (backup-restore-web): every method.

@@ -154,3 +154,20 @@ export const dupBatchSummary = (n: number) => `发现 ${n} 条疑似重复（默
 export const dupBatchAllCreate = '全部仍新建'
 export const dupBatchAllSkip = '全部跳过'
 export const dupBatchAllUpdate = '全部更新原项'
+
+// Background detached AI job & cross-page floating status pill.
+export const bgJobAria = '后台 AI 整理进度'
+export const bgCaptureRunning = (sec: number) => `AI 正在后台整理日程（${sec} 秒）…`
+export const bgCaptureRefineRunning = (round: number, sec: number) => `AI 正在后台生成第 ${round} 轮（${sec} 秒）…`
+export const bgCaptureReconnecting = '网络波动，正在自动恢复整理结果…'
+export const bgCaptureReady = (count: number) => `AI 整理完成（${count} 项）`
+export const bgCaptureRefineReady = (round: number, count: number) => `第 ${round} 轮已就绪（${count} 项）`
+export const bgCaptureError = 'AI 整理未完成'
+export const bgCaptureViewBtn = '查看确认'
+export const bgCaptureStopBtn = '停止'
+export const bgCaptureDismissAria = '关闭提示'
+export const bgAgentRunning = (sec: number) => `日历助手正在后台处理（${sec} 秒）…`
+export const bgAgentReconnecting = '网络波动，正在自动恢复日历助手结果…'
+export const bgAgentReady = '日历助手已就绪'
+export const bgAgentViewBtn = '回日历查看'
+export const inlineReconnectingHint = '网络波动，正在自动恢复后台整理结果…'

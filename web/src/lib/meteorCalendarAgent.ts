@@ -3,7 +3,8 @@
 // rollback that automatically invalidates upon any subsequent outbox mutation.
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
-import { ApiError, request } from './api'
+import { ApiError } from './api'
+import { NetworkError, RequestTimeoutError } from './http'
 import { PREFIX } from './crypto'
 import { addDaysISO, dueFromView, localDueOf, logicalToday, viewerZone, viewedTask } from './dates'
 import { db } from './db'
@@ -36,6 +37,7 @@ import { createStore } from './store'
 import type { Due, Label, Membership, Place, Project, Reminder, Task } from './types'
 import { Partition, readWorkspaceState, workspaceIdFor } from './workspaces'
 import { parseCapture, type CaptureImage, type CaptureTask } from '../meteor/parse'
+import { submitAndPollMeteorJob, type JobPollPhase } from '../meteor/jobClient'
 
 export type CalendarBoxMode = 'day' | 'task'
 
@@ -1048,6 +1050,8 @@ export interface PlanCalendarAgentOptions {
   omitNotesAndLocation?: boolean
   selectedOnly?: boolean
   signal?: AbortSignal
+  onJobId?: (jobId: string) => void
+  onPhase?: (phase: JobPollPhase) => void
 }
 
 const QUESTION_RE = /(准备什么|需要准备|要注意|注意什么|有哪些安排|有什么安排|日程概览|本周|这周|这一周|怎么用|如何框选|怎么多选|使用帮助|[？?]$)/
@@ -1479,10 +1483,10 @@ export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): 
   }
 
   try {
-    const res = await request<ServerAgentResponse>(
-      'POST',
-      '/api/meteor/calendar-agent',
-      {
+    const res = await submitAndPollMeteorJob<ServerAgentResponse>({
+      jobsPath: '/api/meteor/calendar-agent/jobs',
+      syncPath: '/api/meteor/calendar-agent',
+      payload: {
         connection: opts.connection,
         text: opts.text.trim(),
         ...(hasImages ? { images: opts.images } : {}),
@@ -1497,9 +1501,11 @@ export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): 
         autoLocation: opts.autoLocation,
         locationContext: opts.autoLocation ? toServerLocationContext(opts.locationContext) : undefined,
       },
-      false,
-      { signal: opts.signal, timeoutMs: hasImages ? 65_000 : 36_000 },
-    )
+      syncTimeoutMs: hasImages ? 105_000 : 55_000,
+      signal: opts.signal,
+      onJobId: opts.onJobId,
+      onPhase: opts.onPhase,
+    })
     opts.signal?.throwIfAborted()
 
     if (res.mode === 'answer' && res.reply) {
@@ -1583,12 +1589,15 @@ export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): 
         imagesUnsupported: true,
       }
     }
+    const timedOut = err instanceof RequestTimeoutError || (err instanceof ApiError && err.code === 'upstream_timeout')
+    const netDropped = err instanceof NetworkError
     if (hasImages) {
-      return {
-        mode: 'answer',
-        reply: '• 图片识别暂时失败，请换更清晰的截图、补充文字说明，或检查当前模型是否支持识图。',
-        source: 'ai',
-      }
+      const reply = timedOut
+        ? '• 图片识别超时，请稍后重试；若图片信息较多可拆分或补充简短文字说明。'
+        : netDropped
+          ? '• 网络连接中断，暂时无法获取识图结果，请检查网络后重试。'
+          : '• 图片识别暂时失败，请换更清晰的截图或补充文字说明后重试。'
+      return { mode: 'answer', reply, source: 'ai' }
     }
     if (!(err instanceof ApiError)) {
       return runLocalCalendarAgent(opts)

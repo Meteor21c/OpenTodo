@@ -9,6 +9,7 @@ import { click, minWidthPx, render, type, waitFor } from '../../ui/test-utils'
 import { UserAssistantSettings } from '../assistant/AssistantSettings'
 import MeteorCapture from '../MeteorCapture'
 import MeteorTaskScheduleCard from './MeteorTaskScheduleCard'
+import { clearCaptureRunnerForUser } from './captureRunner'
 import { photoVaultKey, readPhotoVault, writePhotoVaultPhotos } from './meteorPhotoVault'
 
 const USER_ID = 'u-mr'
@@ -41,6 +42,7 @@ describe('Multi-round AI capture refinement, photo retention, duplicate batch ba
   })
 
   afterEach(() => {
+    clearCaptureRunnerForUser(USER_ID)
     window.matchMedia = origMatchMedia
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
@@ -84,7 +86,7 @@ describe('Multi-round AI capture refinement, photo retention, duplicate batch ba
           summary: '已为全部课程设置持续 16 周',
         })
       }
-      return jsonResp({})
+      return jsonResp({}, 404)
     }))
 
     const r = await render(
@@ -169,7 +171,7 @@ describe('Multi-round AI capture refinement, photo retention, duplicate batch ba
           ],
         })
       }
-      return jsonResp({})
+      return jsonResp({}, 404)
     }))
 
     const r = await render(

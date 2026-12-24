@@ -5,6 +5,8 @@ import { isReusable } from '../../lib/reusable'
 import { canEditTask } from '../../lib/sharing'
 import { useMembershipMapOrLoading, useNotifications, useProjectsLoaded, useWorkspaceStateLoaded } from '../../lib/localData'
 import { clearReviewStorage, reviewKey } from '../../lib/meteorReview'
+import { clearCaptureRunnerForUser } from './captureRunner'
+import CaptureJobPill from './CaptureJobPill'
 import type { User } from '../../lib/types'
 import { Icon } from '../../ui'
 import MeteorCapture from '../MeteorCapture'
@@ -50,7 +52,12 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
     measure()
     return () => { observer.disconnect(); document.body.style.removeProperty('--mt-footer-height') }
   }, [])
-  useEffect(() => { if (protectedAccount) clearReviewStorage(user.id) }, [protectedAccount, user.id])
+  useEffect(() => {
+    if (protectedAccount) {
+      clearReviewStorage(user.id)
+      clearCaptureRunnerForUser(user.id)
+    }
+  }, [protectedAccount, user.id])
   const memberships = useMembershipMapOrLoading(), projects = useProjectsLoaded()
   const project = route.view === 'project' && projects?.find(p => p.id === route.id)
   const writable = route.view !== 'project' || (project && memberships && !project.archived && !project.deleted_at &&
@@ -68,6 +75,12 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
     <Suspense fallback={null}><ReminderSyncHost user={user} /></Suspense>
     <Suspense fallback={null}><MeteorActionDialogs /></Suspense>
     <Suspense fallback={null}><MeteorOnboardingTour user={user} route={route} /></Suspense>
+    <CaptureJobPill
+      userId={user.id}
+      activeCaptureDraftKey={key}
+      captureVisible={!!entry}
+      calendarAgentVisible={showCalendarAgent}
+    />
     {showCalendarAgent && (
       <Suspense fallback={null}>
         <CalendarAgentBar user={user} route={route} />

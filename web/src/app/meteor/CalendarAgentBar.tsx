@@ -4,6 +4,13 @@
 // (auto-invalidated on any subsequent edit), location-aware preparation Q&A, and
 // selected-day default task creation / multi-day ambiguity clarification.
 import * as words from './messages'
+import {
+  setCalendarAgentStoredOutcome,
+  startCalendarAgentJob,
+  stopCalendarAgentJob,
+  useCalendarAgentJob,
+} from './calendarAgentRunner'
+import * as smart from './smartMessages'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCalendarLiveTasks } from '../../lib/allWorkspaces'
 import { composing } from '../../lib/composeKey'
@@ -619,6 +626,8 @@ function AgentComposeBox({
   photoCount,
   onAddPhotos,
   onSubmit,
+  onStop,
+  running,
 }: {
   text: string
   setText: (v: string) => void
@@ -627,6 +636,8 @@ function AgentComposeBox({
   photoCount: number
   onAddPhotos: (files: File[]) => void
   onSubmit: () => void
+  onStop?: () => void
+  running?: boolean
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   return (
@@ -687,17 +698,28 @@ function AgentComposeBox({
           }
         }}
       />
-      <Tooltip label={calendarUpgradeCopy.agentSubmitAria} side="top">
+      {running && onStop ? (
         <button
           type="button"
           className="mt-cta"
-          disabled={(!text.trim() && photoCount === 0) || busy}
-          aria-label={calendarUpgradeCopy.agentSubmitAria}
-          onClick={onSubmit}
+          aria-label={words.stopParse}
+          onClick={onStop}
         >
-          <Icon name={text.trim() || photoCount > 0 ? 'arrow-up' : 'sparkles'} size={19} />
+          <Icon name="x" size={19} />
         </button>
-      </Tooltip>
+      ) : (
+        <Tooltip label={calendarUpgradeCopy.agentSubmitAria} side="top">
+          <button
+            type="button"
+            className="mt-cta"
+            disabled={(!text.trim() && photoCount === 0) || busy}
+            aria-label={calendarUpgradeCopy.agentSubmitAria}
+            onClick={onSubmit}
+          >
+            <Icon name={text.trim() || photoCount > 0 ? 'arrow-up' : 'sparkles'} size={19} />
+          </button>
+        </Tooltip>
+      )}
     </div>
   )
 }
@@ -706,6 +728,7 @@ function AgentEntryFooter({
   access,
   useAI,
   busy,
+  reconnecting,
   photoCount,
   selectedCount,
   totalTaskCount,
@@ -717,6 +740,7 @@ function AgentEntryFooter({
   access: ReturnType<typeof useCaptureAccess>
   useAI: boolean
   busy: boolean
+  reconnecting?: boolean
   photoCount: number
   selectedCount: number
   totalTaskCount: number
@@ -750,7 +774,9 @@ function AgentEntryFooter({
         )}
       </div>
       <div className="mt-entry-hint">
-        {useAI ? (
+        {reconnecting ? (
+          <span role="status">{smart.inlineReconnectingHint}</span>
+        ) : useAI ? (
           <details className="inline-block" data-testid="meteor-agent-ai-context">
             <summary className="cursor-pointer">
               {calendarUpgradeCopy.agentContextSummary(photoCount, selectedOnly ? selectedCount : Math.min(80, selectedCount || totalTaskCount))}
@@ -819,18 +845,31 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
     () => photoVaultKey(user.id, wsState ? reviewKey(user.id, wsState.current, wsState.all) : user.id, 'calendar-agent'),
     [user.id, wsState],
   )
-  const [busy, setBusy] = useState(false)
-  const [outcome, setOutcome] = useState<CalendarAgentOutcome | null>(null)
+  const [executing, setExecuting] = useState(false)
   const [execError, setExecError] = useState('')
   const [omitNotesAndLocation, setOmitNotesAndLocation] = useState(false)
   const [selectedOnly, setSelectedOnly] = useState(false)
+  const agentJob = useCalendarAgentJob(user.id)
+  const running = agentJob?.status === 'running' || agentJob?.status === 'reconnecting'
+  const reconnecting = agentJob?.status === 'reconnecting'
+  const busy = executing || !!running
+  const outcome: CalendarAgentOutcome | null = agentJob?.status === 'ready' ? (agentJob.outcome ?? null) : null
+  const setOutcome: React.Dispatch<React.SetStateAction<CalendarAgentOutcome | null>> = (next) => {
+    const resolvedNext = typeof next === 'function' ? next(outcome) : next
+    setCalendarAgentStoredOutcome(user.id, resolvedNext, route)
+  }
   const photoState = useMeteorPhotos(busy, vaultKey)
   const { text, setText } = useAgentVaultAndDirty(vaultKey, photoState.photos.length > 0 || !!outcome || busy)
-  const abortRef = useRef<AbortController | null>(null)
 
-  useEffect(() => () => abortRef.current?.abort(), [])
   useEffect(() => {
-    setOutcome(null)
+    if (agentJob?.status === 'error' && agentJob.imagesUnsupported) {
+      photoState.setImagesUnsupported(true)
+    } else if (agentJob?.status === 'ready' && agentJob.usedAI && agentJob.outcome?.source === 'local') {
+      refreshCaptureAccess()
+    }
+  }, [agentJob, photoState])
+
+  useEffect(() => {
     if (route.view === 'day') {
       const d = route.date ?? logicalToday()
       setCalendarVisibleRange(d, d)
@@ -861,17 +900,19 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         ? (phone ? calendarUpgradeCopy.agentPlaceholderPhoneMulti : calendarUpgradeCopy.agentPlaceholderMulti)
         : (phone ? calendarUpgradeCopy.agentPlaceholderPhoneIdle : calendarUpgradeCopy.agentPlaceholderIdle)
 
-  async function handleSubmit() {
+  function handleSubmit() {
     const wireImgs = photoState.toWireImages()
     if ((!text.trim() && !wireImgs?.length) || busy || photoState.preparing) return
-    const ctrl = new AbortController()
-    abortRef.current = ctrl
-    setBusy(true)
     setExecError('')
     photoState.setPhotoError('')
     photoState.setImagesUnsupported(false)
-    try {
-      const res = await planCalendarAgentRequest({
+    startCalendarAgentJob({
+      userId: user.id,
+      text: text.trim(),
+      hasImages: !!wireImgs?.length,
+      usedAI: useAI,
+      originRoute: route,
+      run: ({ signal, onJobId, onPhase }) => planCalendarAgentRequest({
         text: text.trim(),
         images: wireImgs,
         useAI,
@@ -890,24 +931,16 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         locationContext,
         omitNotesAndLocation,
         selectedOnly,
-        signal: ctrl.signal,
-      })
-      if (ctrl.signal.aborted) return
-      if (useAI && res.source === 'local') refreshCaptureAccess()
-      if (res.mode === 'answer' && res.imagesUnsupported) {
-        photoState.setImagesUnsupported(true)
-        return
-      }
-      setOutcome(res)
-    } finally {
-      if (abortRef.current === ctrl) abortRef.current = null
-      if (!ctrl.signal.aborted) setBusy(false)
-    }
+        signal,
+        onJobId,
+        onPhase,
+      }),
+    })
   }
 
   async function handleConfirmWorkflow() {
     if (!outcome || outcome.mode !== 'workflow' || busy) return
-    setBusy(true)
+    setExecuting(true)
     setExecError('')
     try {
       const count = await executeCalendarWorkflow(outcome.workflow, zone)
@@ -918,25 +951,25 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
     } catch (err) {
       setExecError(err instanceof Error ? err.message : '执行失败，已保留原数据，请重新预览后再试。')
     } finally {
-      setBusy(false)
+      setExecuting(false)
     }
   }
 
   async function handleRollback() {
     if (busy) return
-    setBusy(true)
+    setExecuting(true)
     try {
       const ok = await rollbackCalendarWorkflow()
       if (ok) showBulkToast(calendarUpgradeCopy.rollbackDoneToast, null)
     } finally {
-      setBusy(false)
+      setExecuting(false)
     }
   }
 
   async function handleConfirmCreate(tasksToSave?: CaptureTask[]) {
     const list = tasksToSave ?? (outcome?.mode === 'create' ? outcome.drafts : [])
     if (!list.length || list.some((d) => captureError(d)) || busy) return
-    setBusy(true)
+    setExecuting(true)
     try {
       const saved = await saveCapture(list)
       photoState.clear()
@@ -944,7 +977,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
       setText('')
       showBulkToast(saved.label, saved.undoId)
     } finally {
-      setBusy(false)
+      setExecuting(false)
     }
   }
 
@@ -1016,15 +1049,18 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         setText={setText}
         placeholder={placeholder}
         busy={busy || photoState.preparing}
+        running={!!running}
         photoCount={photoState.photos.length}
         onAddPhotos={(files) => void photoState.addFiles(files)}
-        onSubmit={() => void handleSubmit()}
+        onSubmit={() => handleSubmit()}
+        onStop={() => stopCalendarAgentJob(user.id)}
       />
 
       <AgentEntryFooter
         access={access}
         useAI={useAI}
         busy={busy}
+        reconnecting={reconnecting}
         photoCount={photoState.photos.length}
         selectedCount={resolved.totalTasks}
         totalTaskCount={allTasks.length}
