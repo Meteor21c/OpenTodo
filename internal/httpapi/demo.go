@@ -269,6 +269,7 @@ var demoRules = []demoRule{
 	{"Smart capture status", false, exact("/api/meteor/status")},
 	{"Personal AI connection", false, prefix("/api/meteor/connection")},
 	{"Personal map key", false, exact("/api/meteor/maps-key")},
+	{"Planning maps", false, prefix("/api/meteor/planning")},
 	{"Calendar AI agent", false, prefix("/api/meteor/calendar-agent")},
 	{"The assistant", false, prefix("/api/v1/me/assistant")},
 	// Listing archives contacts the destination, and restore is never for a

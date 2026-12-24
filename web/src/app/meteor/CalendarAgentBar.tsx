@@ -1,3 +1,5 @@
+import { intakeMode, missingMaterial, independentText, reminderChange, type IntakeChoice } from '../../meteor/intake'
+import { intakeCopy, MaterialQuestion, ModeSelector, ReviewInsights, type Supplement } from './IntakeReview'
 // Concise, low-context Calendar Management Agent bar for Meteor Calendar views:
 // grouped-by-day selection summary & expandable drawer, offline quick batch triggers,
 // structured zero-fluff workflow confirmation card, single-step short-window rollback
@@ -5,6 +7,7 @@
 // selected-day default task creation / multi-day ambiguity clarification.
 import * as words from './messages'
 import {
+  prepareCalendarSubmission,
   setCalendarAgentStoredOutcome,
   startCalendarAgentJob,
   stopCalendarAgentJob,
@@ -35,7 +38,7 @@ import {
   type CalendarWorkflowPreview,
   type ResolvedCalendarSelection,
 } from '../../lib/meteorCalendarAgent'
-import { captureError, saveCapture } from '../../lib/meteorCapture'
+import { captureError, saveCapture, shareCandidatesPref, capturePrefs } from '../../lib/meteorCapture'
 import { inferLocationContext, type InferredLocationContext } from '../../lib/meteorLocations'
 import { useMeteorPrefs } from '../../lib/meteorPrefs'
 import { formatRecurrenceChinese } from '../../lib/meteorRecurrence'
@@ -56,7 +59,7 @@ import { photoVaultKey, readPhotoVault, writePhotoVaultText } from './meteorPhot
 import { MeteorPhotoStrip, useMeteorPhotos } from './MeteorPhotoStrip'
 import { calendarUpgradeCopy } from './r25Copy'
 import { r31Copy } from './r31Copy'
-import { refreshCaptureAccess, useCaptureAccess } from './useCaptureAccess'
+import { needsAccessRefresh, refreshCaptureAccess, useCaptureAccess } from './useCaptureAccess'
 
 function formatDayHeading(iso: string): string {
   if (!/^\d{4}-\d\d-\d\d$/.test(iso)) return iso
@@ -454,7 +457,8 @@ function CreateCard({
   onConfirm: () => void
   onCancel: () => void
 }) {
-  const err = drafts.map((d) => captureError(d)).find(Boolean) ?? ''
+  const ready = drafts.filter(d => !d.needsAnswer)
+  const err = ready.map((d) => captureError(d)).find(Boolean) ?? ''
   return (
     <div className="mt-agent-card" data-testid="meteor-calendar-create-card">
       <div className="mt-agent-card-head">
@@ -466,6 +470,7 @@ function CreateCard({
       <BatchRecurrenceBar tasks={drafts} busy={busy} onRevise={onReviseAll} />
       <div className="mt-agent-create-list space-y-2.5">
         {drafts.map((d, idx) => {
+          if (d.needsAnswer) return <p key={idx} className="mt-note">{d.title} · {intakeCopy.required}</p>
           const [date = '', time = ''] = d.due.split('T')
           return (
             <div key={idx} className="rounded-control border border-soft bg-subtle p-2.5 space-y-2">
@@ -528,11 +533,11 @@ function CreateCard({
           size="sm"
           variant="primary"
           busy={busy}
-          disabled={!!err || drafts.length === 0}
+          disabled={!!err || ready.length === 0}
           data-testid="meteor-calendar-create-confirm"
           onClick={onConfirm}
         >
-          {calendarUpgradeCopy.createConfirmBtn}
+          {ready.length < drafts.length ? smart.saveReadyCount(ready.length) : calendarUpgradeCopy.createConfirmBtn}
         </Button>
       </div>
     </div>
@@ -725,7 +730,7 @@ function AgentComposeBox({
 }
 
 function AgentEntryFooter({
-  access,
+  intakeChoice, chooseMode, limit, access,
   useAI,
   busy,
   reconnecting,
@@ -737,6 +742,9 @@ function AgentEntryFooter({
   onChangeSelectedOnly,
   onChangeOmitNotes,
 }: {
+  intakeChoice: IntakeChoice
+  chooseMode: (choice: IntakeChoice) => void
+  limit: number
   access: ReturnType<typeof useCaptureAccess>
   useAI: boolean
   busy: boolean
@@ -772,6 +780,7 @@ function AgentEntryFooter({
             <span className="mt-switch" />
           </button>
         )}
+        {useAI && <ModeSelector value={intakeChoice} onChange={chooseMode} busy={busy} />}
       </div>
       <div className="mt-entry-hint">
         {reconnecting ? (
@@ -779,7 +788,7 @@ function AgentEntryFooter({
         ) : useAI ? (
           <details className="inline-block" data-testid="meteor-agent-ai-context">
             <summary className="cursor-pointer">
-              {calendarUpgradeCopy.agentContextSummary(photoCount, selectedOnly ? selectedCount : Math.min(80, selectedCount || totalTaskCount))}
+              {calendarUpgradeCopy.agentContextSummary(photoCount, Math.min(limit, selectedOnly ? selectedCount : selectedCount || totalTaskCount))}
             </summary>
             <div className="mt-1 flex flex-wrap gap-3 text-meta">
               <label className="inline-flex items-center gap-1">
@@ -826,6 +835,64 @@ function useAgentVaultAndDirty(vaultKey: string, hasOutcomeOrBusy: boolean) {
   return { text, setText }
 }
 
+function useAgentVisibleRange(route: Route) {
+  useEffect(() => {
+    if (route.view === 'day') {
+      const d = route.date ?? logicalToday()
+      setCalendarVisibleRange(d, d)
+    } else if (route.view === 'week') {
+      const anchor = route.date ?? logicalToday()
+      setCalendarVisibleRange(anchor, addDaysISO(anchor, 6))
+    }
+  }, [route])
+}
+
+function useAgentPhotos(busy: boolean, vaultKey: string, job: ReturnType<typeof useCalendarAgentJob>) {
+  const state = useMeteorPhotos(busy, vaultKey)
+  const unsupported = job?.status === 'error' && !!job.imagesUnsupported && job.scope?.workspace === vaultKey
+  useEffect(() => {
+    if (unsupported && !state.imagesUnsupported) state.setImagesUnsupported(true)
+  }, [unsupported, state])
+  useEffect(() => {
+    if (job?.status === 'error' && job.usedAI && needsAccessRefresh(job.outcome?.failureReason)) {
+      refreshCaptureAccess()
+    }
+  }, [job])
+  return state
+}
+
+function CalendarActionStatus({ rollback, execError, busy, onRollback }: {
+  rollback: ReturnType<typeof useActiveCalendarRollback>; execError: string; busy: boolean; onRollback: () => void
+}) {
+  return <>
+      {rollback && (
+        <div className="mt-agent-rollback" role="status" data-testid="meteor-calendar-rollback-bar">
+          <span>
+            <Icon name="circle-check-big" size={14} />
+            {calendarUpgradeCopy.rollbackCountSuffix(rollback.summary, rollback.count)}
+          </span>
+          <button
+            type="button"
+            className="mt-agent-rollback-btn"
+            disabled={busy}
+            data-testid="meteor-calendar-rollback-btn"
+            onClick={() => onRollback()}
+          >
+            <Icon name="undo-2" size={13} />
+            {calendarUpgradeCopy.rollbackBtn}
+          </button>
+        </div>
+      )}
+
+      {execError && (
+        <p className="mt-late px-2 pb-1" role="alert" data-testid="meteor-calendar-exec-error">
+          {execError}
+        </p>
+      )}
+
+  </>
+}
+
 export default function CalendarAgentBar({ user, route }: { user: User; route: Route }) {
   const selection = meteorCalendarSelection.use()
   const rollback = useActiveCalendarRollback()
@@ -842,53 +909,43 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
 
   const wsState = useWorkspaceStateLoaded()
   const vaultKey = useMemo(
-    () => photoVaultKey(user.id, wsState ? reviewKey(user.id, wsState.current, wsState.all) : user.id, 'calendar-agent'),
+    () => photoVaultKey(user.id, reviewKey(user.id, wsState?.current ?? '', !!wsState?.all), 'calendar-agent'),
     [user.id, wsState],
   )
   const [executing, setExecuting] = useState(false)
   const [execError, setExecError] = useState('')
   const [omitNotesAndLocation, setOmitNotesAndLocation] = useState(false)
-  const [selectedOnly, setSelectedOnly] = useState(false)
+  const [limited, setSelectedOnly] = useState(false)
+  const [choice, chooseMode] = useState<IntakeChoice>('auto')
   const agentJob = useCalendarAgentJob(user.id)
+  const scope = agentJob?.scope?.workspace === vaultKey ? agentJob.scope : undefined
+  const selectedOnly = limited || !!scope?.selectedOnly
+  const share = shareCandidatesPref(user.id) && !!wsState && !wsState.all
   const running = agentJob?.status === 'running' || agentJob?.status === 'reconnecting'
   const reconnecting = agentJob?.status === 'reconnecting'
   const busy = executing || !!running
-  const outcome: CalendarAgentOutcome | null = agentJob?.status === 'ready' ? (agentJob.outcome ?? null) : null
+  const outcome: CalendarAgentOutcome | null = agentJob?.status === 'ready' && (!agentJob.scope || scope) ? (agentJob.outcome ?? null) : null
   const setOutcome: React.Dispatch<React.SetStateAction<CalendarAgentOutcome | null>> = (next) => {
     const resolvedNext = typeof next === 'function' ? next(outcome) : next
     setCalendarAgentStoredOutcome(user.id, resolvedNext, route)
   }
-  const photoState = useMeteorPhotos(busy, vaultKey)
+  const photoState = useAgentPhotos(busy, vaultKey, agentJob)
   const { text, setText } = useAgentVaultAndDirty(vaultKey, photoState.photos.length > 0 || !!outcome || busy)
-
-  useEffect(() => {
-    if (agentJob?.status === 'error' && agentJob.imagesUnsupported) {
-      photoState.setImagesUnsupported(true)
-    } else if (agentJob?.status === 'ready' && agentJob.usedAI && agentJob.outcome?.source === 'local') {
-      refreshCaptureAccess()
-    }
-  }, [agentJob, photoState])
-
-  useEffect(() => {
-    if (route.view === 'day') {
-      const d = route.date ?? logicalToday()
-      setCalendarVisibleRange(d, d)
-    } else if (route.view === 'week') {
-      const anchor = route.date ?? logicalToday()
-      setCalendarVisibleRange(anchor, addDaysISO(anchor, 6))
-    }
-  }, [route])
+  useAgentVisibleRange(route)
 
   const resolved = useMemo(
     () => buildGroupedCalendarSelection(selection, allTasks, zone),
     [selection, allTasks, zone],
   )
-  const locationContext = useMemo(
-    () => inferLocationContext(allTasks, places, noteRows, selection.selectedDays[0]),
-    [allTasks, places, noteRows, selection.selectedDays],
-  )
-
   const useAI = access.available && access.choice === 'ai'
+  const activeChoice = scope?.choice ?? choice
+  const requestMode = intakeMode(choice, text, !!resolved.totalTasks)
+  const omit = omitNotesAndLocation || !share || !useAI
+  const hideLocation = omit || !!scope?.omit || !meteorPrefs.autoLocation || scope?.autoLocation === false || scope?.share === false
+  const locationContext = useMemo(
+    () => !hideLocation && !selectedOnly && requestMode === 'check' && !missingMaterial(text) ? inferLocationContext(allTasks, places, noteRows, selection.selectedDays[0]) : { recentCities: [], savedPlaces: [], frequentArea: '' },
+    [hideLocation, selectedOnly, requestMode, text, allTasks, places, noteRows, selection.selectedDays],
+  )
   const phone = !useMediaQuery(DESKTOP_HEADER_QUERY)
   const hasSelection = selection.selectedDays.length > 0 || selection.selectedTaskIds.length > 0
   const placeholder =
@@ -900,40 +957,37 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         ? (phone ? calendarUpgradeCopy.agentPlaceholderPhoneMulti : calendarUpgradeCopy.agentPlaceholderMulti)
         : (phone ? calendarUpgradeCopy.agentPlaceholderPhoneIdle : calendarUpgradeCopy.agentPlaceholderIdle)
 
-  function handleSubmit() {
-    const wireImgs = photoState.toWireImages()
-    if ((!text.trim() && !wireImgs?.length) || busy || photoState.preparing) return
-    setExecError('')
-    photoState.setPhotoError('')
-    photoState.setImagesUnsupported(false)
+  function handleSubmit(supplement?: Supplement, action: 'send' | 'retry' | 'local' = 'send') {
+    const retry = action === 'retry'
+    const repeat = action === 'send' && agentJob?.status === 'error' && text.trim() === agentJob.text
+    const sentence = (retry ? agentJob?.text ?? '' : supplement?.text ?? text).trim()
+    const send = useAI && action !== 'local'
+    if (busy || photoState.preparing || ((supplement || retry) && !send) || (retry && !scope)) return
+    const { scope: next, selected, images, lostImage } = prepareCalendarSubmission({
+      workspace: vaultKey, prior: retry || repeat || supplement || (scope?.needsSource && sentence === agentJob?.text) ? scope : undefined, retry, supplement, text: sentence,
+      choice, selectedOnly: limited, omit, share, selection, selectedTasks: resolved.allSelectedTasks, allTasks,
+      autoLocation: meteorPrefs.autoLocation, photos: photoState.photos, zone,
+    })
+    if (lostImage) { photoState.setPhotoError(intakeCopy.missingImage); return }
+    if (!sentence && !images?.length && !next.needsSource) return
+    if (supplement) setText(sentence)
+    setExecError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
+    if (!next.needsSource && outcome?.mode === 'create' && !supplement) {
+      const changed = reminderChange(sentence, outcome.drafts, capturePrefs(user.id).defaultMinutes)
+      if (changed) { setOutcome({ ...outcome, drafts: changed, disclosure: '仅在本机调整提醒' }); return }
+    }
     startCalendarAgentJob({
-      userId: user.id,
-      text: text.trim(),
-      hasImages: !!wireImgs?.length,
-      usedAI: useAI,
-      originRoute: route,
-      run: ({ signal, onJobId, onPhase }) => planCalendarAgentRequest({
-        text: text.trim(),
-        images: wireImgs,
-        useAI,
-        connection: access.connection,
-        zone,
-        selectedDays: selection.selectedDays,
-        selectedTasks: resolved.allSelectedTasks,
-        allTasks,
-        projects,
-        labels,
-        places,
-        memberships,
-        visibleFrom: selection.visibleFrom,
-        visibleTo: selection.visibleTo,
-        autoLocation: meteorPrefs.autoLocation,
-        locationContext,
-        omitNotesAndLocation,
-        selectedOnly,
-        signal,
-        onJobId,
-        onPhase,
+      userId: user.id, text: sentence, hasImages: !!images?.length, usedAI: send && !next.needsSource, originRoute: route, scope: next,
+      run: ({ signal, onJobId, onPhase }) => next.needsSource ? Promise.resolve<CalendarAgentOutcome>({
+        mode: 'clarify', source: 'local', requestMode: next.mode, rawInput: sentence, suggestedDays: [], draftTitle: '',
+        question: '原先选中的日程已完成或不再可用。请重新选择日程，或粘贴要整理的内容。',
+        actions: next.share ? ['choose_source', 'paste'] : ['paste'],
+      }) : planCalendarAgentRequest({
+        text: sentence, images, useAI: send, connection: access.connection, zone,
+        modeChoice: next.mode, sourceProvided: next.sourceProvided, shareCandidates: next.share,
+        selectedDays: next.selectedDays, selectedTasks: selected, allTasks: liveTasks ?? [], projects, labels, places, memberships,
+        visibleFrom: next.visibleFrom, visibleTo: next.visibleTo, autoLocation: next.autoLocation,
+        locationContext, omitNotesAndLocation: next.omit, selectedOnly: next.selectedOnly, signal, onJobId, onPhase,
       }),
     })
   }
@@ -967,11 +1021,15 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   }
 
   async function handleConfirmCreate(tasksToSave?: CaptureTask[]) {
-    const list = tasksToSave ?? (outcome?.mode === 'create' ? outcome.drafts : [])
+    const current = tasksToSave ?? (outcome?.mode === 'create' ? outcome.drafts : [])
+    const list = current.filter(t => !t.needsAnswer)
     if (!list.length || list.some((d) => captureError(d)) || busy) return
     setExecuting(true)
     try {
       const saved = await saveCapture(list)
+      if (outcome?.mode === 'create' && list.length < current.length) {
+        setOutcome({ ...outcome, drafts: current.filter(t => t.needsAnswer) }); showBulkToast(saved.label, saved.undoId); return
+      }
       photoState.clear()
       setOutcome(null)
       setText('')
@@ -981,43 +1039,46 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
     }
   }
 
+  const activeText = scope ? agentJob?.text || text : text
+  const mode = outcome?.requestMode ?? scope?.mode ?? requestMode
+  const allowedIds = new Set(scope?.selectedIds ?? resolved.allSelectedTasks.map(t => t.id))
+  const existing = (liveTasks ?? []).filter(t => !t.deleted_at && (!(selectedOnly || !!scope?.selectedIds.length) || allowedIds.has(t.id) || (!!t.series_id && allowedIds.has(t.series_id))))
+  const question = outcome?.question && (outcome.actions?.length || outcome.mode === 'create') ? outcome.question : ''
+  const planning = running && agentJob?.usedAI && mode === 'plan' && scope?.workspace === vaultKey && !missingMaterial(activeText, !!agentJob.hasImages)
+  const preview = outcome && !question && !outcome.failed && outcome.source === 'ai' && outcome.mode !== 'workflow' && outcome.mode !== 'clarify'
+  const manual = () => setOutcome({ mode: 'create', source: 'local', drafts: [{ title: text.trim().slice(0, 180), project: '', notes: '', due: selection.selectedDays[0] || '', reminderMinutes: null, urgent: false }] })
   return (
     <div className="mt-entry-wrap mt-agent-wrap" data-testid="meteor-calendar-agent-bar">
-      {rollback && (
-        <div className="mt-agent-rollback" role="status" data-testid="meteor-calendar-rollback-bar">
-          <span>
-            <Icon name="circle-check-big" size={14} />
-            {calendarUpgradeCopy.rollbackCountSuffix(rollback.summary, rollback.count)}
-          </span>
-          <button
-            type="button"
-            className="mt-agent-rollback-btn"
-            disabled={busy}
-            data-testid="meteor-calendar-rollback-btn"
-            onClick={() => void handleRollback()}
-          >
-            <Icon name="undo-2" size={13} />
-            {calendarUpgradeCopy.rollbackBtn}
-          </button>
-        </div>
-      )}
-
-      {execError && (
-        <p className="mt-late px-2 pb-1" role="alert" data-testid="meteor-calendar-exec-error">
-          {execError}
-        </p>
-      )}
-
+      <CalendarActionStatus rollback={rollback} execError={execError} busy={busy} onRollback={() => void handleRollback()} />
+      <div className="mt-intake-calendar">
+      {agentJob?.status === 'error' && (!agentJob.scope || scope) && <div className="mt-agent-card">
+        <p role="alert" className="mt-late">{agentJob.error}</p><div className="mt-intake-actions">
+          {agentJob.previous && <button type="button" onClick={() => setOutcome(agentJob.previous!)}>{intakeCopy.restoring}</button>}
+          {useAI && <button type="button" onClick={() => handleSubmit(undefined, 'retry')}>{intakeCopy.retry}</button>}
+          <button type="button" onClick={manual}>{intakeCopy.manual}</button>
+          {!photoState.photos.length && independentText(text) && <button type="button" onClick={() => handleSubmit(undefined, 'local')}>{intakeCopy.local}</button>}
+        </div></div>}
+      {question && outcome && <div className="mt-agent-card"><MaterialQuestion key={JSON.stringify([activeText, question])} question={question} actions={outcome.actions || ['reply']} replies={outcome.quickReplies}
+        text={activeText} photos={photoState} busy={busy} enabled={useAI} existing={scope?.needsSource ? allTasks : existing} zone={zone} showPhotos={false} share={share && scope?.share !== false && activeChoice !== 'quick'}
+        submit={v => handleSubmit(v)} close={() => setOutcome(null)} /></div>}
+      {(preview || planning) && <ReviewInsights mode={mode} drafts={outcome?.mode === 'create' ? outcome.drafts : []} existing={mode === 'quick' ? [] : existing}
+        places={places} zone={zone} text={activeText} selectedDay={scope?.day} disclosure={outcome?.disclosure} effort={outcome?.effort}
+        travel={!hideLocation && !!scope?.share} canEditExisting={t => !busy && canEditTask(t, memberships)}
+        onChange={(idx, next) => setOutcome(cur => cur?.mode === 'create' ? { ...cur, drafts: cur.drafts.map((d, i) => i === idx ? next : d) } : cur)} />}
       <AgentOutcomeCards
-        outcome={outcome}
+        outcome={question && outcome?.mode === 'clarify' ? null : outcome}
         setOutcome={setOutcome}
-        locationContext={locationContext}
+        locationContext={{ ...locationContext, disableRemote: hideLocation }}
         zone={zone}
         busy={busy}
         onConfirmWorkflow={() => void handleConfirmWorkflow()}
         onConfirmCreate={(list) => void handleConfirmCreate(list)}
       />
 
+      {mode === 'plan' && outcome?.mode === 'answer' && useAI && <MaterialQuestion key={activeText} text={activeText} question={intakeCopy.continuePlan}
+        actions={['reply']} replies={outcome.quickReplies} photos={photoState} busy={busy} enabled existing={existing} zone={zone} showPhotos={false}
+        submit={v => handleSubmit({ ...v, textOnly: true })} />}
+      </div>
       {hasSelection && (
         <SelectionSummaryBar
           selection={selection}
@@ -1057,6 +1118,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
       />
 
       <AgentEntryFooter
+        intakeChoice={choice} chooseMode={chooseMode} limit={!share || requestMode === 'quick' ? 0 : requestMode === 'plan' ? 12 : 5}
         access={access}
         useAI={useAI}
         busy={busy}
@@ -1064,7 +1126,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         photoCount={photoState.photos.length}
         selectedCount={resolved.totalTasks}
         totalTaskCount={allTasks.length}
-        selectedOnly={selectedOnly}
+        selectedOnly={limited}
         omitNotesAndLocation={omitNotesAndLocation}
         onChangeSelectedOnly={setSelectedOnly}
         onChangeOmitNotes={setOmitNotesAndLocation}

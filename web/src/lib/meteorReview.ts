@@ -1,4 +1,5 @@
-import { validDraft, type CaptureTask } from '../meteor/parse'
+import { validActions, type IntakeChoice } from '../meteor/intake'
+import { validDraft, type CaptureResult, type CaptureTask } from '../meteor/parse'
 import { readJSON, removeItem, writeJSON } from './deviceStorage'
 import { encryptionSnapshot } from './e2ee'
 import { createSignal } from './store'
@@ -16,7 +17,8 @@ export type Destination = {
 type Review = {
   text: string
   destination: Destination
-  preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
+  preview: CaptureResult | null
+  choice?: IntakeChoice
   editing: Editing
   minimised: boolean
   saving: boolean
@@ -50,8 +52,11 @@ function restore(user: string, key: string) {
     (d.day === undefined || (typeof d.day === 'string' && /^\d{4}-\d\d-\d\d$/.test(d.day) && Number.isFinite(Date.parse(d.day)))) &&
     [d.projectId, d.assigneeId, d.label, d.targetTaskId, d.targetTaskTitle].every(x => x === undefined || typeof x === 'string') &&
     (d.shared === undefined || typeof d.shared === 'boolean')) out.destination = d
+  if (value.choice && ['auto', 'quick', 'check', 'plan'].includes(value.choice)) out.choice = value.choice
   const { preview, editing } = value
-  if (preview && Array.isArray(preview.tasks) && preview.tasks.length && preview.tasks.every(validDraft) &&
+  const waiting = preview?.kind === 'clarify' && typeof preview.question === 'string' && !!preview.question.trim() && validActions(preview.actions)
+  const plan = preview?.mode === 'plan' && (preview.kind === 'plan' || preview.kind === 'answer') && typeof preview.answer === 'string' && !!preview.answer.trim()
+  if (preview && Array.isArray(preview.tasks) && (preview.tasks.length ? preview.tasks.length <= 60 && preview.tasks.every(validDraft) : waiting || plan) &&
     (preview.source === 'ai' || preview.source === 'local') && (!preview.warning || typeof preview.warning === 'string')) {
     out.preview = preview
     out.minimised = value.minimised === true
@@ -87,8 +92,8 @@ export function createReview(text = '', user = '', key?: string) {
       value = { ...value, ...patch }
       if (key && !protectedAccount()) {
         const drafts = readScopes(user)
-        const { text, preview, editing, destination, minimised } = value
-        if (text || preview) drafts[key] = { text, destination, preview, editing, minimised }
+        const { text, preview, editing, destination, minimised, choice } = value
+        if (text || preview) drafts[key] = { text, destination, preview, editing, minimised, choice }
         else delete drafts[key]
         if (Object.keys(drafts).length) writeJSON(storage(user), drafts, 'session')
         else clearReviewStorage(user)

@@ -11,7 +11,10 @@ const tool = (cmd, shape, label, dot = false) => button(cmd, icon(shape), 'icon'
 const space = '<span class="spacer"></span>'
 const mark = '<span class="mark">' + icon('mark') + '</span>'
 const msg = text => '<p class="warning">' + h(text) + '</p>'
-const fresh = () => ({text:'',target:'',label:'',local:false,preview:null,edit:-1,fields:null,picker:'',error:''})
+const fresh = () => ({text:'',target:'',label:'',local:null,preview:null,edit:-1,fields:null,picker:'',error:'',question:'',retry:false})
+// The main web view owns the job (25 s to submit, 130 s to poll, plus
+// delivery/cleanup). Only a lost bridge reply should reach this watchdog.
+const aiWatchdog = 180_000
 let draft = fresh(), host = {}, state, page = 'capture', beforeSettings = 'agenda', recording = false
 let selected = 0, ringing, actionId = 0, pending = null, messageTimer, closeTimer, lastHeight = 0, prefsBusy = false, switching = false, updateProgress = null
 const bridge = (action, data = {}) => {
@@ -19,21 +22,36 @@ const bridge = (action, data = {}) => {
   const request = (alertView ? 'alert-' : 'panel-') + ++actionId
   const session = alertView ? ringing?.session : state?.session
   if (!session) { error('请先回到主窗口登录或解锁。'); return }
+  const ai = action === 'parse' && data.ai === true
+  const slowTimer = ai ? setTimeout(() => {
+    if (pending?.request !== request) return
+    pending.slow = true
+    if (page === 'capture') render()
+  }, 12_000) : null
   const timer = setTimeout(() => {
     if (pending?.request !== request) return
-    pending = null
+    clearPending()
+    if (ai) {
+      draft.retry = true
+      error('未收到最终结果，原文已保留。请打开主窗口检查连接，并核对流星 API 用量后再手动重试。')
+      return
+    }
     if (action === 'save') draft.preview = null
     error(action === 'save' ? '连接中断，请先回到主窗口核对是否已保存。' : '主窗口暂时没有响应，请打开日程后重试。')
-  }, action === 'parse' ? 48000 : 12000)
-  pending = {request,action,timer}
+  }, ai ? aiWatchdog : 12_000)
+  pending = {request,action,timer,ai,slowTimer}
   void invoke('command', { ...data, action, request, session }).catch(e => {
     if (pending?.request !== request) return
     clearPending()
+    if (ai) draft.retry = true
     error(String(e))
   })
 }
 function clearPending() {
-  if (pending) clearTimeout(pending.timer)
+  if (pending) {
+    clearTimeout(pending.timer)
+    if (pending.slowTimer !== null) clearTimeout(pending.slowTimer)
+  }
   pending = null
 }
 function toast(text) {
@@ -55,10 +73,13 @@ function reset() {
 }
 function cancelPreview() {
   if (pending?.action === 'save') return
+  const canceledAI = pending?.ai === true
   if (state) void invoke('command', {action:'cancel',request:'discard',session:state.session}).catch(() => {})
   clearPending()
   draft.preview = null
   draft.error = ''
+  draft.retry = canceledAI
+  draft.question = canceledAI ? '已停止等待，原文已保留。上游可能仍在处理，请核对用量后再重试。' : ''
   draft.edit = -1
   draft.fields = null
   render()
@@ -117,19 +138,21 @@ function suggest() {
 }
 function inputArea() {
   const target = state.targets.find(t=>t.key===draft.target)
-  const ai = state.ai && !draft.local
+  const ai = draft.local === null ? state.ai : !draft.local
   const busy = pending?.action === 'parse'
+  const submit = draft.retry ? '重试' : draft.question ? '继续' : '整理'
   const picker = (id,pic,label,selected)=>button(id,icon(pic,true)+'<span>'+h(label)+'</span>','chip'+(selected?' chosen':''),busy?'disabled':'')
   return '<div class="surface compose"><textarea maxlength="2000" aria-label="一句话安排" id="entry" rows="2" placeholder="明天下午 3 点开组会，提前半小时提醒我" '+
     (busy?'readonly':'')+'>'+h(draft.text)+'</textarea><div id="mentions" class="choices" hidden></div>' + renderChooser() +
     '<div class="bar">' +
       picker('target','person', target?.name || (draft.target?'重新选择':'项目或成员'),!!draft.target) +
       picker('label','tag', draft.label || '分类',!!draft.label) + space +
-      '<div class="mode">' + (ai?icon('star',true):'') + (state.ai ?
-        '<select id="mode" aria-label="整理方式" '+(busy?'disabled':'')+'><option value="ai">AI 整理</option><option value="local" '+(draft.local?'selected':'')+'>本地整理</option></select>' :
+      '<div class="mode">' + (ai?icon('star',true):'') + (state.ai || ai ?
+        '<select id="mode" aria-label="整理方式" '+(busy?'disabled':'')+'><option value="ai" '+(ai?'selected ':'')+(state.ai?'>AI 整理':'disabled>AI 暂不可用')+'</option><option value="local" '+(draft.local?'selected':'')+'>本地整理</option></select>' :
         (state.online?'本地整理':'离线 · 本地')) + '</div>' +
-      (busy ? button('revise','取消整理','step') : button('parse','整理'+icon('arrow',true),'primary',draft.text.trim()?'':'disabled')) +
-    '</div></div>' + (target ? '<div class="footnote">'+h(target.hint+' · '+target.name)+'</div>' :
+      (busy ? button('revise','取消整理','step') : button('parse',submit+icon('arrow',true),'primary',draft.text.trim()?'':'disabled')) +
+    '</div></div>' + (pending?.ai ? '<div class="footnote" role="status">'+(pending.slow?'AI 仍在整理，可先收起浮窗。完成后回来查看，无需重复提交。':'AI 正在整理…')+'</div>' : '') +
+    (target ? '<div class="footnote">'+h(target.hint+' · '+target.name)+'</div>' :
         (!state.online || state.combined ? '<div class="footnote">'+h(!state.online?'离线保存后，联网时自动同步。':'新事项默认保存到「'+state.workspace+'」。')+'</div>' : ''))
 }
 const option = (key, text, current) => '<option value="'+key+'" '+(key===current?'selected':'')+'>'+text+'</option>'
@@ -170,6 +193,7 @@ function review() {
 }
 function compose() {
   return heading(draft.preview?'确认安排':'一句话安排') + (draft.preview ? review() : inputArea()) +
+    (draft.question?'<div class="warning" role="status">'+h(draft.question)+'</div>':'') +
     (draft.error?'<div class="error" role="alert">'+h(draft.error)+'</div>':'')
 }
 function agenda() {
@@ -256,11 +280,16 @@ function render(center=false) {
   fit(center)
 }
 
-function parse() {
+function parse(manual=false) {
   if (pending || !draft.text.trim() || draft.preview || !state) return
+  if (draft.retry && !manual) { toast('请核对上一条请求后，点击「重试」。'); return }
+  draft.local ??= !state.ai
+  if (!draft.local && !state.ai) { error('AI 整理暂不可用，原文已保留。请打开主窗口检查连接，或手动选择本地整理。'); return }
   draft.picker=''
   draft.error=''
-  bridge('parse',{text:draft.text,ai:state.ai && !draft.local,target:draft.target,label:draft.label})
+  draft.question=''
+  draft.retry=false
+  bridge('parse',{text:draft.text,ai:!draft.local,target:draft.target,label:draft.label})
   render()
 }
 function save() {
@@ -303,8 +332,18 @@ function receive(data) {
   }
   if (data.kind==='reply') {
     if (pending?.request!==data.request || data.session!==(alertView?ringing?.session:state?.session)) return
-    const {action}=pending
+    const {action,ai}=pending
     clearPending()
+    if (action==='parse' && (data.resultKind==='clarify' || (data.question && !data.tasks?.length))) {
+      draft.question = data.question || data.error || '请补充要整理的内容。'
+      render(true)
+      return
+    }
+    if (action==='parse' && (data.error || data.resultKind==='error' || !data.ticket || !Array.isArray(data.tasks) || !data.tasks.length || (ai && data.source==='local'))) {
+      draft.retry = ai
+      error(data.error || data.warning || '未收到可确认的安排，已保留原文。请打开主窗口核对。')
+      return
+    }
     if (data.error) { error(data.error); return }
     if (action==='parse') {draft.preview=data;draft.edit=-1;draft.fields=null;render(true)}
     else if (action==='save') {
@@ -366,8 +405,7 @@ function receive(data) {
     if (!prior || prior.session!==state.session || page==='agenda') render()
     else if (page==='capture' && draft.preview && draft.target && prior.targets.some(t=>t.key===draft.target)!==data.targets.some(t=>t.key===draft.target)) render()
     else if (page==='capture' && !draft.preview && (prior.online!==data.online || prior.ai!==data.ai || prior.workspace!==data.workspace)) {
-      if (!draft.text) render()
-      else if (prior.ai!==data.ai) { draft.local=true; render() }
+      if (!draft.text || prior.ai!==data.ai) render()
     }
   } else if (data.kind==='upgrade') {
     host.next=data.version
@@ -417,7 +455,7 @@ async function action(el) {
     case 'choose':
       if (draft.picker==='target' || draft.picker==='label') draft[draft.picker]=el.dataset.value
       draft.picker='';render();return
-    case 'parse':parse();return
+    case 'parse':parse(true);return
     case 'save':save();return
     case 'revise':cancelPreview();return
     case 'edit':
@@ -479,6 +517,7 @@ root.addEventListener('input',e=>{
     const entry=e.target
     clearTimeout(closeTimer)
     draft.text=entry.value
+    if (draft.text.trim()) draft.local ??= !state.ai
     const submit=$('[data-action="parse"]')
     if (submit) submit.disabled=!draft.text.trim()
     entry.style.height='auto';entry.style.height=Math.min(142,entry.scrollHeight+2)+'px'
@@ -492,7 +531,11 @@ root.addEventListener('input',e=>{
 })
 root.addEventListener('compositionend',()=>{selected=0;suggest()})
 root.addEventListener('change',e=>{
-  if (e.target.id==='mode') {draft.local=e.target.value==='local';render()}
+  if (e.target.id==='mode') {
+    draft.local=e.target.value==='local'
+    if (draft.local) {draft.retry=false;draft.error=''}
+    render()
+  }
   if (e.target.name==='reminder') $('[name="minutes"]').disabled=e.target.value==='none'
   if (e.target.name==='date' && !e.target.value) {
     $('[name="time"]').value=''

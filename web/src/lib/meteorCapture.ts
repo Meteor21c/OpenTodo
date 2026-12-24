@@ -120,6 +120,8 @@ export function resolveCaptureReminder(t: CaptureTask): ResolvedCaptureReminder 
 }
 
 export function captureError(t: CaptureTask, writeScope?: CaptureWriteScope): string {
+  if (t.needsAnswer) return '请先回答这条安排的问题。'
+  if (t.durationMinutes !== undefined && (!Number.isInteger(t.durationMinutes) || t.durationMinutes < 1 || t.durationMinutes > 10080)) return '请检查预计时长。'
   if (!t.title.trim()) return '请填写事项名称。'
   if (writeScope?.kind === 'collab' && (!t.projectId || !t.shared)) return '协作入口仅操作共享协作项目，请先为事项选择一个可编辑的共享项目。'
   if (writeScope?.kind === 'project' && t.projectId !== writeScope.projectId) return '当前项目界面仅可向本项目添加事项。'
@@ -225,7 +227,7 @@ async function planCaptureCreates(
     }
     return {
       title: t.title.trim(), description: t.notes.trim(), due,
-      deadline: t.deadline || null,
+      deadline: t.deadline || null, estimate_minutes: t.durationMinutes ?? null,
       ...(isRecurring ? { recurrence: t.recurrence!.trim() } : {}),
       project_id: t.projectId || null, assignee_id: t.assigneeId || null,
       labels: labelIds(t),
@@ -248,7 +250,7 @@ async function planCaptureCreates(
     newTaskMap.set(id, {
       id, title: item.task.title, description: item.task.notes, project_id: item.task.projectId ?? null,
       parent_id: null, priority: 4, due: captureDue(item.task.due, item.task.zone), labels: [],
-      position: 0, created_at: now, completed_at: null, deleted_at: null, estimate_minutes: null,
+      position: 0, created_at: now, completed_at: null, deleted_at: null, estimate_minutes: item.task.durationMinutes ?? null,
       recurrence: item.task.recurrence?.trim() || null, series_id: null, assignee_id: item.task.assigneeId ?? null, section_id: null,
       ical_extra: null, blocked_by: [], schedule_link: '', waiting_for: item.task.waitingFor ?? '', _clock: {},
     } as Task)
@@ -390,6 +392,7 @@ async function planCaptureUpdates(
       if (live.recurrence && !live.series_id && await seriesDateRefusal(live.id, nextDue)) throw new TargetChanged()
       patch.due = nextDue
     }
+    if (t.durationMinutes && t.durationMinutes !== live.estimate_minutes) patch.estimate_minutes = t.durationMinutes
     if (t.deadline && t.deadline !== (live.deadline ?? '')) patch.deadline = t.deadline
     if (t.notes.trim() !== live.description.trim()) patch.description = t.notes.trim()
     if (t.waitingFor !== undefined && t.waitingFor !== (live.waiting_for ?? '')) patch.waiting_for = t.waitingFor.trim().slice(0, 80)

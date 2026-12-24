@@ -66,7 +66,7 @@ export default function CaptureJobPill({
           : isReady
             ? captureJob.mode === 'refine'
               ? smart.bgCaptureRefineReady(captureJob.roundNumber, count)
-              : smart.bgCaptureReady(count)
+              : count ? smart.bgCaptureReady(count) : captureJob.outcome?.result.kind === 'clarify' ? '等你补充' : '规划已就绪'
             : smart.bgCaptureError
 
     return (

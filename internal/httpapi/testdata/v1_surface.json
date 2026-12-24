@@ -2070,6 +2070,11 @@
     ],
     "maps_disabled": [
       "404",
+      "409",
+      "listed"
+    ],
+    "maps_key_required": [
+      "409",
       "listed"
     ],
     "maps_unavailable": [
@@ -2193,6 +2198,10 @@
     ],
     "other_workspace": [
       "409",
+      "listed"
+    ],
+    "outside_forecast": [
+      "422",
       "listed"
     ],
     "own_key_missing": [

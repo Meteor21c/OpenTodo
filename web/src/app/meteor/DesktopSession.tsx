@@ -15,6 +15,7 @@ import { canEditTask } from '../../lib/sharing'
 import { requestSync, useSyncStatus } from '../../lib/sync'
 import type { User } from '../../lib/types'
 import { workspaceLabel } from '../../lib/workspaces'
+import { missingMaterial } from '../../meteor/intake'
 import { parseCapture } from '../../meteor/parse'
 import { showBulkToast } from '../bulk/toastStore'
 import { openTaskPanel } from '../panel'
@@ -102,15 +103,24 @@ function Session({ user, scope, name, combined }: { user: User; scope: string; n
           if (!text || text.length > 2000) return fail('请输入 1 到 2000 字的安排。')
           const target = req.target ? targets.find(t => t.key === req.target) : undefined
           if ((req.target && !target) || (req.label && !options.includes(req.label))) return fail('项目或分类有变化，请重新选择。')
+          // Protocol 1 keeps the editable text on an error reply. Never issue a
+          // save ticket for a question or a failed AI request.
+          const missing = missingMaterial(text)
+          if (missing) return { ...fail(`${missing.question} 图片请在日程主窗口添加。`), resultKind: 'clarify', reason: missing.reason }
           const prefs = capturePrefs(user.id)
-          const useAI = ai && req.ai === true
+          const useAI = req.ai === true
+          if (useAI && !ai) return fail('AI 整理暂不可用，输入已保留。请检查流星 API 连接，或选择本地整理。')
           const suggestions = await parseCapture({
             ...prefs, text, signal, zone, useAI, connection,
             projects: !prefs.autoClassify || req.label ? [] : combined && useAI ? categories : options,
           })
           if (signal.aborted || !await currentScope(scope)) return fail(changed)
-          if (useAI && suggestions.source === 'local') refreshCaptureAccess()
-          if (!suggestions.tasks.length) return fail('还没找到事项，请补充要做的事。')
+          if (suggestions.kind === 'clarify') return { ...fail(suggestions.question || '请补充需要整理的内容。'), resultKind: 'clarify' }
+          if (suggestions.kind === 'error' || (useAI && suggestions.source !== 'ai')) {
+            refreshCaptureAccess()
+            return { ...fail(`${suggestions.warning || 'AI 整理未完成。'} 输入已保留，可选择本地整理。`), resultKind: 'error' }
+          }
+          if (!suggestions.tasks.length) return fail(suggestions.answer || suggestions.followUp || '还没找到事项，请补充要做的事。')
           const ticket = uuid()
           review.current = { ticket, destination: target?.patch ?? {}, zone, count: suggestions.tasks.length }
           return { ...suggestions, ticket, tasks: suggestions.tasks.map(t => ({ ...t, project: req.label || t.project })) }

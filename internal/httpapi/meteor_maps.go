@@ -30,12 +30,13 @@ const defaultAmapBaseURL = "https://restapi.amap.com"
 // personal Amap (高德) Web Service API keys, falling back transparently to the
 // proximity-biased built-in geocoder when unconfigured or unavailable.
 type meteorMapsStore struct {
-	mu       sync.Mutex
-	keys     *settings.SecretsFile
-	wrapping *settings.SecretsFile
-	client   *http.Client
-	limit    *rateLimiter
-	baseURL  string
+	forecasts maps.ForecastCache
+	mu        sync.Mutex
+	keys      *settings.SecretsFile
+	wrapping  *settings.SecretsFile
+	client    *http.Client
+	limit     *rateLimiter
+	baseURL   string
 }
 
 func (s *Server) registerMeteorMaps(mux *routes) {
@@ -61,6 +62,10 @@ func (s *Server) registerMeteorMaps(mux *routes) {
 	mux.handle("GET /api/meteor/maps-key", keyPolicy, s.handleGetMeteorMapsKey)
 	mux.handle("PUT /api/meteor/maps-key", keyPolicy, s.handlePutMeteorMapsKey)
 	mux.handle("DELETE /api/meteor/maps-key", keyPolicy, s.handleDeleteMeteorMapsKey)
+	planning := signedIn.FullTokens().DemoDenied()
+	mux.handle("POST /api/meteor/planning/resolve", planning, s.handleMeteorPlanningResolve)
+	mux.handle("POST /api/meteor/planning/weather", planning, s.handleMeteorWeather)
+	mux.handle("POST /api/meteor/planning/route", planning, s.handleMeteorRoute)
 	mux.handle("GET /api/meteor/places/search", readPolicy, s.handleMeteorPlaceSearch)
 	mux.handle("GET /api/meteor/places/reverse", readPolicy, s.handleMeteorPlaceReverse)
 }

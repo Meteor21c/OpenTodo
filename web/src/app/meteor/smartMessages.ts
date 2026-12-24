@@ -1,7 +1,7 @@
 // Lazy-loaded Chinese copy for Meteor deduplication, cascading reschedule
 // preview and cross-day tracking so the main entry chunk stays lean.
-export const shareCandidates = 'AI 整理时附带最多 5 条本地候选事项'
-export const shareCandidatesHint = '仅在开启 AI 整理且非加密账号时，将本地筛出的最多 5 条未完成事项摘要（标题、日期、分类、简短备注，不含成员与内部 ID）附带给已配置模型，以更准确判断重复、更新或关联。加密账号与离线设备始终仅在本机处理。'
+export const shareCandidates = '允许 AI 参考相关日程'
+export const shareCandidatesHint = '快速录入不发送已有日程。智能核对最多发送 5 条候选，综合规划最多 12 条。关闭后不发送候选、个人项目或常用地点，也不会自动查询天气与路线。'
 export const shareCandidatesEncrypted = '端到端加密账号始终仅在本机查重与整理，不会发送任何候选事项。'
 export const supplementing = (title: string) => '正在补充 · ' + title
 export const supplementAction = '补充事项'

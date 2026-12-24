@@ -205,6 +205,8 @@ function matchRegionsInText(text: string): RegionEntry[] {
 }
 
 export interface InferredLocationContext {
+  /** Keep draft location resolution local while sharing is restricted. */
+  disableRemote?: boolean
   recentCities: string[]
   recentCity?: string
   recentCoords?: Geo
@@ -360,38 +362,41 @@ export function inferLocationContext(
 const NON_VENUE_WORDS = /^(?:线上|腾讯会议|视频会议|钉钉|飞书|微信|电话|网上|家里|家中|手机上|电脑上|群里|邮箱|邮件|待定|这里|那里|哪儿|哪里|今天|明天|后天|上午|下午|晚上|中午|早上|周末|下周|本周)/
 const VENUE_PATTERNS: readonly RegExp[] = [
   /地点(?:是|在|为)?[：:\s]*([\u4e00-\u9fa5A-Za-z0-9·\-（）()]{2,24})/,
-  /(?:在|去|到|前往|赴)\s*([\u4e00-\u9fa5A-Za-z0-9·\-（）()]{2,24}?)(?=(?:开会|开组会|组会|上课|听课|见|找|接|送|取|拿|吃|喝|买|办|坐|乘|汇合|集合|碰头|面试|答辩|汇报|报到|体检|看牙|洗牙|看病|锻炼|游泳|健身|跑步|自习|学习|出差|旅游|玩|逛|住|签到|打卡|讨论|参加|出席|[，,。；;！!？?\s]|$))/,
+  /(?:在|去|到(?:了)?|前往|赴)\s*([\u4e00-\u9fa5A-Za-z0-9·\-（）()]{2,24}?)(?=(?:开会|开组会|组会|上课|听课|见|找|接|送|取|拿|吃|喝|买|办|坐|乘|汇合|集合|碰头|面试|答辩|汇报|报到|体检|看牙|洗牙|看病|锻炼|游泳|健身|跑步|自习|学习|出差|旅游|玩|逛|住|签到|打卡|讨论|参加|出席|[，,。；;！!？?\s]|$))/,
 ]
 const VENUE_SUFFIX = /(?:广场|车站|东站|西站|南站|北站|高铁站|地铁站|机场|航站楼|大学|学院|校区|医院|诊所|大厦|中心|园区|科技园|公园|酒店|宾馆|餐厅|饭店|食堂|咖啡|茶馆|图书馆|体育馆|游泳馆|博物馆|商场|步行街|礼堂|报告厅|会议室|实验室|[路街巷号楼栋区市省馆店站院园场港湾城])$/
 const ACTION_ONLY = /^(?:看病|看牙|洗牙|体检|开会|上课|吃饭|游泳|跑步|健身|买菜|取件|取快递|拿快递|报销|休息|睡觉|上班|出差|学习|自习|工作|面试|答辩|汇报|实验室|会议室|办公室|教室|自习室|机房|宿舍|寝室|报告厅|礼堂|食堂|餐厅|健身房|游泳馆|图书馆|医院|公司|学校|单位)$/
+
+// 「调到周三第 4 节」 and 「改到图书馆」 share the same preposition.
+// Reject time expressions before considering suffixes and keep looking for a
+// real venue later in the same sentence.
+const TIME_TARGET = /^(?:了)?(?:(?:下下|下|本|这|上)?个?(?:周|星期|礼拜)[一二三四五六日天末1-7]|第?[0-9零〇一二两三四五六七八九十百]+(?:至|到|[-~])?[0-9零〇一二两三四五六七八九十百]*(?:节|堂|课时|点|时|分|号(?!楼|院|门|线|馆|站|厅|区)|日|月|年|周|天)|[0-9]{4}-[0-9]{2}-[0-9]{2}|后天|大后天|早晨|明早|今晚|明晚)/
+const SPECIFIC_DESTINATION = /^(?:学校|公司|图书馆|医院|办公室|会议室|教室|实验室|自习室|报告厅|礼堂|食堂|宿舍)$/
 
 export function extractLocalLocation(rawText: string, savedPlaces: readonly string[] = []): { location: string; locationHint?: string } | null {
   const s = rawText.trim()
   if (!s) return null
 
   for (const placeName of [...savedPlaces].sort((a, b) => b.length - a.length)) {
-    if (placeName.length >= 2 && s.includes(placeName)) {
+    if (placeName.length >= 2 && s.includes(placeName) && !TIME_TARGET.test(placeName)) {
       const regions = matchRegionsInText(s)
       return { location: placeName, ...(regions[0] ? { locationHint: regions[0].city } : {}) }
     }
   }
 
   for (const re of VENUE_PATTERNS) {
-    const m = re.exec(s)
-    if (!m?.[1]) continue
-    let candidate = m[1].trim().replace(/(?:里|内|那边|附近|旁边)$/, '')
-    if (candidate.length < 2 || NON_VENUE_WORDS.test(candidate) || ACTION_ONLY.test(candidate)) continue
-    // Strip trailing action verbs if captured without delimiter (e.g. "去武汉大学开会" already split, "去光谷吃饭")
-    candidate = candidate.replace(/(?:吃饭|吃晚饭|吃午饭|喝咖啡|散步|逛街)$/, '')
-    if (candidate.length < 2 || NON_VENUE_WORDS.test(candidate) || ACTION_ONLY.test(candidate)) continue
-    // Require either explicit "地点：" prefix, known region, or plausible place noun/length
-    const isExplicit = s.includes('地点')
-    const regions = matchRegionsInText(candidate)
-    if (!isExplicit && !regions.length && !VENUE_SUFFIX.test(candidate) && candidate.length < 3) continue
-    const hintRegion = regions[0] ?? matchRegionsInText(s)[0]
-    return {
-      location: candidate,
-      ...(hintRegion ? { locationHint: hintRegion.isDistrict ? `${hintRegion.city}${hintRegion.key}` : hintRegion.city } : {}),
+    for (const m of s.matchAll(new RegExp(re, 'g'))) {
+      const candidate = m[1].trim().replace(/(?:里|内|那边|附近|旁边)$/, '').replace(/(?:吃饭|吃晚饭|吃午饭|喝咖啡|散步|逛街)$/, '')
+      if (candidate.length < 2 || NON_VENUE_WORDS.test(candidate) || TIME_TARGET.test(candidate)) continue
+      const explicit = m[0].startsWith('地点') || (SPECIFIC_DESTINATION.test(candidate) && m[0].startsWith('到'))
+      if (!explicit && ACTION_ONLY.test(candidate)) continue
+      const regions = matchRegionsInText(candidate)
+      if (!explicit && !regions.length && !VENUE_SUFFIX.test(candidate) && candidate.length < 3) continue
+      const hintRegion = regions[0] ?? matchRegionsInText(s)[0]
+      return {
+        location: candidate,
+        ...(hintRegion ? { locationHint: hintRegion.isDistrict ? `${hintRegion.city}${hintRegion.key}` : hintRegion.city } : {}),
+      }
     }
   }
   return null

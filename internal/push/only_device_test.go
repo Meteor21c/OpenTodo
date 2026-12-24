@@ -20,7 +20,7 @@ func TestWebPushOnlyDeviceStrictFiltering(t *testing.T) {
 	ctx := context.Background()
 
 	var (
-		onDueMu sync.Mutex
+		onDueMu  sync.Mutex
 		onDueIDs []string
 	)
 	s := New(e.db, e.sync, e.dir, Options{
@@ -124,7 +124,7 @@ func TestRepeatWebPushOnlyDeviceStrictFiltering(t *testing.T) {
 	e.apply(t, "u1", map[string]map[string]any{
 		"task:course": {
 			"title": "数据结构课", "recurrence": "every day",
-			"due": map[string]string{"date": "2026-12-01", "time": "09:00"},
+			"due":          map[string]string{"date": "2026-12-01", "time": "09:00"},
 			"completed_at": nil, "deleted_at": nil,
 		},
 		"reminder:r-course": {

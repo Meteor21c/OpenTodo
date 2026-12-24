@@ -91,16 +91,18 @@ describe('Chinese capture', () => {
     expect((await parse('五分钟后提醒我喝水', { zone })).tasks[0]).toMatchObject({ zone, due: '2026-03-08T03:03' })
   })
 
-  it('sends only explicit capture data and uses local rules on a provider failure', async () => {
+  it('sends only explicit capture data and keeps an explicit provider failure without inventing a local result', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response('{"error":{"code":"assistant_disabled","message":"off"}}', { status: 409 }))
     vi.stubGlobal('fetch', fetch)
     const result = await parse('明天下午三点开会', { useAI: true, autoClassify: false, projects: ['私密标签'] })
-    expect(result.source).toBe('local')
-    expect(result.warning).toContain('本地')
-    expect(result.tasks[0].due).toBe('2026-12-17T15:00')
+    expect(result).toMatchObject({ source: 'ai', kind: 'error', tasks: [] })
+    expect(result.warning).toContain('未配置')
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch.mock.calls[0][0]).toBe('/api/meteor/parse/jobs')
-    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ text: '明天下午三点开会', projects: [], autoClassify: false, defaultMinutes: 10, defaultUrgent: false, consent: true })
+    const body = JSON.parse(fetch.mock.calls[0][1].body)
+    expect(body).toMatchObject({ text: '明天下午三点开会', mode: 'quick', consent: true, resultVersion: 2 })
+    expect(body.projects).toBeUndefined()
+    expect(body.defaultMinutes).toBeUndefined()
   })
 
   it('never posts encrypted content or candidates, even on a stale selection', async () => {

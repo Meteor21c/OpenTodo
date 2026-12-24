@@ -89,6 +89,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
   unauthorized_remote: msg('The calendar server refused the username or the app password.'),
   maps_disabled: msg('Maps are turned off on this server.'),
   maps_unavailable: msg('The map provider did not answer. Try again later.'),
+  maps_key_required: msg('Set up your personal map service first.'),
+  outside_forecast: msg('Check the weather closer to this date.'),
   connection_disabled: msg('This connection is disabled. Enable it first.'),
   connection_required: msg('Connect your Meteor API account first.'),
   connection_rejected: msg('Check your Meteor API connection and try again.'),

@@ -1,9 +1,7 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,9 +19,14 @@ import (
 )
 
 // Meteor capture only produces reviewed drafts. No tools, credentials or full
-// calendar data pass through to the model; callers may optionally include at
-// most five sanitized local candidate summaries for relation hints.
+// calendar data pass through to the model. Only opted-in, short summaries
+// may accompany a check (five) or a plan (twelve).
 type meteorParser struct {
+	clock                func() time.Time
+	check                func(context.Context) error
+	diag                 *meteorDiagnostics
+	groupID              int64
+	verified             []meteorCapability
 	endpoint, model, key string
 	client               *http.Client
 	limit                *rateLimiter
@@ -31,14 +34,19 @@ type meteorParser struct {
 }
 
 type meteorCandidate struct {
-	Ref       string `json:"ref"`
-	Title     string `json:"title"`
-	Due       string `json:"due,omitempty"`
-	Deadline  string `json:"deadline,omitempty"`
-	Category  string `json:"category,omitempty"`
-	Notes     string `json:"notes,omitempty"`
-	Recurring bool   `json:"recurring,omitempty"`
-	ReadOnly  bool   `json:"readOnly,omitempty"`
+	FixedDate       bool     `json:"fixedDate,omitempty"`
+	DurationMinutes int      `json:"durationMinutes,omitempty"`
+	Priority        int      `json:"priority,omitempty"`
+	BlockedByRefs   []string `json:"blockedByRefs,omitempty"`
+	Location        string   `json:"location,omitempty"`
+	Ref             string   `json:"ref"`
+	Title           string   `json:"title"`
+	Due             string   `json:"due,omitempty"`
+	Deadline        string   `json:"deadline,omitempty"`
+	Category        string   `json:"category,omitempty"`
+	Notes           string   `json:"notes,omitempty"`
+	Recurring       bool     `json:"recurring,omitempty"`
+	ReadOnly        bool     `json:"readOnly,omitempty"`
 }
 
 type meteorLocationContext struct {
@@ -48,6 +56,7 @@ type meteorLocationContext struct {
 }
 
 type meteorDraftSummary struct {
+	DurationMinutes int    `json:"durationMinutes,omitempty"`
 	Title           string `json:"title"`
 	Due             string `json:"due,omitempty"`
 	Deadline        string `json:"deadline,omitempty"`
@@ -65,17 +74,18 @@ type meteorTurn struct {
 }
 
 type meteorInput struct {
+	meteorControls
 	Connection       string                 `json:"connection,omitempty"`
 	Text             string                 `json:"text"`
 	Images           []assistant.Image      `json:"images,omitempty"`
-	Projects         []string               `json:"projects"`
+	Projects         []string               `json:"projects,omitempty"`
 	PersonalProjects []string               `json:"personalProjects,omitempty"`
-	AutoClassify     bool                   `json:"autoClassify"`
+	AutoClassify     bool                   `json:"autoClassify,omitempty"`
 	AutoLocation     bool                   `json:"autoLocation,omitempty"`
 	LocationContext  *meteorLocationContext `json:"locationContext,omitempty"`
-	DefaultMinutes   *int                   `json:"defaultMinutes"`
-	DefaultUrgent    bool                   `json:"defaultUrgent"`
-	Consent          bool                   `json:"consent"`
+	DefaultMinutes   *int                   `json:"defaultMinutes,omitempty"`
+	DefaultUrgent    bool                   `json:"defaultUrgent,omitempty"`
+	Consent          bool                   `json:"consent,omitempty"`
 	Zone             string                 `json:"zone,omitempty"`
 	SelectedDay      string                 `json:"selectedDay,omitempty"`
 	Candidates       []meteorCandidate      `json:"candidates,omitempty"`
@@ -91,6 +101,7 @@ type meteorRelative struct {
 }
 
 type meteorTask struct {
+	DurationMinutes int             `json:"durationMinutes,omitempty"`
 	Title           string          `json:"title"`
 	Notes           string          `json:"notes"`
 	Project         string          `json:"project"`
@@ -114,14 +125,23 @@ type meteorTask struct {
 }
 
 type meteorDrafts struct {
-	Tasks        []meteorTask `json:"tasks"`
-	FollowUp     string       `json:"followUp,omitempty"`
-	QuickReplies []string     `json:"quickReplies,omitempty"`
-	Summary      string       `json:"summary,omitempty"`
+	Kind            string             `json:"kind,omitempty"`
+	Question        string             `json:"question,omitempty"`
+	Reason          string             `json:"reason,omitempty"`
+	Actions         []string           `json:"actions,omitempty"`
+	Answer          string             `json:"answer,omitempty"`
+	RequiredIndices []int              `json:"requiredIndices,omitempty"`
+	Warning         string             `json:"warning,omitempty"`
+	Effort          string             `json:"effort,omitempty"`
+	Diagnostics     *meteorDiagnostics `json:"diagnostics,omitempty"`
+	Tasks           []meteorTask       `json:"tasks"`
+	FollowUp        string             `json:"followUp,omitempty"`
+	QuickReplies    []string           `json:"quickReplies,omitempty"`
+	Summary         string             `json:"summary,omitempty"`
 }
 
 func (s *Server) registerMeteor(mux *routes) {
-	p := &meteorParser{client: egress.NewClient(&egress.Dialer{}, 110*time.Second), busy: make(chan struct{}, 1)}
+	p := &meteorParser{verified: meteorCapabilities(), client: egress.NewClient(&egress.Dialer{}, 110*time.Second), busy: make(chan struct{}, 1)}
 	if s.demo == nil && s.set.Hosted == nil && p.configure() {
 		p.limit = s.limit("meteor.parse", 60, time.Hour)
 	}
@@ -199,12 +219,9 @@ func (p *meteorParser) configure() bool {
 }
 
 type meteorPreparedParse struct {
-	uid          string
-	parser       *meteorParser
-	in           meteorInput
-	personal     bool
-	connectionID string
-	release      func()
+	uid   string
+	grant *meteorGrant
+	in    meteorInput
 }
 
 func (s *Server) prepareMeteorParse(w http.ResponseWriter, r *http.Request) (*meteorPreparedParse, bool) {
@@ -279,6 +296,11 @@ func (s *Server) prepareMeteorParse(w http.ResponseWriter, r *http.Request) (*me
 	}
 	in.Text = strings.TrimSpace(in.Text)
 	in.Instruction = strings.TrimSpace(in.Instruction)
+	if !in.meteorControls.valid() {
+		writeError(w, http.StatusBadRequest, "invalid_input", "invalid capture mode or operation id")
+		return nil, false
+	}
+	in.restrict()
 	if !in.AutoClassify {
 		in.Projects = nil
 	}
@@ -288,57 +310,17 @@ func (s *Server) prepareMeteorParse(w http.ResponseWriter, r *http.Request) (*me
 		slices.ContainsFunc(in.Projects, func(name string) bool { return !meteorString(name, 48) }) ||
 		slices.ContainsFunc(in.PersonalProjects, func(name string) bool { return !meteorString(name, 64) }) ||
 		!validateMeteorLocationContext(in.LocationContext) ||
-		!validateMeteorCandidates(in.Candidates) ||
+		!validateMeteorCandidates(in.Candidates, in.limit()) ||
 		!validateMeteorRefinement(in.CurrentDrafts, in.History, in.Instruction) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "check your text, category names, candidates and reminder settings")
 		return nil, false
 	}
-	var release func()
-	var connID string
-	if g != nil {
-		rel, err := s.assistant.Acquire(uid)
-		if err != nil {
-			writeError(w, 503, "assistant_busy", "another request is in progress")
-			return nil, false
-		}
-		release = rel
-		connID = g.ID
-		p = &meteorParser{endpoint: s.meteorLinks.provider.issuer + "/v1/chat/completions", model: g.Model, key: g.Token, client: s.meteorClient(uid, g), limit: s.meteorLinks.parseLimit}
-	} else {
-		select {
-		case p.busy <- struct{}{}:
-			release = func() { <-p.busy }
-		default:
-			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another capture is in progress")
-			return nil, false
-		}
-	}
-	if !p.limit.allow(uid) {
-		release()
-		refuseLimited(w, p.limit, uid, "too many capture requests")
-		return nil, false
-	}
-	return &meteorPreparedParse{uid: uid, parser: p, in: in, personal: g != nil, connectionID: connID, release: release}, true
+	return &meteorPreparedParse{uid: uid, grant: g, in: in}, true
 }
 
 func (s *Server) handleMeteor(w http.ResponseWriter, r *http.Request) {
 	liftMeteorWriteDeadline(w)
-	prep, ok := s.prepareMeteorParse(w, r)
-	if !ok {
-		return
-	}
-	defer prep.release()
-	drafts, err := prep.parser.parse(r.Context(), prep.in, s.now())
-	if err != nil {
-		// Provider bodies, errors, prompts and headers may contain private data.
-		// Log only a desensitized error category for operational diagnostics.
-		if s.log != nil {
-			s.log.Warn("meteor capture failed", "reason", meteorErrorCategory(err), "has_images", len(prep.in.Images) > 0, "refine", prep.in.Instruction != "")
-		}
-		writeMeteorError(w, err, prep.personal, "could not generate suggestions")
-		return
-	}
-	writeJSON(w, http.StatusOK, drafts)
+	s.submitMeteorParse(w, r, false)
 }
 
 func meteorString(s string, maxLen int) bool {
@@ -371,13 +353,13 @@ func validateMeteorLocationContext(ctx *meteorLocationContext) bool {
 	return !slices.ContainsFunc(ctx.SavedPlaces, func(s string) bool { return !meteorString(s, 80) })
 }
 
-func validateMeteorCandidates(list []meteorCandidate) bool {
-	if len(list) > 5 {
+func validateMeteorCandidates(list []meteorCandidate, limit int) bool {
+	if len(list) > limit {
 		return false
 	}
 	seen := make(map[string]bool, len(list))
 	for _, c := range list {
-		if len(c.Ref) != 2 || c.Ref[0] != 'c' || c.Ref[1] < '1' || c.Ref[1] > '5' || seen[c.Ref] {
+		if !meteorCandidateRef(c.Ref, limit) || seen[c.Ref] || !validMeteorPlanFields(c.DurationMinutes, c.Priority, c.BlockedByRefs) || utf8.RuneCountInString(c.Location) > 120 {
 			return false
 		}
 		seen[c.Ref] = true
@@ -403,7 +385,7 @@ func validateMeteorRefinement(drafts []meteorDraftSummary, history []meteorTurn,
 	for _, d := range drafts {
 		if !meteorString(d.Title, 400) || utf8.RuneCountInString(d.Notes) > 2000 ||
 			utf8.RuneCountInString(d.Project) > 48 || utf8.RuneCountInString(d.Recurrence) > 120 ||
-			!meteorDueValid(d.Due) || !meteorLead(d.ReminderMinutes) {
+			!meteorDueValid(d.Due) || !meteorLead(d.ReminderMinutes) || !validMeteorDuration(d.DurationMinutes) {
 			return false
 		}
 		if d.Deadline != "" {
@@ -457,6 +439,8 @@ reminderMinutes 是提前分钟数，提前半小时为 30，当时提醒为 0�
 若输入含 currentDrafts 和 instruction，表示用户正在对上一轮结果做多轮微调：请以 currentDrafts 为当前基线，结合原文、图片和 history，严格按 instruction 增删改对应事项，保留未要求改动的事项，输出完整的最新 tasks 数组，并在顶层附加可选 summary（不超过 40 字中文，简述本轮修改内容）。`
 
 var (
+	errMeteorTruncated         = errors.New("capture output incomplete")
+	errMeteorRefusal           = errors.New("capture declined")
 	errMeteor                  = errors.New("invalid capture response")
 	errMeteorAuthorization     = errors.New("capture authorization rejected")
 	errMeteorForbidden         = errors.New("capture access denied")
@@ -470,6 +454,10 @@ var (
 
 func meteorErrorCategory(err error) string {
 	switch {
+	case errors.Is(err, errMeteorTruncated):
+		return "output_truncated"
+	case errors.Is(err, errMeteorRefusal):
+		return "refused"
 	case errors.Is(err, errMeteorAuthorization):
 		return "auth_rejected"
 	case errors.Is(err, errMeteorImagesUnsupported):
@@ -584,11 +572,10 @@ func stripMeteorThinkAndFence(raw string) string {
 		}
 		break
 	}
-	if strings.HasPrefix(s, "```") {
-		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
-			s = s[nl+1:]
-		} else {
-			s = strings.TrimPrefix(s, "```")
+	if content, ok := strings.CutPrefix(s, "```"); ok {
+		s = content
+		if _, rest, found := strings.Cut(content, "\n"); found {
+			s = rest
 		}
 		if idx := strings.LastIndex(s, "```"); idx >= 0 {
 			s = s[:idx]
@@ -709,115 +696,6 @@ func normalizeMeteorDeadline(raw string) (string, bool) {
 	return "", false
 }
 
-func (p *meteorParser) callModel(ctx context.Context, messages []map[string]any, maxTokens int, hasImages bool) (string, error) {
-	raw, err := json.Marshal(map[string]any{
-		"model":      p.model,
-		"messages":   messages,
-		"max_tokens": maxTokens,
-		"stream":     false,
-	})
-	if err != nil {
-		return "", errMeteor
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, bytes.NewReader(raw))
-	if err != nil {
-		return "", errMeteor
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.key)
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized:
-		return "", errMeteorAuthorization
-	case http.StatusForbidden:
-		return "", errMeteorForbidden
-	case http.StatusTooManyRequests:
-		return "", errMeteorLimited
-	default:
-		if hasImages {
-			errBody, _ := readLimited(resp.Body, 8192)
-			if meteorImageRefusal(resp.StatusCode, errBody) {
-				return "", errMeteorImagesUnsupported
-			}
-		}
-		return "", errMeteor
-	}
-	body, err := readLimited(resp.Body, 512<<10)
-	if err != nil {
-		return "", err
-	}
-	var result struct {
-		Choices []struct {
-			Message struct{ Content string }
-		}
-	}
-	if json.Unmarshal(body, &result) != nil || len(result.Choices) == 0 {
-		return "", errMeteorJSONInvalid
-	}
-	return strings.TrimSpace(result.Choices[0].Message.Content), nil
-}
-
-func decodeAndSanitizeMeteorDrafts(content string, in meteorInput, candMap map[string]meteorCandidate, secretKey string, allowPartial bool) (meteorDrafts, string, error) {
-	var empty meteorDrafts
-	cleaned := stripMeteorThinkAndFence(content)
-	var drafts meteorDrafts
-	if err := json.Unmarshal([]byte(cleaned), &drafts); err != nil {
-		obj, ok := extractOuterJSONObject(cleaned)
-		if !ok || json.Unmarshal([]byte(obj), &drafts) != nil {
-			return empty, "输出不是合法的 JSON 对象，请仅输出 {\"tasks\":[...]}，不要附加说明文字或截断内容。", errMeteorJSONInvalid
-		}
-	}
-	if len(drafts.Tasks) == 0 || len(drafts.Tasks) > 60 {
-		return empty, "tasks 数组不能为空且最多 60 条，请重新输出合法的 tasks 列表。", errMeteorEmptyTasks
-	}
-	kept := make([]meteorTask, 0, len(drafts.Tasks))
-	var firstReason string
-	for i := range drafts.Tasks {
-		task := drafts.Tasks[i]
-		if ok, reason := sanitizeMeteorDraftTask(&task, i, len(drafts.Tasks), in, candMap); ok {
-			kept = append(kept, task)
-		} else if firstReason == "" {
-			firstReason = fmt.Sprintf("第 %d 条事项格式有误（%s）", i+1, reason)
-		}
-	}
-	if firstReason != "" && (!allowPartial || len(kept) == 0) {
-		return empty, firstReason + "，请修正后仅输出合法 JSON。", errMeteorValidationFailed
-	}
-	drafts.Tasks = kept
-	drafts.FollowUp = trimRunes(drafts.FollowUp, 220)
-	drafts.Summary = trimRunes(drafts.Summary, 140)
-	if drafts.FollowUp == "" {
-		drafts.QuickReplies = nil
-	} else if len(drafts.QuickReplies) > 0 {
-		seen := make(map[string]bool, len(drafts.QuickReplies))
-		replies := make([]string, 0, min(len(drafts.QuickReplies), 4))
-		for _, q := range drafts.QuickReplies {
-			q = trimRunes(q, 32)
-			if q == "" || seen[q] {
-				continue
-			}
-			seen[q] = true
-			replies = append(replies, q)
-			if len(replies) >= 4 {
-				break
-			}
-		}
-		drafts.QuickReplies = replies
-	}
-	// Even a misconfigured gateway that echoes credentials cannot place them
-	// in a draft. Check after decoding any JSON escapes.
-	clean, _ := json.Marshal(drafts)
-	if secretKey != "" && bytes.Contains(clean, []byte(secretKey)) {
-		return empty, "", errMeteorSecretLeak
-	}
-	return drafts, "", nil
-}
-
 func canAttemptSilentRepair(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return false
@@ -828,75 +706,6 @@ func canAttemptSilentRepair(ctx context.Context) bool {
 	return true
 }
 
-func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time) (meteorDrafts, error) {
-	var empty meteorDrafts
-	zone, err := time.LoadLocation(in.Zone)
-	if err != nil {
-		return empty, errMeteor
-	}
-	local := now.In(zone)
-	days := make([]string, 14)
-	for i := range days {
-		day := local.AddDate(0, 0, i)
-		days[i] = day.Format(time.DateOnly) + "周" + string([]rune("日一二三四五六")[day.Weekday()])
-	}
-	imgs := in.Images
-	inForPrompt := in
-	inForPrompt.Images = nil
-	if inForPrompt.Text == "" && len(imgs) > 0 {
-		inForPrompt.Text = "请识别图片中的课表或日程并整理为待办事项"
-	}
-	user, _ := json.Marshal(inForPrompt)
-	maxTokens := 3000
-	if len(imgs) > 0 || len(in.CurrentDrafts) > 0 {
-		maxTokens = 8192
-	}
-	messages := []map[string]any{
-		{"role": "system", "content": fmt.Sprintf("%s\n当前时区 %s，当地时间 %s。日历 %s", meteorPrompt, in.Zone, local.Format("2006-01-02 15:04"), strings.Join(days, " "))},
-		buildMeteorUserMessage(string(user), imgs),
-	}
-	candMap := make(map[string]meteorCandidate, len(in.Candidates))
-	for _, c := range in.Candidates {
-		candMap[c.Ref] = c
-	}
-
-	content, err := p.callModel(ctx, messages, maxTokens, len(imgs) > 0)
-	if err != nil {
-		return empty, err
-	}
-	drafts, repairHint, err := decodeAndSanitizeMeteorDrafts(content, in, candMap, p.key, false)
-	if err == nil {
-		return drafts, nil
-	}
-	if errors.Is(err, errMeteorSecretLeak) || !canAttemptSilentRepair(ctx) {
-		return empty, err
-	}
-
-	// Silent 1-round server-side self-repair retry: feed exact parse/validation error
-	// back to the model without exposing internal failures to the user.
-	snippet := trimRunes(content, 3000)
-	repairMsgs := append(append([]map[string]any{}, messages...),
-		map[string]any{"role": "assistant", "content": snippet},
-		map[string]any{"role": "user", "content": "上一轮输出校验未通过：" + repairHint + " 请仅输出完整合法的 JSON 对象 {\"tasks\":[...]}，确保日期合法（YYYY-MM-DD 或 YYYY-MM-DDTHH:mm）且 reminderMinutes 为非负整数或 null。"},
-	)
-	content2, err2 := p.callModel(ctx, repairMsgs, maxTokens, len(imgs) > 0)
-	if err2 != nil {
-		// Fall back to partial salvage from round 1 if some tasks were valid and round 2 errored.
-		if salvaged, _, serr := decodeAndSanitizeMeteorDrafts(content, in, candMap, p.key, true); serr == nil {
-			return salvaged, nil
-		}
-		return empty, err
-	}
-	drafts2, _, err2 := decodeAndSanitizeMeteorDrafts(content2, in, candMap, p.key, true)
-	if err2 != nil {
-		if salvaged, _, serr := decodeAndSanitizeMeteorDrafts(content, in, candMap, p.key, true); serr == nil {
-			return salvaged, nil
-		}
-		return empty, err2
-	}
-	return drafts2, nil
-}
-
 func sanitizeMeteorDraftTask(t *meteorTask, idx, total int, in meteorInput, candMap map[string]meteorCandidate) (bool, string) {
 	t.Title = strings.TrimSpace(t.Title)
 	if !meteorString(t.Title, 400) {
@@ -904,6 +713,9 @@ func sanitizeMeteorDraftTask(t *meteorTask, idx, total int, in meteorInput, cand
 	}
 	if utf8.RuneCountInString(t.Notes) > 2000 {
 		t.Notes = trimRunes(t.Notes, 2000)
+	}
+	if !validMeteorDuration(t.DurationMinutes) {
+		return false, "时长无效"
 	}
 	if !meteorLead(t.ReminderMinutes) {
 		return false, "reminderMinutes 必须为 0–525600 的整数或 null"

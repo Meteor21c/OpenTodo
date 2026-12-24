@@ -13,6 +13,8 @@ order: 78
 
 Walking back from a meeting or standing at a whiteboard, capture the whole list at once. The [assistant](assistant.md)'s **Turn this into tasks** skill reads what you said or photographed and proposes the tasks in one batch: one task per action, in your words, with a project, label, date, priority or estimate only where the material says so. An item that is already one of your open tasks becomes a change to it ("already in your tasks") instead of a duplicate. It never trashes a task.
 
+Using **AI 整理** in the [Meteor distribution](self-hosting/meteor.md#smart-capture)? If you forgot the timetable, keep your original instructions and attach the image, paste the times or select an existing entry. Review the proposed changes before saving.
+
 ## Speak
 
 With voice capture on for this device (**Settings → Capture → Voice capture**), the message box has a microphone. Select it and talk: the text appears in the box as it is recognised, with **Listening 1:24 / 5:00** and **Stop** above it. Listening stops when you select the microphone or **Stop**, press <kbd>Esc</kbd>, stay silent for 8 seconds, or after 5 minutes. The text stays in the box and you can edit it; **nothing is sent until you send it**. Words are kept as you said them, not turned into `#project` or `p1`.

@@ -9,6 +9,9 @@ import type { User } from '../../lib/types'
 
 const changes = createSignal()
 const accessChanges = createSignal()
+export function needsAccessRefresh(reason?: string) {
+  return !!reason && ['connection_rejected', 'connection_required', 'provider_changed', 'assistant_disabled', 'provider_forbidden'].includes(reason)
+}
 export function refreshCaptureAccess() {
   accessChanges.notify()
 }
@@ -74,7 +77,7 @@ export function useCaptureAccess(user: Pick<User, 'id' | 'role'>) {
     }
   }, [eligible, account])
   const label = access === 'ready' ? choice === 'ai' ? '已启用 AI' : 'AI 可用 · 未启用' : labels[access]
-  const privacy = available ? '启用后，提交时会将本段文字、启用的分类名称、所选日期、时区和提醒偏好发送给已配置的模型。本地整理无需联网。' :
+  const privacy = available ? '提交时发送本次文字、所附图片与日期时区。核对和规划按设置参考相关日程。综合规划可用地点查询天气和路线。本地整理无需联网。' :
     encrypted ? '加密账号仅在本机整理。' : !online ? '设备已离线，仍可在本机整理。' :
     access === 'loading' ? label : label + '。仍可在本机整理。'
   return { access, available, choice, choose, label, privacy, connection }

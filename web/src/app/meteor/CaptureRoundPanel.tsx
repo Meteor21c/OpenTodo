@@ -1,17 +1,17 @@
 // Multi-round AI refinement panel, round comparison bar, and duplicate batch
 // controls inside Meteor Capture review (meteor-capture-multiround-and-polish).
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { PreparedPhoto } from '../../lib/assistantImages'
 import { composing } from '../../lib/composeKey'
 import type { ReviewedDraft } from '../../lib/meteorMatch'
-import type { CaptureTask } from '../../meteor/parse'
+import type { CaptureResult, CaptureTask } from '../../meteor/parse'
 import { Icon } from '../../ui'
 import * as words from './messages'
 import * as smart from './smartMessages'
 
 export const MAX_CAPTURE_ROUNDS = 8
 
-export interface CaptureRound {
+export interface CaptureRound extends CaptureResult {
   round: number
   instruction?: string
   summary?: string
@@ -82,6 +82,7 @@ export function CaptureRefineTop({
   onDiscard: () => void
 }) {
   const [draft, setDraft] = useState('')
+  useEffect(() => { setDraft('') }, [activeRound.round])
   const status = <span role="status">{source === 'ai' ? words.aiComplete : words.localComplete}</span>
   const photoBadge = photos.length > 0 ? smart.attachedPhotosCount(photos.length) : ''
   const atLimit = roundsCount >= MAX_CAPTURE_ROUNDS
@@ -89,7 +90,7 @@ export function CaptureRefineTop({
   function submit(value = draft) {
     const clean = value.trim()
     if (!clean || busy || refining || atLimit) return
-    setDraft('')
+    setDraft(clean)
     onRefine(clean)
   }
 

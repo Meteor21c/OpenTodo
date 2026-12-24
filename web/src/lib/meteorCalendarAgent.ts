@@ -3,8 +3,6 @@
 // rollback that automatically invalidates upon any subsequent outbox mutation.
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
-import { ApiError } from './api'
-import { NetworkError, RequestTimeoutError } from './http'
 import { PREFIX } from './crypto'
 import { addDaysISO, dueFromView, localDueOf, logicalToday, viewerZone, viewedTask } from './dates'
 import { db } from './db'
@@ -13,7 +11,7 @@ import { uuid } from './ids'
 import { labelKey, LABEL_PALETTE } from './labels'
 import { locationLabel, shownLocation } from './locations'
 import { captureDue } from './meteorCapture'
-import { extractLocalLocation, toServerLocationContext, type InferredLocationContext } from './meteorLocations'
+import { extractLocalLocation, type InferredLocationContext } from './meteorLocations'
 import {
   buildCanonicalRecurrence,
   endDateForWeeks,
@@ -23,7 +21,6 @@ import {
   rangeProjectionCap,
   rewriteRecurrenceEnd,
   rewriteRecurrenceInterval,
-  type WeekParity,
 } from './meteorRecurrence'
 import { formatAbsoluteReminderAt } from './meteorReminders'
 import { DEFAULT_WAIT_GROUP, isBuiltinWaitGroup } from './meteorWaitlist'
@@ -36,7 +33,11 @@ import { canEditTask, membershipMap } from './sharing'
 import { createStore } from './store'
 import type { Due, Label, Membership, Place, Project, Reminder, Task } from './types'
 import { Partition, readWorkspaceState, workspaceIdFor } from './workspaces'
-import { parseCapture, type CaptureImage, type CaptureTask } from '../meteor/parse'
+import { classifyCaptureFailure, parseCapture, type CaptureImage, type CaptureTask } from '../meteor/parse'
+import { intakeMode, missingMaterial, targetDay, validActions, type ClarifyAction, type IntakeChoice, type IntakeMode } from '../meteor/intake'
+import { visibleForPlanning } from './meteorIntervals'
+import { readScheduleLink } from './meteorLinks'
+import { planningRange, selectPlanningTasks } from './meteorPlanning'
 import { submitAndPollMeteorJob, type JobPollPhase } from '../meteor/jobClient'
 
 export type CalendarBoxMode = 'day' | 'task'
@@ -313,11 +314,21 @@ export interface CalendarWorkflowPreview {
   skippedReadOnlyCount: number
 }
 
-export type CalendarAgentOutcome =
+export type CalendarAgentOutcome = {
+  requestMode?: IntakeMode
+  disclosure?: string
+  effort?: string
+  failed?: boolean
+  failureReason?: string
+  actions?: ClarifyAction[]
+  quickReplies?: string[]
+  question?: string
+} & (
   | { mode: 'answer'; reply: string; source: 'ai' | 'local'; imagesUnsupported?: boolean }
   | { mode: 'clarify'; question: string; suggestedDays: string[]; draftTitle: string; rawInput: string; source: 'ai' | 'local' }
   | { mode: 'workflow'; workflow: CalendarWorkflowPreview; source: 'ai' | 'local' }
   | { mode: 'create'; drafts: CaptureTask[]; source: 'ai' | 'local' }
+)
 
 function dueDisplay(task: Task, zone: string): string {
   const loc = localDueOf(task.due, zone)
@@ -677,6 +688,8 @@ export interface CalendarRollbackRecord {
   entries: TaskRollbackEntry[]
   createdLabelIds: string[]
   reminderRollbacks?: ReminderRollbackEntry[]
+  /** Run the same live permission and revision check from the calendar toolbar. */
+  undoReviewedMove?: () => Promise<boolean>
 }
 
 const ROLLBACK_WINDOW_MS = 90_000
@@ -803,6 +816,7 @@ function validateWorkflowBeforeExecution(
 export async function executeCalendarWorkflow(
   preview: CalendarWorkflowPreview,
   zone = viewerZone(),
+  reviewedMove?: { onRecorded: (id: string, publish: (undo: () => Promise<boolean>) => void) => void },
 ): Promise<number> {
   const includedIds = new Set(preview.items.filter((i) => i.included).map((i) => i.taskId))
   if (!includedIds.size) return 0
@@ -869,6 +883,7 @@ export async function executeCalendarWorkflow(
         recurrence: t.recurrence ?? null,
         wait_group: t.wait_group,
         deleted_at: t.deleted_at,
+        ...(reviewedMove && t.sector ? { sector: t.sector } : {}),
       },
     })
     currentIdOf.set(t.id, t.id)
@@ -937,7 +952,7 @@ export async function executeCalendarWorkflow(
             : cur?.time
               ? (dueFromView(live.due, { date: d, time: cur.time }, zone) ?? { date: d })
               : { date: d }
-          await updateTask(live.id, { due: nextDue })
+          await updateTask(live.id, { due: nextDue }, reviewedMove ? { remindersReviewed: true } : undefined)
         } else if (op.kind === 'shift_days' && op.shiftDays) {
           const cur = localDueOf(live.due, zone)
           const nextDate = addDaysISO(cur?.date ?? logicalToday(), op.shiftDays)
@@ -998,8 +1013,9 @@ export async function executeCalendarWorkflow(
   const entries = [...snapshots.values()]
   if (!entries.length) return 0
   const watermark = (await db.outbox.orderBy('local').last())?.local ?? 0
-  rollbackStore.set({
-    id: uuid(),
+  const id = uuid()
+  const record: CalendarRollbackRecord = {
+    id,
     summary: preview.summary,
     count: preview.items.filter((i) => i.included).length,
     watermark,
@@ -1007,29 +1023,52 @@ export async function executeCalendarWorkflow(
     entries,
     createdLabelIds,
     ...(reminderRollbacks.size > 0 ? { reminderRollbacks: [...reminderRollbacks.values()] } : {}),
-  })
+  }
+  // A reviewed move wraps this workflow in an outer transaction. Announce its
+  // undo only after that transaction has successfully committed.
+  if (reviewedMove) reviewedMove.onRecorded(id, undoReviewedMove => rollbackStore.set({ ...record, undoReviewedMove }))
+  else rollbackStore.set(record)
   return preview.items.filter((i) => i.included).length
 }
 
-export async function rollbackCalendarWorkflow(): Promise<boolean> {
+export async function rollbackCalendarWorkflow(expectedId?: string): Promise<boolean> {
   const rec = rollbackStore.get()
+  if (expectedId && rec?.id !== expectedId) return false
   if (!rec || Date.now() > rec.expiresAt) {
     rollbackStore.set(null)
     return false
   }
+  if (rec.undoReviewedMove && !expectedId) {
+    try { return await rec.undoReviewedMove() } catch (error) {
+      if (!(error instanceof WorkflowTargetChangedError)) throw error
+      if (rollbackStore.get()?.id === rec.id) rollbackStore.set(null)
+      return false
+    }
+  }
   const latestLocal = (await db.outbox.orderBy('local').last())?.local ?? 0
+  if (rollbackStore.get()?.id !== rec.id) return false
   if (latestLocal > rec.watermark) {
     rollbackStore.set(null)
     return false
   }
   rollbackStore.set(null)
-  await applyRollbackChanges(rec.entries, rec.createdLabelIds, rec.reminderRollbacks ?? [])
+  if (rec.undoReviewedMove) {
+    // Only these two fields can change in a reviewed move. Relative reminders
+    // follow due automatically. Never synthesize a new default reminder here.
+    await mutateMany(rec.entries.map(({ originalId, snapshot }) => ({
+      entity: 'task', entityId: originalId,
+      patch: { due: snapshot.due, ...('sector' in snapshot ? { sector: snapshot.sector } : {}) },
+    })), { remindersReviewed: true })
+  } else await applyRollbackChanges(rec.entries, rec.createdLabelIds, rec.reminderRollbacks ?? [])
   return true
 }
 
 // ---- Local + AI Calendar Agent Planner ----
 
 export interface PlanCalendarAgentOptions {
+  modeChoice?: IntakeChoice
+  shareCandidates?: boolean
+  sourceProvided?: boolean
   text: string
   images?: CaptureImage[]
   useAI: boolean
@@ -1399,214 +1438,234 @@ async function runLocalCalendarAgent(opts: PlanCalendarAgentOptions): Promise<Ca
   return { mode: 'create', drafts, source: 'local' }
 }
 
+interface ServerAgentResponse {
+  mode: 'workflow' | 'answer' | 'create' | 'clarify'
+  effort?: string
+  reply?: string
+  clarify?: { question: string; suggestedDays?: string[]; draftTitle?: string; actions?: ClarifyAction[]; quickReplies?: string[] }
+  operations?: CalendarAgentOp[]
+  creates?: Array<CaptureTask & { location?: string }>
+  followUp?: string
+  requiredIndices?: number[]
+  quickReplies?: string[]
+}
+
+function calendarSharing(opts: PlanCalendarAgentOptions, mode: IntakeMode, zone: string) {
+  const selectedOnly = !!opts.selectedOnly
+  const share = mode !== 'quick' && opts.shareCandidates === true
+  const shareLocation = share && opts.autoLocation && !opts.omitNotesAndLocation
+  const shareNotes = share && mode === 'check' && !opts.omitNotesAndLocation
+  const selected = opts.selectedTasks.length > 0
+  const selectedDay = opts.selectedDays[0] ?? (share && selected ? localDueOf(opts.selectedTasks[0].due, zone)?.date : undefined)
+  const day = targetDay(opts.text, selectedDay, zone)
+  const range = planningRange(day, opts.text)
+  const limit = mode === 'plan' ? 12 : 5
+  let pool: Task[] = []
+  if (share && (!selectedOnly || selected)) {
+    if (selected && mode === 'check') pool = opts.selectedTasks.filter(visibleForPlanning).slice(0, limit)
+    else {
+      const ids = selected ? new Set(opts.selectedTasks.map(t => t.id)) : undefined
+      // Keep occurrence records for correct projection, but never disclose an
+      // exception unless the user included that record in the selection too.
+      const existing = ids ? [...opts.selectedTasks, ...opts.allTasks.filter(t => !ids.has(t.id) && t.series_id && ids.has(t.series_id))] : opts.allTasks
+      pool = selectPlanningTasks(existing, day, zone, opts.text).filter(t => !ids || ids.has(t.id)).slice(0, limit)
+    }
+  }
+  const places = new Map(shareLocation ? opts.places.map(p => [p.id, p]) : [])
+  const refToTaskId = new Map(pool.map((t, i) => [`t${i + 1}`, t.id]))
+  const refs = new Map([...refToTaskId].map(([ref, id]) => [id, ref]))
+  const tasks = pool.map(t => {
+    const loc = shareLocation ? shownLocation(t, places) : null
+    const location = loc && !loc.encrypted ? plain(loc.name || loc.address).slice(0, 120) : ''
+    const local = localDueOf(t.due, zone)
+    const due = local ? local.date + (local.time ? `T${local.time}` : '') : ''
+    const notes = shareNotes ? plain(t.description).slice(0, 240) : ''
+    const fixedDate = !!readScheduleLink(t).fixed
+    const blockedByRefs = (t.blocked_by ?? []).flatMap(id => refs.has(id) ? [refs.get(id)!] : [])
+    return {
+      ref: refs.get(t.id)!, title: plain(t.title).slice(0, 200),
+      ...(due ? { due } : {}),
+      ...(t.deadline ? { deadline: t.deadline } : {}),
+      ...(t.estimate_minutes ? { durationMinutes: t.estimate_minutes } : {}),
+      ...(t.priority ? { priority: t.priority } : {}),
+      ...(blockedByRefs.length ? { blockedByRefs } : {}),
+      ...(fixedDate ? { fixedDate } : {}),
+      ...(t.recurrence ? { recurrence: t.recurrence.slice(0, 200) } : {}),
+      ...(location ? { location } : {}),
+      ...(notes ? { notes } : {}),
+      ...(t.recurrence && !t.series_id ? { recurring: true } : {}),
+      ...(t.project_id && opts.memberships.has(t.project_id) ? { shared: true } : {}),
+      ...(!canEditTask(t, opts.memberships) || (mode === 'plan' && (fixedDate || t.recurrence)) ? { readOnly: true } : {}),
+    }
+  })
+  const library = share && !selectedOnly && mode === 'check'
+  const writableProjects = library && /项目|归入|移入|移动到|共享到|放到/.test(opts.text) ? opts.projects
+    .filter(p => !p.archived && !p.deleted_at && !isReusable(p) && plain(p.name) && canEditTask({ project_id: p.id }, opts.memberships))
+    .slice(0, 32).map(p => ({ name: p.name.slice(0, 64), ...(opts.memberships.has(p.id) ? { shared: true } : {}) })) : []
+  const categories = library && /分类|标签/.test(opts.text)
+    ? [...new Set(opts.labels.map(l => plain(l.name)).filter(c => c && c.length <= 48))].slice(0, 32) : []
+  const selectedDays = mode === 'plan' ? opts.selectedDays.filter(d => d >= range.from && d <= range.to) : opts.selectedDays.slice(0, 45)
+  const payload = {
+    resultVersion: 2, mode, consent: true, text: opts.text.trim(), zone, connection: opts.connection,
+    sourceProvided: !!opts.sourceProvided, selectedOnly, shareCandidates: share, shareLocation, shareNotes,
+    ...(selectedDays.length ? { selectedDays } : {}),
+    ...(share && (mode === 'plan' || !selected) ? { viewFrom: range.from, viewTo: range.to } : {}),
+    ...(opts.images?.length ? { images: opts.images } : {}),
+    ...(tasks.length ? { tasks } : {}),
+    ...(writableProjects.length ? { writableProjects } : {}),
+    ...(categories.length ? { categories } : {}),
+    ...(opts.autoLocation ? { autoLocation: true } : {}),
+  }
+  const disclosure = [
+    opts.images?.length ? `图片 ${opts.images.length} 张` : '',
+    tasks.length ? `${selected ? '已选日程' : '候选日程'} ${tasks.length} 条` : '未发送已有日程',
+    tasks.some(t => t.location) ? '地点标签' : '', tasks.some(t => t.notes) ? '备注' : '',
+    writableProjects.length ? '可编辑项目名' : '', categories.length ? '分类' : '',
+    payload.viewFrom ? (range.from === range.to ? range.from : `${range.from} 至 ${range.to}`) : '',
+    selected && opts.selectedTasks.length > tasks.length && share ? '仅核对以上范围' : '',
+  ].filter(Boolean).join(' · ')
+  return { payload, pool, refToTaskId, disclosure }
+}
+
+function calendarQuickReplies(replies?: string[]): string[] {
+  return [...new Set((Array.isArray(replies) ? replies : []).map(v => plain(v).slice(0, 32)).filter(Boolean))].slice(0, 4)
+}
+
+function calendarDrafts(
+  res: ServerAgentResponse, opts: PlanCalendarAgentOptions, zone: string, payload: ReturnType<typeof calendarSharing>['payload'],
+): CalendarAgentOutcome | undefined {
+  if (!Array.isArray(res.creates) || !res.creates.length || res.creates.length > 60) return
+  const singleDay = opts.selectedDays.length === 1 ? opts.selectedDays[0] : undefined
+  const today = logicalToday()
+  let question = plain(res.followUp).slice(0, 220)
+  const required = res.requiredIndices ?? []
+  const count = res.creates.length
+  if (!Array.isArray(required) || required.some(i => !question || !Number.isInteger(i) || i < 0 || i >= count)) return
+  const drafts: CaptureTask[] = []
+  for (const [i, c] of res.creates.entries()) {
+    if (!plain(c?.title) || (c.due && !captureDue(c.due, zone))) return
+    const matched = c.targetProject && payload.writableProjects?.some(p => p.name === c.targetProject)
+      ? resolveWritableProjectTarget({ kind: 'set_project', targetRefs: [], project: c.targetProject }, opts.projects, opts.memberships) : {}
+    if (matched.ambiguous) return { mode: 'answer', reply: '有多个同名项目，请指定要归入的项目。', source: 'ai', failed: true }
+    const project = matched.match
+    const savedPlaces = payload.shareLocation && !payload.selectedOnly && payload.mode === 'check' ? opts.locationContext.savedPlaces : []
+    const fallback = opts.autoLocation && !c.location ? extractLocalLocation(c.title, savedPlaces) : null
+    const locationQuery = opts.autoLocation ? plain(c.location) || fallback?.location || '' : ''
+    const locationHint = opts.autoLocation ? plain(c.locationHint) || fallback?.locationHint || '' : ''
+    const rec = c.recurrence?.trim() ? parseRule(c.recurrence.trim()) : null
+    if (rec && !rec.ok) return
+    const due = c.due || (rec?.ok ? firstOccurrence(rec.rule, today) : '') || singleDay || ''
+    const ambiguousDay = !due && opts.selectedDays.length > 1
+    if (ambiguousDay && !question) question = '当前选中了多天，请补充未排期事项的日期。'
+    const reminder = c.reminderMinutes ?? null
+    if (reminder !== null && (!Number.isInteger(reminder) || reminder < 0 || reminder > 525600)) return
+    if (c.durationMinutes !== undefined && (!Number.isInteger(c.durationMinutes) || c.durationMinutes < 1 || c.durationMinutes > 10080)) return
+    drafts.push({
+      title: c.title.trim(), notes: plain(c.notes), project: payload.categories?.includes(c.project) ? c.project : '', due, zone,
+      ...(project ? { projectId: project.id, shared: opts.memberships.has(project.id) } : {}),
+      ...(c.durationMinutes ? { durationMinutes: c.durationMinutes } : {}),
+      ...(required.includes(i) || ambiguousDay ? { needsAnswer: true } : {}),
+      ...(rec?.ok ? { recurrence: rec.canonical } : {}),
+      ...(rec?.ok && (c.weekParity === 'all' || c.weekParity === 'odd' || c.weekParity === 'even') ? { weekParity: c.weekParity } : {}),
+      reminderMinutes: due ? reminder : null, urgent: !!due && reminder !== null && !!c.urgent,
+      ...(locationQuery ? { locationQuery, ...(locationHint ? { locationHint } : {}), locationState: 'pending' as const } : {}),
+    })
+  }
+  return { mode: 'create', drafts, source: 'ai', ...(question ? { question, quickReplies: calendarQuickReplies(res.quickReplies) } : {}) }
+}
+
+async function calendarResponse(
+  res: ServerAgentResponse,
+  opts: PlanCalendarAgentOptions,
+  zone: string,
+  context: ReturnType<typeof calendarSharing>,
+): Promise<CalendarAgentOutcome | undefined> {
+  if (res.mode === 'answer' && plain(res.reply)) return { mode: 'answer', reply: plain(res.reply), source: 'ai' }
+  if (res.mode === 'clarify' && res.clarify && plain(res.clarify.question) && validActions(res.clarify.actions)) {
+    const q = res.clarify
+    return {
+      mode: 'clarify', question: q.question.trim().slice(0, 240), actions: q.actions, quickReplies: calendarQuickReplies(q.quickReplies),
+      suggestedDays: q.suggestedDays?.filter(d => /^\d{4}-\d\d-\d\d$/.test(d) && addDaysISO(d, 0) === d).slice(0, 14) ?? [],
+      draftTitle: plain(q.draftTitle) || opts.text.trim(), rawInput: opts.text.trim(), source: 'ai',
+    }
+  }
+  if (res.mode === 'create') return calendarDrafts(res, opts, zone, context.payload)
+  if (res.mode !== 'workflow' || !Array.isArray(res.operations) || !res.operations.length || !context.pool.length) return
+  const { pool, refToTaskId, payload } = context
+  if (opts.selectedTasks.length > pool.length) {
+    return { mode: 'answer', source: 'ai', failed: true, reply: '本次核对未覆盖所有选中事项，请缩小范围后再修改。' }
+  }
+  const tasksById = new Map(opts.allTasks.map(t => [t.id, t]))
+  const allowed = new Set(payload.tasks?.filter(t => !t.readOnly).map(t => t.ref))
+  for (const op of res.operations) {
+    if (!Array.isArray(op?.targetRefs) || !op.targetRefs.length || op.targetRefs.some(r => !allowed.has(r)) || op.projectId) return
+    if (op.kind === 'set_project' && !op.clearProject) {
+      if (!payload.writableProjects?.some(p => p.name === op.project)) return
+      const r = resolveWritableProjectTarget(op, opts.projects, opts.memberships)
+      if (r.ambiguous?.length) {
+        const extras = await loadPreviewExtras(pool)
+        opts.signal?.throwIfAborted()
+        const choices = r.ambiguous.map(p => `「${formatProjectScopeLabel(p, opts.memberships, extras.workspaceNames)}」`).join('、')
+        return { mode: 'answer', reply: `检测到多个同名可编辑项目 ${choices}。请在「归入项目」菜单中选择。`, source: 'ai' }
+      }
+    }
+  }
+  const extras = await loadPreviewExtras(pool)
+  opts.signal?.throwIfAborted()
+  const wf = buildWorkflowPreview(res.operations, refToTaskId, tasksById, opts.projects, opts.labels, opts.memberships, zone, extras)
+  if (wf) return { mode: 'workflow', workflow: wf, source: 'ai' }
+}
+
 export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): Promise<CalendarAgentOutcome> {
   opts.signal?.throwIfAborted()
   const zone = opts.zone ?? viewerZone()
-  const enc = encryptionSnapshot()
+  const text = opts.text.trim()
   const hasImages = !!opts.images?.length
-  const canRemote =
-    opts.useAI &&
-    !enc.enabled &&
-    !enc.migration &&
-    !enc.recordMissing &&
-    (typeof navigator === 'undefined' || navigator.onLine !== false) &&
-    opts.text.trim().length <= 1500
-
-  if (!canRemote) {
-    if (hasImages) {
-      return {
-        mode: 'answer',
-        reply: '• 图片识图需要开启「AI 整理」并连接支持识图的流星 API 模型（加密账户或离线时暂不支持传图）。',
-        source: 'local',
+  const requestMode = intakeMode(opts.modeChoice ?? 'auto', text, opts.selectedTasks.length > 0)
+  const local = { requestMode, disclosure: '仅在本机处理' }
+  const missing = missingMaterial(text, hasImages || opts.sourceProvided)
+  if (missing?.question) {
+    return { ...local, mode: 'clarify', source: 'local', question: missing.question, actions: missing.actions,
+      suggestedDays: [], rawInput: text, draftTitle: '' }
+  }
+  const enc = encryptionSnapshot()
+  const encrypted = enc.enabled || enc.migration || enc.recordMissing
+  if (!opts.useAI || encrypted) {
+    if (hasImages) return { ...local, mode: 'answer', source: 'local', failed: true,
+      reply: encrypted ? '加密账户无法向模型发送图片。' : '请先连接支持识图的流星 API 模型并开启 AI 整理。' }
+    const localOptions = opts.modeChoice === 'quick' ? { ...opts, selectedTasks: [], allTasks: [], selectedOnly: true } : opts
+    return { ...local, ...await runLocalCalendarAgent(localOptions) }
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return { ...local, mode: 'answer', source: 'ai', failed: true, reply: '当前离线，输入已保留。请联网后再试。' }
+  }
+  if (text.length > 2000) return { ...local, mode: 'answer', source: 'ai', failed: true, reply: '输入超过 2000 字，请分批处理。' }
+  if (requestMode === 'check' && opts.selectedTasks.length && !hasImages) {
+    // Explicit bulk edits must never silently affect just the first N items.
+    if (opts.selectedTasks.length > 5 || !opts.shareCandidates || opts.selectedOnly) {
+      const { ops, ambiguousProjects } = detectLocalWorkflowOps(text, opts.selectedTasks, [], opts, zone, logicalToday())
+      if (ops.length || ambiguousProjects?.length) {
+        if (opts.selectedTasks.length > 80) return { ...local, mode: 'answer', source: 'local', failed: true, reply: '本次选中超过 80 项，请分批处理。' }
+        return { ...local, ...await runLocalCalendarAgent(opts) }
       }
     }
-    return runLocalCalendarAgent(opts)
   }
-
-  const pool = buildContextTaskPool(opts, zone)
-  const placeMap = new Map(opts.places.map((p) => [p.id, p]))
-  const projById = new Map(opts.projects.map((p) => [p.id, p]))
-  const labelById = new Map(opts.labels.map((l) => [l.id, l.name]))
-  const refToTaskId = new Map<string, string>()
-
-  const serializedTasks = pool.map((t, idx) => {
-    const ref = `t${idx + 1}`
-    refToTaskId.set(ref, t.id)
-    const loc = opts.omitNotesAndLocation ? null : shownLocation(t, placeMap)
-    const locStr = loc && !loc.encrypted ? locationLabel(loc) : ''
-    const dueLoc = localDueOf(t.due, zone)
-    const dueStr = dueLoc ? (dueLoc.time ? `${dueLoc.date}T${dueLoc.time}` : dueLoc.date) : ''
-    const noteStr = opts.omitNotesAndLocation ? '' : plain(t.description)
-    return {
-      ref,
-      title: plain(t.title).slice(0, 200),
-      ...(dueStr ? { due: dueStr } : {}),
-      ...(t.deadline ? { deadline: t.deadline } : {}),
-      ...(t.recurrence ? { recurrence: t.recurrence.slice(0, 200) } : {}),
-      ...(t.project_id ? { project: (projById.get(t.project_id)?.name ?? '').slice(0, 64) } : {}),
-      ...(t.labels[0] && labelById.get(t.labels[0]) ? { category: labelById.get(t.labels[0])!.slice(0, 48) } : {}),
-      ...(locStr ? { location: locStr.slice(0, 120) } : {}),
-      ...(noteStr ? { notes: noteStr.slice(0, 240) } : {}),
-      ...(t.recurrence && !t.series_id ? { recurring: true } : {}),
-      ...(t.project_id && opts.memberships.has(t.project_id) ? { shared: true } : {}),
-      ...(!canEditTask(t, opts.memberships) ? { readOnly: true } : {}),
-    }
-  })
-
-  const writableProjects = opts.projects
-    .filter((p) => !p.archived && !p.deleted_at && canEditTask({ project_id: p.id }, opts.memberships))
-    .slice(0, 32)
-    .map((p) => ({ name: p.name.slice(0, 64), ...(opts.memberships.has(p.id) ? { shared: true } : {}) }))
-
-  const categories = [...new Set(['科研', '教学', '学习', '工作', '生活', '其他', ...opts.labels.map((l) => l.name)])]
-    .filter((c) => c && c.length <= 48)
-    .slice(0, 32)
-
-  interface ServerAgentResponse {
-    mode: 'workflow' | 'answer' | 'create' | 'clarify'
-    reply?: string
-    clarify?: { question: string; suggestedDays?: string[]; draftTitle?: string }
-    operations?: CalendarAgentOp[]
-    creates?: Array<{
-      title: string
-      notes: string
-      project: string
-      targetProject?: string
-      due: string
-      recurrence?: string
-      weekParity?: WeekParity
-      reminderMinutes?: number | null
-      urgent?: boolean
-      location?: string
-      locationHint?: string
-    }>
-  }
-
+  const context = calendarSharing(opts, requestMode, zone)
+  const meta = { requestMode, disclosure: context.disclosure }
   try {
     const res = await submitAndPollMeteorJob<ServerAgentResponse>({
-      jobsPath: '/api/meteor/calendar-agent/jobs',
-      syncPath: '/api/meteor/calendar-agent',
-      payload: {
-        connection: opts.connection,
-        text: opts.text.trim(),
-        ...(hasImages ? { images: opts.images } : {}),
-        consent: true,
-        zone,
-        selectedDays: opts.selectedDays.slice(0, 45),
-        viewFrom: opts.visibleFrom || undefined,
-        viewTo: opts.visibleTo || undefined,
-        tasks: serializedTasks,
-        writableProjects,
-        categories,
-        autoLocation: opts.autoLocation,
-        locationContext: opts.autoLocation ? toServerLocationContext(opts.locationContext) : undefined,
-      },
-      syncTimeoutMs: hasImages ? 105_000 : 55_000,
-      signal: opts.signal,
-      onJobId: opts.onJobId,
-      onPhase: opts.onPhase,
+      jobsPath: '/api/meteor/calendar-agent/jobs', syncPath: '/api/meteor/calendar-agent', payload: context.payload,
+      syncTimeoutMs: hasImages ? 105_000 : 55_000, signal: opts.signal, onJobId: opts.onJobId, onPhase: opts.onPhase,
     })
     opts.signal?.throwIfAborted()
-
-    if (res.mode === 'answer' && res.reply) {
-      return { mode: 'answer', reply: res.reply, source: 'ai' }
-    }
-    if (res.mode === 'clarify' && res.clarify?.question) {
-      return {
-        mode: 'clarify',
-        question: res.clarify.question,
-        suggestedDays: res.clarify.suggestedDays?.length ? res.clarify.suggestedDays : [...opts.selectedDays],
-        draftTitle: res.clarify.draftTitle || opts.text.trim(),
-        rawInput: opts.text.trim(),
-        source: 'ai',
-      }
-    }
-    if (res.mode === 'workflow' && res.operations?.length) {
-      const tasksById = new Map(opts.allTasks.map((t) => [t.id, t]))
-      const extras = await loadPreviewExtras(pool)
-      // P0-2: block ambiguous same-name projects returned by AI instead of guessing!
-      for (const op of res.operations) {
-        if (op.kind === 'set_project' && !op.clearProject) {
-          const r = resolveWritableProjectTarget(op, opts.projects, opts.memberships)
-          if (r.ambiguous?.length) {
-            const choices = r.ambiguous.map((p) => `「${formatProjectScopeLabel(p, opts.memberships, extras.workspaceNames)}」`).join('、')
-            return {
-              mode: 'answer',
-              reply: `• 检测到多个同名可编辑项目：${choices}。请点击上方「归入项目」菜单明确选择具体项目。`,
-              source: 'ai',
-            }
-          }
-        }
-      }
-      const wf = buildWorkflowPreview(res.operations, refToTaskId, tasksById, opts.projects, opts.labels, opts.memberships, zone, extras)
-      if (wf) return { mode: 'workflow', workflow: wf, source: 'ai' }
-    }
-    if (res.mode === 'create' && res.creates?.length) {
-      const singleDay = opts.selectedDays.length === 1 ? opts.selectedDays[0] : undefined
-      const today = logicalToday()
-      const drafts: CaptureTask[] = res.creates.map((c) => {
-        const matchedProj = c.targetProject
-          ? opts.projects.find((p) => !p.archived && !p.deleted_at && p.name === c.targetProject && canEditTask({ project_id: p.id }, opts.memberships))
-          : undefined
-        const locFallback = opts.autoLocation && !c.location ? extractLocalLocation(c.title, opts.locationContext.savedPlaces) : null
-        const locQuery = opts.autoLocation ? (c.location?.trim() || locFallback?.location || '') : ''
-        const locHint = opts.autoLocation ? (c.locationHint?.trim() || locFallback?.locationHint || '') : ''
-        const parsedRec = c.recurrence?.trim() ? parseRule(c.recurrence.trim()) : null
-        const cleanRec = parsedRec?.ok ? parsedRec.canonical : ''
-        const finalDue =
-          (c.due && captureDue(c.due, zone) ? c.due : '') ||
-          (cleanRec && parsedRec?.ok ? firstOccurrence(parsedRec.rule, today) : '') ||
-          singleDay ||
-          today
-        const remMin = typeof c.reminderMinutes === 'number' && Number.isInteger(c.reminderMinutes) ? c.reminderMinutes : null
-        return {
-          title: c.title.trim(),
-          notes: c.notes?.trim() || '',
-          project: c.project || '',
-          ...(matchedProj ? { projectId: matchedProj.id, shared: opts.memberships.has(matchedProj.id) } : {}),
-          due: finalDue,
-          ...(cleanRec ? { recurrence: cleanRec } : {}),
-          ...(cleanRec && (c.weekParity === 'all' || c.weekParity === 'odd' || c.weekParity === 'even') ? { weekParity: c.weekParity } : {}),
-          zone,
-          reminderMinutes: remMin,
-          urgent: remMin !== null && !!c.urgent,
-          ...(locQuery ? {
-            locationQuery: locQuery,
-            ...(locHint ? { locationHint: locHint } : {}),
-            locationState: 'pending' as const,
-          } : {}),
-        }
-      })
-      return { mode: 'create', drafts, source: 'ai' }
-    }
+    const result = await calendarResponse(res, opts, zone, context)
+    if (result) return { ...result, ...meta, effort: res.effort }
   } catch (err) {
     opts.signal?.throwIfAborted()
-    if (err instanceof ApiError && err.code === 'images_unsupported') {
-      return {
-        mode: 'answer',
-        reply: '• 当前所选模型不支持图片识别，请在设置中更换支持识图的模型后重试。',
-        source: 'ai',
-        imagesUnsupported: true,
-      }
-    }
-    const timedOut = err instanceof RequestTimeoutError || (err instanceof ApiError && err.code === 'upstream_timeout')
-    const netDropped = err instanceof NetworkError
-    if (hasImages) {
-      const reply = timedOut
-        ? '• 图片识别超时，请稍后重试；若图片信息较多可拆分或补充简短文字说明。'
-        : netDropped
-          ? '• 网络连接中断，暂时无法获取识图结果，请检查网络后重试。'
-          : '• 图片识别暂时失败，请换更清晰的截图或补充文字说明后重试。'
-      return { mode: 'answer', reply, source: 'ai' }
-    }
-    if (!(err instanceof ApiError)) {
-      return runLocalCalendarAgent(opts)
-    }
+    const failure = classifyCaptureFailure(err, hasImages, false)
+    return { ...meta, mode: 'answer', source: 'ai', failed: true, failureReason: failure.reason, reply: failure.warning!, imagesUnsupported: failure.imagesUnsupported }
   }
-  if (hasImages) {
-    return { mode: 'answer', reply: '• 未能从图片中识别出日程，请换更清晰的课表或截图重试。', source: 'ai' }
-  }
-  return runLocalCalendarAgent(opts)
+  return { ...meta, mode: 'answer', source: 'ai', failed: true, reply: 'AI 未返回可用的日程或问题，输入已保留。' }
 }
 
 export function buildDirectQuickWorkflow(

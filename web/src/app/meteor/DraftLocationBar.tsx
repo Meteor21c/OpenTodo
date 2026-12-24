@@ -111,7 +111,7 @@ export default function DraftLocationBar({
   onChange: (patch: Partial<CaptureTask>) => void
 }) {
   const places = useLivePlaces()
-  const mapsOn = useMapsOn()
+  const mapsOn = useMapsOn() && !locationContext.disableRemote
   const prefs = useMeteorPrefs()
   const query = (task.locationQuery ?? '').trim()
   const state = task.locationState
@@ -132,6 +132,7 @@ export default function DraftLocationBar({
   }, [query])
 
   useEffect(() => {
+    if (!mapsOn || !prefs.autoLocation) { setRemote([]); setSearching(false); return }
     if (!activeQuery || (state !== 'pending' && !openPicker)) return
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return
     const ctrl = new AbortController()
@@ -155,7 +156,7 @@ export default function DraftLocationBar({
         if (!ctrl.signal.aborted) setSearching(false)
       })
     return () => ctrl.abort()
-  }, [activeQuery, state, openPicker, biasCity, biasCoords?.lat, biasCoords?.lon])
+  }, [mapsOn, prefs.autoLocation, activeQuery, state, openPicker, biasCity, biasCoords?.lat, biasCoords?.lon])
 
   const ranked = useMemo(
     () => rankLocationCandidates(activeQuery, task.locationHint, locationContext, places, remote),

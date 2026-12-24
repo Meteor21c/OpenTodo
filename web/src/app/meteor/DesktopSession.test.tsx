@@ -44,7 +44,7 @@ async function send(data: Packet) {
 }
 
 describe('desktop session integration', () => {
-  it('uses the current account, falls back locally, and writes the reviewed content exactly once', async () => {
+  it('preserves input on AI failure and writes a separately requested local preview just once', async () => {
     const projectId = await createProject({ name: '课题组' })
     await db.memberships.put({ projectId, role: 'owner', ownerId: user.id, members: [
       { userId: 'partner', name: '小林', email: 'partner@example.com', role: 'editor' },
@@ -55,7 +55,12 @@ describe('desktop session integration', () => {
       const targets = summary()!.targets as Packet[]
       const target = targets.find(t => t.name === '小林')!.key
       expect(requests).toHaveLength(0)
-      const preview = await send({ action: 'parse', ai: true, text: '明天下午三点开会，提前半小时响铃', target, label: '科研' })
+      const request = { action: 'parse', ai: true, text: '明天下午三点开会，提前半小时响铃', target, label: '科研' }
+      const failed = await send(request)
+      expect(failed.error).toMatch(/服务器尚未配置 AI.*输入已保留.*本地整理/)
+      expect(failed.ticket).toBeUndefined()
+      expect(failed.tasks).toBeUndefined()
+      const preview = await send({ ...request, ai: false })
       expect(requests).toHaveLength(1)
       expect(requests[0]).not.toMatch(/小林|课题组|partner@example/)
       expect(preview.source).toBe('local')
@@ -69,6 +74,30 @@ describe('desktop session integration', () => {
       expect((await db.tasks.toArray())[0]).toMatchObject({ title: '核对进度', description: '准备图表', assignee_id: 'partner', project_id: projectId })
     } finally { await r.unmount() }
     expect(events.some(e => e.kind === 'clear')).toBe(true)
+  })
+  it('asks for the missing source locally without sending text or creating a review ticket', async () => {
+    const r = await render(<DesktopSession user={user} />)
+    try {
+      await waitFor(() => !!summary()?.ai)
+      const ask = await send({ action: 'parse', ai: true, text: '请识别这张课表，把第1节改到第2节' })
+      expect(ask).toMatchObject({ resultKind: 'clarify', reason: 'missing_source' })
+      expect(ask.error).toMatch(/还没收到课表.*粘贴.*主窗口/)
+      expect(ask.ticket).toBeUndefined()
+      expect(requests).toHaveLength(0)
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await r.unmount() }
+  })
+  it('does not turn an unavailable AI selection into a local preview', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ available: false })))
+    const r = await render(<DesktopSession user={user} />)
+    try {
+      await waitFor(() => !!summary()?.session)
+      const draft = await send({ action: 'parse', ai: true, text: '明天买牛奶' })
+      expect(draft.error).toContain('AI 整理暂不可用')
+      expect(draft.ticket).toBeUndefined()
+      expect(draft.tasks).toBeUndefined()
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await r.unmount() }
   })
   it('keeps local input private and discards an old preview when identity changes', async () => {
     const r = await render(<DesktopSession user={user} />)

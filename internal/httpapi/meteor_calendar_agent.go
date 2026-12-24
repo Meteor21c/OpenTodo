@@ -1,10 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
-	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -17,18 +13,22 @@ import (
 )
 
 type meteorCalendarTask struct {
-	Ref        string `json:"ref"`
-	Title      string `json:"title"`
-	Due        string `json:"due,omitempty"`
-	Deadline   string `json:"deadline,omitempty"`
-	Recurrence string `json:"recurrence,omitempty"`
-	Project    string `json:"project,omitempty"`
-	Category   string `json:"category,omitempty"`
-	Location   string `json:"location,omitempty"`
-	Notes      string `json:"notes,omitempty"`
-	Recurring  bool   `json:"recurring,omitempty"`
-	Shared     bool   `json:"shared,omitempty"`
-	ReadOnly   bool   `json:"readOnly,omitempty"`
+	FixedDate       bool     `json:"fixedDate,omitempty"`
+	DurationMinutes int      `json:"durationMinutes,omitempty"`
+	Priority        int      `json:"priority,omitempty"`
+	BlockedByRefs   []string `json:"blockedByRefs,omitempty"`
+	Ref             string   `json:"ref"`
+	Title           string   `json:"title"`
+	Due             string   `json:"due,omitempty"`
+	Deadline        string   `json:"deadline,omitempty"`
+	Recurrence      string   `json:"recurrence,omitempty"`
+	Project         string   `json:"project,omitempty"`
+	Category        string   `json:"category,omitempty"`
+	Location        string   `json:"location,omitempty"`
+	Notes           string   `json:"notes,omitempty"`
+	Recurring       bool     `json:"recurring,omitempty"`
+	Shared          bool     `json:"shared,omitempty"`
+	ReadOnly        bool     `json:"readOnly,omitempty"`
 }
 
 type meteorWritableProject struct {
@@ -37,10 +37,11 @@ type meteorWritableProject struct {
 }
 
 type meteorCalendarAgentInput struct {
+	meteorControls
 	Connection       string                  `json:"connection,omitempty"`
 	Text             string                  `json:"text"`
 	Images           []assistant.Image       `json:"images,omitempty"`
-	Consent          bool                    `json:"consent"`
+	Consent          bool                    `json:"consent,omitempty"`
 	Zone             string                  `json:"zone,omitempty"`
 	SelectedDays     []string                `json:"selectedDays,omitempty"`
 	ViewFrom         string                  `json:"viewFrom,omitempty"`
@@ -53,6 +54,8 @@ type meteorCalendarAgentInput struct {
 }
 
 type meteorAgentClarify struct {
+	Actions       []string `json:"actions,omitempty"`
+	QuickReplies  []string `json:"quickReplies,omitempty"`
 	Question      string   `json:"question"`
 	SuggestedDays []string `json:"suggestedDays,omitempty"`
 	DraftTitle    string   `json:"draftTitle,omitempty"`
@@ -75,11 +78,16 @@ type meteorAgentOp struct {
 }
 
 type meteorCalendarAgentResponse struct {
-	Mode       string              `json:"mode"`
-	Reply      string              `json:"reply,omitempty"`
-	Clarify    *meteorAgentClarify `json:"clarify,omitempty"`
-	Operations []meteorAgentOp     `json:"operations,omitempty"`
-	Creates    []meteorTask        `json:"creates,omitempty"`
+	FollowUp        string              `json:"followUp,omitempty"`
+	QuickReplies    []string            `json:"quickReplies,omitempty"`
+	RequiredIndices []int               `json:"requiredIndices,omitempty"`
+	Effort          string              `json:"effort,omitempty"`
+	Diagnostics     *meteorDiagnostics  `json:"diagnostics,omitempty"`
+	Mode            string              `json:"mode"`
+	Reply           string              `json:"reply,omitempty"`
+	Clarify         *meteorAgentClarify `json:"clarify,omitempty"`
+	Operations      []meteorAgentOp     `json:"operations,omitempty"`
+	Creates         []meteorTask        `json:"creates,omitempty"`
 }
 
 func (s *Server) registerMeteorCalendarAgent(mux *routes) {
@@ -94,12 +102,9 @@ func (s *Server) registerMeteorCalendarAgent(mux *routes) {
 }
 
 type meteorPreparedCalAgent struct {
-	uid          string
-	parser       *meteorParser
-	in           meteorCalendarAgentInput
-	personal     bool
-	connectionID string
-	release      func()
+	uid   string
+	grant *meteorGrant
+	in    meteorCalendarAgentInput
 }
 
 func (s *Server) prepareMeteorCalendarAgent(w http.ResponseWriter, r *http.Request) (*meteorPreparedCalAgent, bool) {
@@ -165,59 +170,26 @@ func (s *Server) prepareMeteorCalendarAgent(w http.ResponseWriter, r *http.Reque
 		return nil, false
 	}
 	in.Text = strings.TrimSpace(in.Text)
-	if !validateCalendarAgentInput(in) {
+	in.restrict()
+	if !in.meteorControls.valid() || !validateCalendarAgentInput(in) {
 		writeError(w, http.StatusBadRequest, "invalid_input", "invalid calendar agent payload")
 		return nil, false
 	}
-	var release func()
-	var connID string
-	if g != nil {
-		rel, err := s.assistant.Acquire(uid)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another request is in progress")
-			return nil, false
-		}
-		release = rel
-		connID = g.ID
-		p = &meteorParser{endpoint: s.meteorLinks.provider.issuer + "/v1/chat/completions", model: g.Model, key: g.Token, client: s.meteorClient(uid, g), limit: s.meteorLinks.parseLimit}
-	} else {
-		select {
-		case p.busy <- struct{}{}:
-			release = func() { <-p.busy }
-		default:
-			writeError(w, http.StatusServiceUnavailable, "assistant_busy", "another request is in progress")
-			return nil, false
-		}
-	}
-	if !p.limit.allow(uid) {
-		release()
-		refuseLimited(w, p.limit, uid, "too many calendar agent requests")
-		return nil, false
-	}
-	return &meteorPreparedCalAgent{uid: uid, parser: p, in: in, personal: g != nil, connectionID: connID, release: release}, true
+	return &meteorPreparedCalAgent{uid: uid, grant: g, in: in}, true
 }
 
 func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Request) {
 	liftMeteorWriteDeadline(w)
-	prep, ok := s.prepareMeteorCalendarAgent(w, r)
-	if !ok {
-		return
-	}
-	defer prep.release()
-	out, err := prep.parser.runCalendarAgent(r.Context(), prep.in, s.now())
-	if err != nil {
-		if s.log != nil {
-			s.log.Warn("meteor calendar agent failed", "reason", meteorErrorCategory(err), "has_images", len(prep.in.Images) > 0)
-		}
-		writeMeteorError(w, err, prep.personal, "could not process calendar agent request")
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	s.submitMeteorCalendar(w, r, false)
 }
 
 func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
-	textValid := meteorString(in.Text, 1500) || (len(in.Images) > 0 && utf8.RuneCountInString(in.Text) <= 1500)
-	if !textValid || len(in.SelectedDays) > 45 || len(in.Tasks) > 80 || len(in.WritableProjects) > 32 || len(in.Categories) > 32 {
+	textLimit := 1500
+	if in.ResultVersion == 2 {
+		textLimit = 2000
+	}
+	textValid := meteorString(in.Text, textLimit) || (len(in.Images) > 0 && utf8.RuneCountInString(in.Text) <= textLimit)
+	if (in.ResultVersion == 2 && len(in.Tasks) > in.limit()) || !textValid || len(in.SelectedDays) > 45 || len(in.Tasks) > 80 || len(in.WritableProjects) > 32 || len(in.Categories) > 32 {
 		return false
 	}
 	for _, d := range in.SelectedDays {
@@ -235,6 +207,9 @@ func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
 			return false
 		}
 	}
+	if in.ResultVersion == 2 && in.Mode == "plan" && !in.validPlanningWindow() {
+		return false
+	}
 	for _, wp := range in.WritableProjects {
 		if !meteorString(wp.Name, 64) {
 			return false
@@ -248,7 +223,7 @@ func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
 	}
 	seen := make(map[string]bool, len(in.Tasks))
 	for _, tk := range in.Tasks {
-		if !validAgentTaskRef(tk.Ref) || seen[tk.Ref] {
+		if !validAgentTaskRef(tk.Ref) || seen[tk.Ref] || !validMeteorPlanFields(tk.DurationMinutes, tk.Priority, tk.BlockedByRefs) {
 			return false
 		}
 		seen[tk.Ref] = true
@@ -291,105 +266,14 @@ const meteorCalendarAgentPrompt = `你是流星日程的日历管理 Agent。仅
 4) "clarify"（用户想新增或改期，但同时选中了多天且未指明具体哪一天，或时间/对象表达含糊无法唯一确定）：
    输出 {"mode":"clarify","clarify":{"question":"一句简短追问，如：当前选中了多天，请选择要安排在哪一天或补充具体时间","suggestedDays":["2026-12-24","2026-12-25"],"draftTitle":"提取出的事项标题"}}。`
 
-func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAgentInput, now time.Time) (meteorCalendarAgentResponse, error) {
-	var empty meteorCalendarAgentResponse
-	zone, err := time.LoadLocation(in.Zone)
-	if err != nil {
-		return empty, errMeteor
-	}
-	local := now.In(zone)
-	days := make([]string, 14)
-	for i := range days {
-		day := local.AddDate(0, 0, i)
-		days[i] = day.Format(time.DateOnly) + "周" + string([]rune("日一二三四五六")[day.Weekday()])
-	}
-	imgs := in.Images
-	inForPrompt := in
-	inForPrompt.Images = nil
-	if inForPrompt.Text == "" && len(imgs) > 0 {
-		inForPrompt.Text = "请识别图片中的课表或日程并整理为待办事项"
-	}
-	payload, _ := json.Marshal(inForPrompt)
-	maxTokens := 2200
-	if len(imgs) > 0 {
-		maxTokens = 8192
-	}
-	raw, err := json.Marshal(map[string]any{
-		"model": p.model,
-		"messages": []map[string]any{
-			{"role": "system", "content": fmt.Sprintf("%s\n当前时区 %s，当地时间 %s。近两周日历 %s", meteorCalendarAgentPrompt, in.Zone, local.Format("2006-01-02 15:04"), strings.Join(days, " "))},
-			buildMeteorUserMessage(string(payload), imgs),
-		},
-		"max_tokens": maxTokens,
-		"stream":     false,
-	})
-	if err != nil {
-		return empty, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, bytes.NewReader(raw))
-	if err != nil {
-		return empty, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+p.key)
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return empty, err
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusUnauthorized:
-		return empty, errMeteorAuthorization
-	case http.StatusForbidden:
-		return empty, errMeteorForbidden
-	case http.StatusTooManyRequests:
-		return empty, errMeteorLimited
-	default:
-		if len(imgs) > 0 {
-			errBody, _ := readLimited(resp.Body, 8192)
-			if meteorImageRefusal(resp.StatusCode, errBody) {
-				return empty, errMeteorImagesUnsupported
-			}
-		}
-		return empty, errMeteor
-	}
-	body, err := readLimited(resp.Body, 256<<10)
-	if err != nil {
-		return empty, err
-	}
-	var result struct {
-		Choices []struct {
-			Message struct{ Content string }
-		}
-	}
-	if json.Unmarshal(body, &result) != nil || len(result.Choices) == 0 {
-		return empty, errMeteor
-	}
-	content := stripMeteorThinkAndFence(result.Choices[0].Message.Content)
-	var out meteorCalendarAgentResponse
-	if err := json.Unmarshal([]byte(content), &out); err != nil {
-		obj, ok := extractOuterJSONObject(content)
-		if !ok || json.Unmarshal([]byte(obj), &out) != nil {
-			return empty, errMeteor
-		}
-	}
-	sanitized, err := sanitizeCalendarAgentResponse(out, in)
-	if err != nil {
-		return empty, err
-	}
-	clean, _ := json.Marshal(sanitized)
-	if bytes.Contains(clean, []byte(p.key)) {
-		return empty, errMeteor
-	}
-	return sanitized, nil
-}
-
 func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCalendarAgentInput) (meteorCalendarAgentResponse, error) {
 	var empty meteorCalendarAgentResponse
 	out.Reply = trimRunes(out.Reply, 1200)
 	taskByRef := make(map[string]meteorCalendarTask, len(in.Tasks))
 	for _, tk := range in.Tasks {
+		if in.ResultVersion == 2 && in.Mode == "plan" && tk.FixedDate {
+			tk.ReadOnly = true
+		}
 		taskByRef[tk.Ref] = tk
 	}
 	writableProj := make(map[string]bool, len(in.WritableProjects))
@@ -408,6 +292,10 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 		if out.Clarify == nil || !meteorString(out.Clarify.Question, 240) {
 			return empty, errMeteor
 		}
+		actions := meteorActions(out.Clarify.Actions)
+		if in.ResultVersion == 2 && len(actions) == 0 {
+			return empty, errMeteorEmptyTasks
+		}
 		days := make([]string, 0, min(len(out.Clarify.SuggestedDays), 14))
 		for _, d := range out.Clarify.SuggestedDays {
 			if _, err := time.Parse(time.DateOnly, d); err == nil && len(days) < 14 {
@@ -419,6 +307,8 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 			Reply: out.Reply,
 			Clarify: &meteorAgentClarify{
 				Question:      trimRunes(out.Clarify.Question, 240),
+				Actions:       actions,
+				QuickReplies:  meteorQuickReplies(out.Clarify.QuickReplies),
 				SuggestedDays: days,
 				DraftTitle:    trimRunes(out.Clarify.DraftTitle, 200),
 			},
@@ -446,7 +336,7 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 		creates := make([]meteorTask, 0, len(out.Creates))
 		for _, c := range out.Creates {
 			c.Title = strings.TrimSpace(c.Title)
-			if !meteorString(c.Title, 400) || utf8.RuneCountInString(c.Notes) > 2000 || !meteorDueValid(c.Due) || !meteorLead(c.ReminderMinutes) {
+			if !meteorString(c.Title, 400) || utf8.RuneCountInString(c.Notes) > 2000 || !meteorDueValid(c.Due) || !meteorLead(c.ReminderMinutes) || !validMeteorDuration(c.DurationMinutes) {
 				return empty, errMeteor
 			}
 			if !slices.Contains(in.Categories, c.Project) {
@@ -477,6 +367,7 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 			}
 			creates = append(creates, meteorTask{
 				Title:           c.Title,
+				DurationMinutes: c.DurationMinutes,
 				Notes:           c.Notes,
 				Project:         c.Project,
 				TargetProject:   c.TargetProject,
@@ -489,7 +380,22 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 				LocationHint:    c.LocationHint,
 			})
 		}
-		return meteorCalendarAgentResponse{Mode: "create", Reply: trimRunes(out.Reply, 120), Creates: creates}, nil
+		result := meteorCalendarAgentResponse{Mode: "create", Reply: trimRunes(out.Reply, 120), Creates: creates}
+		if in.ResultVersion == 2 {
+			result.FollowUp = trimRunes(out.FollowUp, 220)
+			if result.FollowUp != "" {
+				result.QuickReplies = meteorQuickReplies(out.QuickReplies)
+			}
+			for _, idx := range out.RequiredIndices {
+				if result.FollowUp == "" || idx < 0 || idx >= len(creates) {
+					return empty, errMeteorEmptyTasks
+				}
+				if !slices.Contains(result.RequiredIndices, idx) {
+					result.RequiredIndices = append(result.RequiredIndices, idx)
+				}
+			}
+		}
+		return result, nil
 	}
 	return empty, errMeteor
 }

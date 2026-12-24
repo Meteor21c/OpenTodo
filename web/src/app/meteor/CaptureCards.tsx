@@ -1,3 +1,5 @@
+import { intakeCopy } from './IntakeReview'
+import { independentText } from '../../meteor/intake'
 import * as words from './messages'
 import * as smart from './smartMessages'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -14,7 +16,7 @@ import { formatRecurrenceChinese } from '../../lib/meteorRecurrence'
 import { dismissReminderGuide, needsReminderGuide, reminderScopePref, type ReminderMode } from '../../lib/meteorReminders'
 import type { Destination, Editing } from '../../lib/meteorReview'
 import { useMinuteNow } from '../../lib/timeEntries'
-import type { CaptureTask } from '../../meteor/parse'
+import type { CaptureTask, CaptureResult } from '../../meteor/parse'
 import { Icon, Tooltip, TruncatedText } from '../../ui'
 import { navigate } from '../router'
 import BatchRecurrenceBar from './BatchRecurrenceBar'
@@ -44,6 +46,9 @@ const reviewCopy = {
 }
 
 type Props = {
+  modeControl?: ReactNode
+  extras?: ReactNode
+  pendingPlan?: ReactNode
   active: boolean
   userId: string
   minimised: boolean; setMinimised: (value: boolean) => void
@@ -64,7 +69,7 @@ type Props = {
   onClearPhotos?: () => void
   ready: boolean; busy: 'parse' | 'save' | null; reconnecting?: boolean; error: string
   parse: (ai: boolean) => void; save: () => void; close: () => void
-  preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string } | null
+  preview: CaptureResult | null
   reviewed: ReviewedDraft[]
   rounds?: readonly CaptureRound[]
   activeRoundIndex?: number
@@ -276,11 +281,12 @@ function Draft({
       data-draft-index={index}
       style={{ '--category': categoryColor(task.project) } as CSSProperties}
     >
+      {task.needsAnswer && <p className="mt-note">{intakeCopy.required}</p>}
       {showExtras && (
         <div className="mt-rel-head">
           <span className={'mt-rel-badge ' + badgeTone}>
             <Icon name={badgeIcon} size={13} />
-            {smart.relationLabels[item.relation]}
+            {item.relation === 'conflict' && item.conflictKind === 'near' ? intakeCopy.near : item.relation === 'conflict' && item.conflictKind === 'estimate' ? intakeCopy.estimated : smart.relationLabels[item.relation]}
           </span>
           {item.reason && <span className="mt-rel-reason">{item.reason}</span>}
         </div>
@@ -293,7 +299,7 @@ function Draft({
             {task.weekParity === 'odd' && <span className="mt-tag mt-parity-odd">{r31Copy.parityBadge.odd}</span>}
             {task.weekParity === 'even' && <span className="mt-tag mt-parity-even">{r31Copy.parityBadge.even}</span>}
           </span>
-          <span className="mt-draft-info"><Icon name="calendar-days" size={15} />{name}{dueTime ? ' ' + dueTime : ''}</span>
+          <span className="mt-draft-info"><Icon name="calendar-days" size={15} />{name}{dueTime ? ' ' + dueTime : ''}{task.durationMinutes ? ` · ${task.durationMinutes} 分钟` : ''}</span>
           {task.recurrence && (
             <span className="mt-draft-info mt-draft-rec">
               <Icon name="repeat" size={14} />{formatRecurrenceChinese(task.recurrence)}
@@ -530,7 +536,7 @@ function CaptureReviewBody({
 }: {
   text: string
   photos: readonly PreparedPhoto[]
-  preview: { tasks: CaptureTask[]; source: 'ai' | 'local'; warning?: string }
+  preview: CaptureResult
   tasks: CaptureTask[]
   reviewed: ReviewedDraft[]
   effectiveRounds: readonly CaptureRound[]
@@ -586,7 +592,7 @@ function CaptureReviewBody({
           locationContext={locationContext}
           writeScope={writeScope}
           now={now}
-          busy={locked}
+          busy={locked || !!item.task.needsAnswer}
           showInlineError={reviewed.length > 1}
           edit={() => setEditing({ index, task: item.task })}
           onUpdate={updater => updateReviewed(index, updater)}
@@ -872,7 +878,7 @@ function CaptureComposeBar({
 }
 
 function CaptureInlineEntry({
-  inputRef,
+  modeControl, inputRef,
   sharedProject,
   contextText,
   canClear,
@@ -904,6 +910,7 @@ function CaptureInlineEntry({
   choice,
   error,
 }: {
+  modeControl?: ReactNode
   inputRef: React.RefObject<HTMLTextAreaElement | null>
   sharedProject?: { name: string; memberCount: number }
   contextText: string
@@ -979,7 +986,8 @@ function CaptureInlineEntry({
           disabled={!canAI || !!busy} onClick={toggleAI}>
           <Icon name="sparkles" size={15} />{words.ai}<span className="mt-switch" />
         </button>}
-        {busy ? <span role="status">{busy === 'parse' && reconnecting ? smart.inlineReconnectingHint : words.parsing}</span> :
+        {useAI && modeControl}
+        {busy ? <span role="status">{busy === 'parse' && reconnecting ? smart.inlineReconnectingHint : photos.length && /课表|节次|课程/.test(text) ? intakeCopy.reading : words.parsing}</span> :
           needsConnection ? <CaptureConnectionAction check={state === 'check'} description={label} /> :
           state === 'error' ? <button className="mt-connect" onClick={refreshCaptureAccess}>{words.retryAccess}</button> :
           !canAI ? <span role="status">{label}</span> :
@@ -1018,7 +1026,7 @@ function useAutoFitTextarea(
   }, [input, reviewing, active])
 }
 
-export default function CaptureCards({ active, userId, text, changeText, preferences, photos = [], photoPreparing = false, photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, reconnecting = false, error, parse, save, minimised, setMinimised,
+export default function CaptureCards({ modeControl, extras, pendingPlan, active, userId, text, changeText, preferences, photos = [], photoPreparing = false, photoError = '', imagesUnsupported = false, onAddPhotos, onRemovePhoto, onClearPhotos, access, ready, busy, reconnecting = false, error, parse, save, minimised, setMinimised,
   close, preview, reviewed, rounds = [], activeRoundIndex = 0, refining = false, refineError = '', onRefine, onStopRefine, onSelectRound, onBulkDuplicates, locationContext, writeScope, placeholderText, shareCandidates, updateReviewed, selectCandidate, revise, editor, editing, setEditing, manual, discard, contextText, sharedProject, scopeNote, clearContext, canClear, targets, pick }: Props) {
   const { available: canAI, access: state, choice, choose, privacy, label } = access
   const reviewing = !!preview
@@ -1045,13 +1053,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
   function handleSelectReminderMode(mode: ReminderMode) {
     if (needsReminderGuide(userId, mode)) setGuideModal({ view: 'guide', mode })
   }
-  function handleOpenGuide(view: 'guide' | 'tutorial', mode?: ReminderMode) {
-    setGuideModal({ view, mode })
-  }
-
-  function handlePickRound(idx: number) {
-    onSelectRound?.(idx)
-  }
+  const handleOpenGuide = (view: 'guide' | 'tutorial', mode?: ReminderMode) => setGuideModal({ view, mode })
 
   const readyItems = reviewed.filter(r => r.action !== 'skip' && r.action !== 'resolve')
   const unresolvedCount = reviewed.filter(r => r.action === 'resolve').length
@@ -1107,18 +1109,27 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
   if (!active) return null
   const editingError = editing ? captureError(editing.task, writeScope) : ''
   const actionError = error || (editing ? editingError : readyError)
+  const reviewTitle = editing ? words.editTask : tasks.length ? words.confirmPlan : preview?.kind === 'clarify' ? intakeCopy.waiting : intakeCopy.plan
   const actions = editing ? <>
     <button className="mt-secondary" onClick={back}>{words.cancel}</button>
     <button className="mt-primary" onClick={confirm} disabled={!!editingError}>{words.applyEdits}</button>
   </> : <>
     <button className="mt-secondary" onClick={() => { revise([]); enter() }} disabled={!!busy || refining}>{words.editInput}</button>
-    <button className="mt-primary" disabled={primaryDisabled} onClick={handlePrimarySaveClick}>{primaryLabel}</button>
+    {tasks.length > 0 && <button className="mt-primary" disabled={primaryDisabled} onClick={handlePrimarySaveClick}>{primaryLabel}</button>}
+    {busy === 'parse' && <button type="button" className="mt-secondary" onClick={close}>{intakeCopy.cancel}</button>}
   </>
   return <>
+    {pendingPlan}
+    {!preview && error && !busy && <div className="mt-intake-actions">
+      {useAI && <button type="button" onClick={submit} disabled={!ready}>{intakeCopy.retry}</button>}
+      {manual && <button type="button" onClick={manual}>{intakeCopy.manual}</button>}
+      {useAI && !photos.length && independentText(text) && <button type="button" onClick={() => parse(false)}>{intakeCopy.local}</button>}
+    </div>}
     {preview ? <button className="mt-compose mt-resume" data-meteor-input="" onClick={() => setMinimised(false)}>
-      <Icon name="layers" size={19} /><strong>{words.pendingCount(tasks.length)}</strong><span>{text}</span><Icon name="chevron-right" size={18} />
+      <Icon name="layers" size={19} /><strong>{tasks.length ? words.pendingCount(tasks.length) : reviewTitle}</strong><span>{text}</span><Icon name="chevron-right" size={18} />
     </button> : (
       <CaptureInlineEntry
+        modeControl={modeControl}
         inputRef={input}
         sharedProject={sharedProject}
         contextText={contextText}
@@ -1178,7 +1189,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
       />
     )}
     {preview && !minimised && <PhoneSheet key={editing?.index ?? 'review'}
-      title={<><Orb />{editing ? words.editTask : words.confirmPlan}</>} label={editing ? words.editTask : words.confirmPlan}
+      title={<><Orb />{reviewTitle}</>} label={reviewTitle}
       testId="meteor-capture" data-multi-round={multiRound && !editing ? 'true' : undefined}
       onClose={back} onEscape={back} dismissable={!busy && !refining}
       footer={<ReviewFooter error={actionError}>{actions}</ReviewFooter>}>
@@ -1186,8 +1197,10 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
         patch => setEditing({ ...editing, task: { ...editing.task, ...patch } }),
         () => { revise(tasks.filter((_, i) => i !== editing.index)); setEditing(null); if (tasks.length === 1) enter() },
         handleSelectReminderMode,
-        handleOpenGuide)}</div> : (
-        <CaptureReviewBody
+        handleOpenGuide)}</div> : <>
+        {extras}
+        {busy === 'parse' && <p role="status" className="mt-note">{photos.length && /课程|课表/.test(text) ? intakeCopy.reading : words.parsing}</p>}
+        {!!tasks.length && <CaptureReviewBody
           text={text}
           photos={photos}
           preview={preview}
@@ -1212,7 +1225,7 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
           onRefine={onRefine}
           onStopRefine={onStopRefine}
           onDiscard={() => { setMinimised(true); setOptions('discard') }}
-          onPickRound={handlePickRound}
+          onPickRound={idx => onSelectRound?.(idx)}
           onOpenConnection={() => { setMinimised(true); navigate(connectionRoute) }}
           onBulkDuplicates={onBulkDuplicates}
           revise={revise}
@@ -1221,8 +1234,8 @@ export default function CaptureCards({ active, userId, text, changeText, prefere
           selectCandidate={selectCandidate}
           handleSelectReminderMode={handleSelectReminderMode}
           handleOpenGuide={handleOpenGuide}
-        />
-      )}
+        />}
+      </>}
     </PhoneSheet>}
     {confirmAdoptOpen && activeRound && (
       <PhoneSheet

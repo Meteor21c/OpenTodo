@@ -33,8 +33,12 @@
   font-weight: 560;
 }
 
-.meteor-ui.mt-cal-page .mt-cal-grid-toggle:is(:hover, :focus-visible) {
+.meteor-ui.mt-cal-page .mt-cal-grid-toggle:focus-visible {
   background: var(--tint);
+}
+
+@media (hover: hover) {
+  .meteor-ui.mt-cal-page .mt-cal-grid-toggle:hover { background: var(--tint); }
 }
 
 .meteor-ui.mt-cal-page :is(.mt-cal-grid-toggle, .mt-cal-cell.is-phone-cell):focus-visible {

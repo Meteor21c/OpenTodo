@@ -6,6 +6,9 @@ export const r31Copy = {
   // Image upload & vision errors
   attachPhotoBtn: '上传课表或日程图片',
   attachPhotoHint: '日程不保存原图；本次识别会将图片发送给你选用的模型（最多 4 张）',
+  excludedPhotoHint: (included: number) => included
+    ? `仅发送新加的 ${included} 张图片，之前的图片仍保留在本机。`
+    : '已选只按文字录入，图片留在本机。如需识别，请重新添加。',
   removePhotoAria: (idx: number) => `移除第 ${idx + 1} 张图片`,
   photoCountLabel: (n: number) => `已添加 ${n} 张图片`,
   photoPreparing: '正在处理图片…',

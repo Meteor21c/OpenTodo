@@ -1,3 +1,4 @@
+import { intakeMode, missingMaterial, validActions, type ClarifyAction, type IntakeMode } from './intake'
 import { ApiError } from '../lib/api'
 import { NetworkError, RequestTimeoutError } from '../lib/http'
 import { resumeMeteorJob, submitAndPollMeteorJob, type JobPollPhase } from './jobClient'
@@ -16,6 +17,11 @@ import {
 } from '../lib/meteorWaitlist'
 
 export interface CaptureCandidate {
+  fixedDate?: boolean
+  durationMinutes?: number
+  priority?: number
+  blockedByRefs?: string[]
+  location?: string
   ref: string
   title: string
   due?: string
@@ -33,6 +39,8 @@ export interface CaptureRelativeHint {
 }
 
 export interface CaptureTask {
+  durationMinutes?: number
+  needsAnswer?: boolean
   title: string
   notes: string
   project: string
@@ -88,7 +96,9 @@ export interface CaptureTask {
 
 export function validDraft(value: unknown): value is CaptureTask {
   const t = value as Partial<CaptureTask> | null
-  return !!t && typeof t.title === 'string' && typeof t.notes === 'string' && typeof t.project === 'string' &&
+  return !!t && typeof t.title === 'string' && !!t.title.trim() &&
+    (t.durationMinutes === undefined || (Number.isInteger(t.durationMinutes) && t.durationMinutes >= 1 && t.durationMinutes <= 10080)) &&
+    (t.needsAnswer === undefined || typeof t.needsAnswer === 'boolean') && typeof t.notes === 'string' && typeof t.project === 'string' &&
     typeof t.due === 'string' && (t.deadline === undefined || typeof t.deadline === 'string') &&
     (t.recurrence === undefined || typeof t.recurrence === 'string') &&
     (t.weekParity === undefined || t.weekParity === 'all' || t.weekParity === 'odd' || t.weekParity === 'even') &&
@@ -117,6 +127,7 @@ export interface CaptureImage {
 }
 
 export interface CaptureDraftSummary {
+  durationMinutes?: number
   title: string
   due?: string
   deadline?: string
@@ -134,6 +145,11 @@ export interface CaptureTurn {
 }
 
 export interface CaptureOptions {
+  mode?: IntakeMode
+  shareCandidates?: boolean
+  selectedOnly?: boolean
+  sourceProvided?: boolean
+  shareNotes?: boolean
   connection?: string
   text: string
   /** Optional client-prepared images (at most 4, memory-only) for vision extraction. */
@@ -169,6 +185,16 @@ export interface CaptureOptions {
 }
 
 export interface CaptureResult {
+  kind?: 'clarify' | 'drafts' | 'answer' | 'plan' | 'error'
+  mode?: IntakeMode
+  question?: string
+  reason?: string
+  actions?: ClarifyAction[]
+  answer?: string
+  disclosure?: string
+  effort?: string
+  hasImages?: boolean
+  lockedQuick?: boolean
   tasks: CaptureTask[]
   source: 'ai' | 'local'
   warning?: string
@@ -504,19 +530,15 @@ function localCapture(options: CaptureOptions, warning?: string): CaptureResult 
 }
 
 const errorHints: Record<string, string> = {
-  assistant_disabled: '服务器尚未配置 AI，已使用本地解析。',
-  provider_changed: '流星 API 连接已更改，本次已在本机整理。请核对连接后重新提交。',
-  connection_rejected: '流星 API 未通过授权验证，本次已在本机整理。请检查连接后重新提交。',
-  connection_required: '请先连接流星 API。本次已在本机整理。',
-  provider_forbidden: '流星 API 拒绝了这次请求。请检查分组和模型权限，本次已在本机整理。',
-  provider_limited: '流星 API 请求受限，本次已在本机整理。请稍后再试。',
-  upstream_timeout: 'AI 整理响应超时，请稍后重试。',
-  job_expired: '后台整理记录已过期，请重新提交。',
-  upstream_failed: 'AI 未能返回有效结果，本次已在本机整理。请核对日期和提醒。',
-  encryption_enabled: '加密账户仅使用本地解析。',
-  rate_limited: 'AI 请求次数已达上限，已使用本地解析。',
-  assistant_busy: 'AI 正在处理另一条输入，已使用本地解析。',
-  forbidden: '此账户无权调用服务端模型，已使用本地解析。',
+  assistant_disabled: '服务器尚未配置 AI。', provider_changed: '流星 API 连接已更改，请核对连接。',
+  connection_rejected: '流星 API 授权已失效，请重新连接。', connection_required: '请先连接流星 API。',
+  provider_forbidden: '请检查所选分组和模型的使用权限。', provider_limited: '流星 API 请求受限，请稍后再试。',
+  upstream_timeout: '已停止等待，上游可能仍在处理。请先核对用量，避免重复提交。',
+  job_expired: '后台整理记录已过期，未再次提交。', upstream_failed: 'AI 未能返回有效结果，请检查输入或稍后重试。',
+  encryption_enabled: '加密账户仅使用本地解析。', rate_limited: 'AI 请求次数已达上限。',
+  assistant_busy: 'AI 正在处理另一条输入。', forbidden: '此账户无权调用服务端模型。',
+  output_truncated: '输出被截断，无法核实剩余条目。请分段补充或分批识别。',
+  model_refused: '模型未接受本次请求，请调整输入。',
   images_unsupported: '当前所选模型不支持图片识别，请更换支持识图的模型后重试，或移除图片改用文字输入。',
 }
 
@@ -528,6 +550,14 @@ interface ServerTask extends CaptureTask {
 }
 
 interface ServerResponse {
+  kind?: CaptureResult['kind']
+  question?: string
+  answer?: string
+  actions?: ClarifyAction[]
+  reason?: string
+  requiredIndices?: number[]
+  warning?: string
+  effort?: string
   tasks: ServerTask[]
   followUp?: string
   quickReplies?: string[]
@@ -536,27 +566,45 @@ interface ServerResponse {
 
 function hydrateServerDrafts(
   data: ServerResponse | null | undefined,
-  options: Pick<CaptureOptions, 'zone' | 'selectedDay' | 'autoLocation'>,
+  options: CaptureOptions,
   projects: string[],
   personalProjects: string[],
 ): CaptureResult | null {
-  if (!Array.isArray(data?.tasks) || !data.tasks.length || data.tasks.length > 60 || !data.tasks.every(validDraft)) {
-    return null
+  if (!Array.isArray(data?.tasks) || data.tasks.length > 60 || !data.tasks.every(validDraft)) return null
+  const replies = Array.isArray(data.quickReplies) ? data.quickReplies.filter(t => typeof t === 'string' && t.trim()).slice(0, 4).map(t => t.slice(0, 32)) : []
+  const meta = { mode: options.mode, source: 'ai' as const, hasImages: !!options.images?.length,
+    effort: typeof data.effort === 'string' ? data.effort : undefined, warning: typeof data.warning === 'string' ? data.warning : undefined }
+  if (data.kind === 'clarify') {
+    if (data.tasks.length || !validActions(data.actions) || typeof data.question !== 'string' || !data.question.trim()) return null
+    return { ...meta, kind: 'clarify', tasks: [], question: data.question.trim().slice(0, 240), actions: data.actions,
+      quickReplies: replies, reason: data.reason === 'missing_source' ? data.reason : undefined }
   }
+  const answer = options.mode === 'plan' && typeof data.answer === 'string' ? data.answer.trim().slice(0, 1200) : ''
+  if (!data.tasks.length) {
+    if (!answer || (data.kind !== 'plan' && data.kind !== 'answer')) return null
+    return { ...meta, kind: data.kind, answer, tasks: [], quickReplies: replies }
+  }
+  if (data.kind && data.kind !== 'drafts' && !(data.kind === 'plan' && options.mode === 'plan')) return null
+  if (data.requiredIndices !== undefined && (!Array.isArray(data.requiredIndices) || data.requiredIndices.some(i => !Number.isInteger(i) || !data.tasks[i]) || (data.requiredIndices.length && !data.followUp?.trim()))) return null
   const autoLocation = options.autoLocation === true
   const todayWall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai').date
   // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
+  const askLead = !data.followUp && /提前(?:一点|一些|多久)?(?:提醒|通知|叫我)|提醒(?:时间)?(?:设为|改成)?提前[。！! ]*$/.test(options.instruction || options.text) && data.tasks.some(t => t.due?.includes('T'))
   const tasks = data.tasks.map(({
     title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, recurrence, weekParity, reminderMinutes, urgent,
-    relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs,
-  }) => {
+    relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs, durationMinutes,
+  }, index) => {
     const parsedRec = typeof recurrence === 'string' && recurrence.trim() ? parseRule(recurrence.trim()) : null
     const cleanRec = parsedRec?.ok ? parsedRec.canonical : ''
     const finalDue = due || (cleanRec && parsedRec?.ok ? firstOccurrence(parsedRec.rule, todayWall) : '') || (!deadline && !waitingFor && options.selectedDay) || ''
     const locQuery = autoLocation && typeof location === 'string' ? location.trim().slice(0, 120) : ''
     const locHint = autoLocation && typeof locationHint === 'string' ? locationHint.trim().slice(0, 64) : ''
+    const disableReminder = /(?:不要|不需要|取消|关闭|无需|不设)提醒/.test(options.instruction || options.text)
+    const useDefault = options.mode === 'quick' && !options.instruction && !!finalDue && reminderMinutes === null && !disableReminder
     return {
-      title, notes, project: projects.includes(project) ? project : '',
+      title, notes, project: projects.includes(project) ? project : classify(title, options),
+      ...(data.requiredIndices?.includes(index) ? { needsAnswer: true } : {}),
+      ...(durationMinutes ? { durationMinutes } : {}),
       ...(targetProject && personalProjects.includes(targetProject) ? { targetProject } : {}),
       ...(!finalDue ? { waitGroup: isBuiltinWaitGroup(waitGroup) ? waitGroup : DEFAULT_WAIT_GROUP } : {}),
       ...(locQuery ? {
@@ -567,7 +615,9 @@ function hydrateServerDrafts(
       due: finalDue,
       ...(cleanRec ? { recurrence: cleanRec } : {}),
       ...(cleanRec && (weekParity === 'all' || weekParity === 'odd' || weekParity === 'even') ? { weekParity } : {}),
-      zone: options.zone, deadline, reminderMinutes, urgent,
+      zone: options.zone, deadline,
+      reminderMinutes: askLead || useDefault ? options.defaultMinutes : reminderMinutes,
+      urgent: useDefault && options.defaultMinutes !== null ? options.defaultUrgent || urgent : urgent,
       ...(waitingFor ? { waitingFor } : {}),
       ...(fixedDate ? { fixedDate: true } : {}),
       ...(relative ? { relative } : {}),
@@ -585,13 +635,13 @@ function hydrateServerDrafts(
       if (anchorDue) tasks[i].due = computeRelativeDate(anchorDue.slice(0, 10), rel.offsetDays, !!rel.workdays).date
     }
   }
-  const followUp = typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
-  const quickReplies = followUp && Array.isArray(data.quickReplies)
+  const followUp = askLead ? options.defaultMinutes === null ? '想提前多久提醒？' : `沿用默认提醒（${options.defaultMinutes ? `提前 ${options.defaultMinutes} 分钟` : '准时'}）吗？` : typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
+  const quickReplies = askLead ? ['提前 10 分钟', '提前 30 分钟', '提前 1 小时', '不要提醒'] : followUp && Array.isArray(data.quickReplies)
     ? data.quickReplies.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim().slice(0, 32)).slice(0, 4)
     : undefined
   const summary = typeof data.summary === 'string' ? data.summary.trim().slice(0, 140) : ''
   return {
-    source: 'ai',
+    ...meta, kind: data.kind || 'drafts', ...(answer ? { answer } : {}),
     tasks,
     ...(followUp ? { followUp } : {}),
     ...(quickReplies?.length ? { quickReplies } : {}),
@@ -599,34 +649,12 @@ function hydrateServerDrafts(
   }
 }
 
-function classifyCaptureFailure(err: unknown, options: CaptureOptions, hasImages: boolean, hasRefine: boolean): CaptureResult | null {
-  if (err instanceof ApiError && err.code === 'images_unsupported') {
-    return { tasks: [], source: 'ai', imagesUnsupported: true, warning: errorHints.images_unsupported }
-  }
-  const timedOut = err instanceof RequestTimeoutError || (err instanceof ApiError && err.code === 'upstream_timeout')
-  const netDropped = err instanceof NetworkError
-  if (hasRefine) {
-    const hint = timedOut
-      ? '本轮调整响应超时，上一轮结果已保留，请重试。'
-      : netDropped
-        ? '网络连接中断，上一轮结果已保留，请检查网络后重试。'
-        : err instanceof ApiError && errorHints[err.code]
-          ? errorHints[err.code]
-          : '本轮调整暂时失败，上一轮结果已保留，请重试。'
-    return { tasks: [], source: 'ai', warning: hint }
-  }
-  if (hasImages) {
-    let hint = '图片识别暂时失败，请稍后重试或补充说明文字。'
-    if (timedOut) hint = '图片识别超时，请稍后重试；若图片信息较多可分次或补充简短文字说明。'
-    else if (netDropped) hint = '网络连接中断，暂时无法获取识图结果，请检查网络后重试。'
-    else if (err instanceof ApiError && err.code === 'upstream_failed') hint = 'AI 暂时未能返回有效识图结果，请稍后重试或补充说明文字。'
-    else if (err instanceof ApiError && errorHints[err.code]) hint = errorHints[err.code]
-    return { tasks: [], source: 'ai', warning: hint }
-  }
-  if (timedOut) return localCapture(options, 'AI 响应超时，已使用本地解析，请核对日期和提醒。')
-  if (netDropped) return localCapture(options, '网络连接中断，已使用本地解析，请核对日期和提醒。')
-  if (err instanceof ApiError && errorHints[err.code]) return localCapture(options, errorHints[err.code])
-  return null
+export function classifyCaptureFailure(err: unknown, hasImages: boolean, hasRefine: boolean): CaptureResult {
+  const code = err instanceof ApiError ? err.code : err instanceof RequestTimeoutError ? 'upstream_timeout' : ''
+  const hint = err instanceof NetworkError ? '网络连接中断，结果未知。未自动重新提交。' : errorHints[code] ||
+    (hasImages ? '图片识别暂时失败，请补充清晰的图片或文字。' : errorHints.upstream_failed)
+  return { tasks: [], source: 'ai', kind: 'error', reason: code || undefined, warning: hint + (hasRefine ? '上一轮结果已保留。' : ''),
+    ...(code === 'images_unsupported' ? { imagesUnsupported: true } : {}) }
 }
 
 /** Resumes polling an existing server-side detached parse job after reload or reconnection. */
@@ -650,12 +678,9 @@ export async function resumeCaptureJob(
     if (hydrated) return hydrated
   } catch (err) {
     options.signal?.throwIfAborted()
-    const classified = classifyCaptureFailure(err, options, hasImages, hasRefine)
-    if (classified) return classified
+    return classifyCaptureFailure(err, hasImages, hasRefine)
   }
-  if (hasRefine) return { tasks: [], source: 'ai', warning: 'AI 未能返回有效的调整结果，上一轮结果已保留，请换一种说法重试。' }
-  if (hasImages) return { tasks: [], source: 'ai', warning: 'AI 未能从图片中识别出有效日程，请换更清晰的截图或补充说明文字后重试。' }
-  return localCapture(options, 'AI 暂时无响应，已使用本地解析，请核对日期和提醒。')
+  return classifyCaptureFailure(null, hasImages, hasRefine)
 }
 
 /** No mutation is made until the user reviews the returned drafts. */
@@ -664,6 +689,8 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   const hasImages = !!options.images?.length
   const hasRefine = !!options.instruction?.trim() && !!options.currentDrafts?.length
   if (!options.text.trim() && !hasImages && !hasRefine) return { tasks: [], source: 'local' }
+  const missing = missingMaterial(options.text, hasImages || hasRefine || options.sourceProvided)
+  if (missing) return missing
   if (!options.useAI) {
     if (hasImages) return { tasks: [], source: 'local', warning: '图片识图需要开启 AI 整理并连接支持识图的流星 API 模型。' }
     if (hasRefine) return { tasks: [], source: 'local', warning: '多轮微调需要开启 AI 整理。' }
@@ -675,30 +702,40 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
     return localCapture(options, errorHints.encryption_enabled)
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    if (hasImages) return { tasks: [], source: 'local', warning: '当前离线，无法识别图片。请联网后再试或改用文字本地整理。' }
-    if (hasRefine) return { tasks: [], source: 'local', warning: '当前离线，无法继续微调。请联网后再试。' }
-    return localCapture(options, '当前离线，已使用本地解析。')
+    return { tasks: [], kind: 'error', source: 'ai', warning: '当前离线，输入已保留。请联网后再试。' }
   }
-  if (options.text.length > 2000) return localCapture(options, '输入超过 2000 字，已使用本地解析。')
-  const { text, autoClassify, defaultMinutes, defaultUrgent, signal } = options
-  const projects = autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
-  const personalProjects = [...new Set((options.personalProjects ?? []).map(p => p.trim()).filter(p => p && p.length <= 64))].slice(0, 32)
-  const candidates = options.candidates?.slice(0, 5)
+  if (options.text.length > 2000) return { tasks: [], kind: 'error', source: 'ai', warning: '输入超过 2000 字，请分批处理。' }
+  const { text, signal } = options
+  const mode = options.mode ?? intakeMode('auto', text)
+  const share = mode !== 'quick' && options.shareCandidates === true
+  const location = share && options.autoLocation === true
+  const library = share && !options.selectedOnly
+  const projects = options.autoClassify ? [...new Set(options.projects.map(p => p.trim()).filter(p => p && p.length <= 48))].slice(0, 32) : []
+  const personalProjects = library ? [...new Set((options.personalProjects ?? []).map(p => p.trim()).filter(p => p && p.length <= 64))].slice(0, 32) : []
+  const candidates = share ? options.candidates?.slice(0, mode === 'plan' ? 12 : 5).map(c => ({
+    ref: c.ref, title: c.title, due: c.due, deadline: c.deadline, recurring: c.recurring, readOnly: c.readOnly,
+    durationMinutes: c.durationMinutes, fixedDate: c.fixedDate, priority: c.priority, blockedByRefs: c.blockedByRefs,
+    ...(location && c.location ? { location: c.location } : {}), ...(options.shareNotes && c.notes ? { notes: c.notes } : {}),
+  })) : undefined
   try {
-    const autoLocation = options.autoLocation === true
     const payload: Record<string, unknown> = {
-      text, autoClassify, projects, defaultMinutes, defaultUrgent, consent: true,
+      text, consent: true, resultVersion: 2, mode, shareCandidates: share, shareLocation: location,
+      shareNotes: share && !!options.shareNotes, selectedOnly: !!options.selectedOnly, sourceProvided: !!options.sourceProvided,
       zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
     }
     if (hasImages) payload.images = options.images
-    if (autoLocation) payload.autoLocation = true
-    if (autoLocation && options.locationContext) payload.locationContext = options.locationContext
-    if (personalProjects.length) payload.personalProjects = personalProjects
+    if (options.autoLocation) payload.autoLocation = true
+    if (library && location && options.locationContext && mode === 'check') payload.locationContext = options.locationContext
+    if (library && projects.length && mode === 'check') { payload.projects = projects; payload.autoClassify = true }
+    if (personalProjects.length && mode === 'check') payload.personalProjects = personalProjects
+    if (mode !== 'quick') { payload.defaultMinutes = options.defaultMinutes; payload.defaultUrgent = options.defaultUrgent }
     if (candidates?.length) payload.candidates = candidates
     if (hasRefine) {
-      payload.currentDrafts = options.currentDrafts!.slice(0, 60)
+      payload.currentDrafts = options.currentDrafts!.slice(0, 60).map(t => ({ title: t.title, due: t.due, deadline: t.deadline,
+        recurrence: t.recurrence, weekParity: t.weekParity, durationMinutes: t.durationMinutes, reminderMinutes: t.reminderMinutes, urgent: t.urgent,
+        ...(t.notes && options.shareNotes && share ? { notes: t.notes } : {}), ...(library && t.project ? { project: t.project } : {}) }))
       payload.instruction = options.instruction!.trim().slice(0, 1000)
-      if (options.history?.length) payload.history = options.history.slice(-8)
+      if (mode === 'plan' && library && location && options.shareNotes && options.history?.length) payload.history = options.history.slice(-4)
     }
     const data = await submitAndPollMeteorJob<ServerResponse>({
       jobsPath: '/api/meteor/parse/jobs',
@@ -710,14 +747,17 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
       onPhase: options.onPhase,
     })
     signal?.throwIfAborted()
-    const hydrated = hydrateServerDrafts(data, options, projects, personalProjects)
-    if (hydrated) return hydrated
+    const hydrated = hydrateServerDrafts(data, { ...options, mode }, projects, personalProjects)
+    if (hydrated) {
+      const shared = [hasImages ? `图片 ${options.images!.length} 张` : '', hasRefine ? `草稿 ${options.currentDrafts!.length} 条` : '',
+        candidates?.length ? `候选 ${candidates.length} 条` : '未发送已有日程', candidates?.some(c => c.location) ? '地点标签' : '',
+        candidates?.some(c => c.notes) ? '备注' : '', payload.locationContext ? '地点提示' : '', payload.projects ? '分类' : '',
+        payload.personalProjects ? '个人项目名' : '', payload.history ? '本次近期对话' : '']
+      return { ...hydrated, disclosure: shared.filter(Boolean).join(' · ') }
+    }
   } catch (err) {
     signal?.throwIfAborted()
-    const classified = classifyCaptureFailure(err, options, hasImages, hasRefine)
-    if (classified) return classified
+    return classifyCaptureFailure(err, hasImages, hasRefine)
   }
-  if (hasRefine) return { tasks: [], source: 'ai', warning: 'AI 未能返回有效的调整结果，上一轮结果已保留，请换一种说法重试。' }
-  if (hasImages) return { tasks: [], source: 'ai', warning: 'AI 未能从图片中识别出有效日程，请换更清晰的截图或补充说明文字后重试。' }
-  return localCapture(options, 'AI 暂时无响应，已使用本地解析，请核对日期和提醒。')
+  return classifyCaptureFailure(null, hasImages, hasRefine)
 }

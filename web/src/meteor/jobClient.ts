@@ -3,6 +3,8 @@
 // with short requests that survive mobile cellular NAT drops and iOS backgrounding,
 // triggers immediate wake-up polls on visibilitychange/online, cancels explicitly via
 // DELETE .../jobs/{id}, and transparently falls back to synchronous POST on 404/405.
+import { uuid } from '../lib/ids'
+import { recordJobTiming } from './jobTiming'
 import { ApiError, request } from '../lib/api'
 import { isTransientNetworkError, RequestTimeoutError } from '../lib/http'
 
@@ -87,13 +89,20 @@ function resolveTerminalEnvelope<T>(env: JobEnvelope<T>): { done: true; value: T
   return { done: false }
 }
 
-export async function resumeMeteorJob<T>(opts: {
+interface ResumeOptions {
   jobsPath: string
   jobId: string
   signal?: AbortSignal
   onPhase?: (phase: JobPollPhase) => void
   deadlineMs?: number
-}): Promise<T> {
+}
+
+export function resumeMeteorJob<T>(opts: ResumeOptions): Promise<T> {
+  if (import.meta.env.DEV) return recordJobTiming('resume', opts.jobsPath, undefined, send => poll<T>(opts, send))
+  return poll<T>(opts, request)
+}
+
+async function poll<T>(opts: ResumeOptions, send: typeof request): Promise<T> {
   const { jobsPath, jobId, signal, onPhase, deadlineMs = DEFAULT_DEADLINE_MS } = opts
   const deadline = Date.now() + deadlineMs
   let phase: JobPollPhase = 'running'
@@ -118,7 +127,7 @@ export async function resumeMeteorJob<T>(opts: {
       const remaining = deadline - Date.now()
       const pollTimeout = Math.min(POLL_TIMEOUT_MS, Math.max(2_000, remaining))
       try {
-        const env = await request<JobEnvelope<T>>(
+        const env = await send<JobEnvelope<T>>(
           'GET',
           `${jobsPath}/${encodeURIComponent(jobId)}`,
           undefined,
@@ -155,7 +164,26 @@ export async function resumeMeteorJob<T>(opts: {
   }
 }
 
-export async function submitAndPollMeteorJob<T>(opts: {
+// Older synchronous endpoints reject unknown keys. Project only the already
+// allowed fields, never rebuild context or broaden sharing for compatibility.
+function legacyBody(payload: unknown) {
+  if (!payload || typeof payload !== 'object') return payload
+  const body: Record<string, unknown> = { ...payload }
+  for (const field of ['operationId', 'resultVersion', 'mode', 'shareCandidates', 'shareLocation', 'shareNotes', 'selectedOnly', 'sourceProvided']) delete body[field]
+  for (const key of ['tasks', 'candidates', 'currentDrafts']) {
+    const rows = body[key]
+    if (!Array.isArray(rows)) continue
+    body[key] = rows.map(row => {
+      const item = { ...row }
+      for (const field of ['durationMinutes', 'fixedDate', 'priority', 'blockedByRefs']) delete item[field]
+      if (key === 'candidates') delete item.location
+      return item
+    })
+  }
+  return body
+}
+
+interface SubmitOptions {
   jobsPath: string
   syncPath: string
   payload: unknown
@@ -163,28 +191,38 @@ export async function submitAndPollMeteorJob<T>(opts: {
   signal?: AbortSignal
   onJobId?: (jobId: string) => void
   onPhase?: (phase: JobPollPhase) => void
-}): Promise<T> {
+}
+
+export function submitAndPollMeteorJob<T>(opts: SubmitOptions): Promise<T> {
+  if (import.meta.env.DEV) return recordJobTiming('submit', opts.jobsPath, opts.payload, send => submit<T>(opts, send))
+  return submit<T>(opts, request)
+}
+
+async function submit<T>(opts: SubmitOptions, send: typeof request): Promise<T> {
   const { jobsPath, syncPath, payload, syncTimeoutMs, signal, onJobId, onPhase } = opts
   signal?.throwIfAborted()
+  const body = payload && typeof payload === 'object' ? { operationId: uuid(), ...payload } : payload
+  let res: JobEnvelope<T> | T
   try {
-    const res = await request<JobEnvelope<T> | T>('POST', jobsPath, payload, false, {
-      signal,
-      timeoutMs: SUBMIT_TIMEOUT_MS,
-    })
-    signal?.throwIfAborted()
-    if (res && typeof res === 'object' && 'jobId' in res && typeof res.jobId === 'string' && res.jobId && 'status' in res) {
-      const env = res as JobEnvelope<T>
-      onJobId?.(env.jobId!)
-      const outcome = resolveTerminalEnvelope(env)
-      if (outcome.done) return outcome.value
-      return await resumeMeteorJob<T>({ jobsPath, jobId: env.jobId!, signal, onPhase })
-    }
-    return res as T
+    res = await send<JobEnvelope<T> | T>('POST', jobsPath, body, false, { signal, timeoutMs: SUBMIT_TIMEOUT_MS })
   } catch (err) {
     if (signal?.aborted) throw err
-    if (err instanceof ApiError && (err.status === 404 || err.status === 405)) {
-      return request<T>('POST', syncPath, payload, false, { signal, timeoutMs: syncTimeoutMs })
+    // A missing job endpoint is the only safe compatibility fallback. A missing
+    // job, connection, or model is never permission to start a second inference.
+    if (err instanceof ApiError && (err.status === 404 || err.status === 405) &&
+        ['error', 'not_found', 'method_not_allowed', 'route_not_found'].includes(err.code)) {
+      return send<T>('POST', syncPath, legacyBody(payload), false, { signal, timeoutMs: syncTimeoutMs })
     }
     throw err
   }
+  if (res && typeof res === 'object' && 'jobId' in res && typeof res.jobId === 'string' && res.jobId && 'status' in res) {
+    const jobId = res.jobId
+    if (signal?.aborted) { void cancelMeteorJob(jobsPath, jobId); throw makeAbortError() }
+    onJobId?.(jobId)
+    const outcome = resolveTerminalEnvelope(res as JobEnvelope<T>)
+    if (outcome.done) return outcome.value
+    return poll<T>({ jobsPath, jobId, signal, onPhase }, send)
+  }
+  signal?.throwIfAborted()
+  return res as T
 }

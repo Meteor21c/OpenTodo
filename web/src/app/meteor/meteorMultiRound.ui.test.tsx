@@ -121,7 +121,7 @@ describe('Multi-round AI capture refinement, photo retention, duplicate batch ba
     // Photo stays alive in vault while reviewing!
     expect(readPhotoVault(vKey)?.photos).toHaveLength(1)
 
-    // Click quick reply to generate Round 2 with memory-retained image + currentDrafts + instruction.
+    // Click quick reply to generate Round 2 with only currentDrafts + instruction. The image stays on this device.
     const quickBtn = [...document.querySelectorAll<HTMLButtonElement>('[data-testid="meteor-refine-followup"] button')]
       .find(b => b.textContent?.includes('持续 16 周'))!
     await click(quickBtn)
@@ -129,7 +129,7 @@ describe('Multi-round AI capture refinement, photo retention, duplicate batch ba
     await waitFor(() => !!document.querySelector('[data-testid="meteor-rounds-deck"]'))
     expect(parseCalls).toBe(2)
     expect(seenBodies[1].instruction).toBe('从下周一开始，持续 16 周')
-    expect(Array.isArray(seenBodies[1].images)).toBe(true)
+    expect(seenBodies[1].images).toBeUndefined()
     expect(Array.isArray(seenBodies[1].currentDrafts)).toBe(true)
     expect(document.querySelectorAll('[data-testid="meteor-rounds-deck"] [data-round]')).toHaveLength(2)
 

@@ -3411,6 +3411,9 @@
   "Check in {title} early ({date})": [
     "web/src/app/habits/HabitRow.tsx"
   ],
+  "Check the weather closer to this date.": [
+    "web/src/lib/i18n/errors.ts"
+  ],
   "Check your Meteor API connection and try again.": [
     "web/src/lib/i18n/errors.ts"
   ],
@@ -17205,6 +17208,9 @@
   ],
   "Set up two-factor · {n} waiting": [
     "web/src/app/SyncStatus.tsx"
+  ],
+  "Set up your personal map service first.": [
+    "web/src/lib/i18n/errors.ts"
   ],
   "Setting a new password needs a connection to the server. The page will retry when the network returns.": [
     "web/src/app/ResetScreen.tsx"

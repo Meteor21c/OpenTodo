@@ -9,6 +9,10 @@ import { connectionRoute } from './connection'
 import { clearPhotoVault, readPhotoVault, writePhotoVaultPhotos } from './meteorPhotoVault'
 import { r31Copy } from './r31Copy'
 
+// The in-memory vault keeps the same photo objects across page changes. An
+// explicit text-only choice follows those photos, never a newly attached one.
+const excludedPhotos = new WeakSet<PreparedPhoto>()
+
 export function useMeteorPhotos(busy: boolean, vaultKey?: string) {
   const initial = readPhotoVault(vaultKey)
   const [photos, setPhotos] = useState<PreparedPhoto[]>(() => initial?.photos ?? [])
@@ -84,9 +88,11 @@ export function useMeteorPhotos(busy: boolean, vaultKey?: string) {
     setPhotos([])
   }
 
-  function toWireImages(): CaptureImage[] | undefined {
-    return photosRef.current.length
-      ? photosRef.current.map((p) => ({ media_type: p.mediaType, data: p.data }))
+  function toWireImages(textOnly = false): CaptureImage[] | undefined {
+    if (textOnly) for (const photo of photosRef.current) excludedPhotos.add(photo)
+    const included = photosRef.current.filter(p => !excludedPhotos.has(p))
+    return included.length
+      ? included.map((p) => ({ media_type: p.mediaType, data: p.data }))
       : undefined
   }
 
@@ -151,7 +157,9 @@ export function MeteorPhotoStrip({
               </button>
             </div>
           ))}
-          <span className="mt-photo-note">{r31Copy.attachPhotoHint}</span>
+          <span className="mt-photo-note">{photos.some(p => excludedPhotos.has(p))
+            ? r31Copy.excludedPhotoHint(photos.filter(p => !excludedPhotos.has(p)).length)
+            : r31Copy.attachPhotoHint}</span>
         </div>
       )}
 

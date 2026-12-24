@@ -29,6 +29,7 @@ export interface CaptureJobSnapshot {
   jobId?: string
   startedAt: number
   text: string
+  intakeChoice?: import('../../meteor/intake').IntakeChoice
   hasImages: boolean
   originRoute: Route
   roundNumber: number
@@ -47,6 +48,7 @@ interface PersistedJobRecord {
   mode: 'parse' | 'refine'
   startedAt: number
   text: string
+  intakeChoice?: import('../../meteor/intake').IntakeChoice
   hasImages: boolean
   originRoute: Route
   roundNumber: number
@@ -135,6 +137,7 @@ export function startCaptureRunnerJob(opts: {
   scopeKey?: string
   mode: 'parse' | 'refine'
   text: string
+  intakeChoice?: import('../../meteor/intake').IntakeChoice
   hasImages: boolean
   usedAI: boolean
   encrypted: boolean
@@ -163,6 +166,7 @@ export function startCaptureRunnerJob(opts: {
     status: 'running',
     startedAt,
     text: opts.text,
+    intakeChoice: opts.intakeChoice,
     hasImages: opts.hasImages,
     originRoute: opts.originRoute,
     roundNumber: opts.roundNumber,
@@ -184,6 +188,7 @@ export function startCaptureRunnerJob(opts: {
         mode: opts.mode,
         startedAt,
         text: opts.text,
+        intakeChoice: opts.intakeChoice,
         hasImages: opts.hasImages,
         originRoute: opts.originRoute,
         roundNumber: opts.roundNumber,

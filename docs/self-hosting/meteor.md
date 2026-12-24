@@ -12,7 +12,23 @@ The Meteor build uses the same task store, accounts and sync engine on phones, d
 
 ## Accounts and privacy
 
-The calendar account owns the session. Connecting a personal AI provider is optional and requires approval by the account holder. The provider receives a capture only when the person submits it with AI enabled. Model usage may incur charges. When offline or using end-to-end encryption, capture uses local rules. After an offline save, the normal sync engine sends the changes when connectivity returns.
+The calendar account owns the session. Connecting a personal AI provider is optional and requires approval by the account holder. The provider receives a capture only when the person submits it with AI enabled. Model usage may incur charges. Turn AI off for local text capture. Encrypted accounts keep capture on the device. If the AI service is unreachable, the input remains available for retry or manual entry. Stopping a wait does not guarantee the provider has stopped processing. Offline saves sync when connectivity returns.
+
+## Smart capture
+
+Use the bottom input or the calendar assistant. With **AI 整理** on, choose **自动** for automatic selection or pick a mode for this request.
+
+| Mode | What happens |
+| --- | --- |
+| **快速录入** (Quick) | Extract a new task or timetable from the material supplied. Existing tasks are excluded from the model request. |
+| **智能核对** (Check) | Compare drafts locally. When sharing is on, up to five matching task summaries can go to the model. A similar title and a time conflict are separate findings. |
+| **综合规划** (Plan) | Start with the target day. Asking for a wider period can include up to seven days and at most twelve existing task summaries per model request. Compare the earliest available slots with a plan that leaves more room. |
+
+If a timetable is missing, the app asks for it before generating drafts. Add an image, paste the relevant times, select an existing task or continue with text alone. Review changed times and reminders. If a question affects only one draft, you can save the other ready items first. A simple batch reminder change runs locally. After a refresh you may need to attach the image again.
+
+The time check treats back-to-back sessions as separate. It labels estimated durations and flags nearby start times when an end is unknown. For planning, the app reserves 30 minutes when a duration is missing. Filling a draft leaves it open for review. Moving an existing task needs a separate preview and confirmation. Undo that move within 90 seconds, before another edit, while the task and permissions are unchanged.
+
+With maps and location sharing enabled, Plan can automatically use relevant saved locations to check daily forecasts and walking or driving times. Configure a personal **高德 Web 服务 Key** in map settings. These checks use Amap through your server. Place lookup uses a name or address, and routing uses the two points and travel mode. The device does not need to share a live GPS reading. You can change the starting point or skip the route. Driving estimates exclude pickup time. If the date is outside the forecast or the service is unavailable, you can still review and save the schedule.
 
 ## Email registration
 

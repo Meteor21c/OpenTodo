@@ -170,7 +170,7 @@ export const calendarUpgradeCopy = {
   unselectTaskAria: (title: string) => `取消选中 ${title}`,
   agentFooterHint: '工作流确认后执行 · 支持短时一键回滚',
   agentContextSummary: (photoCount: number, taskCount: number) =>
-    `发送上下文：${photoCount ? `${photoCount} 张图 · ` : ''}${taskCount} 条日程`,
+    `共享范围 · ${photoCount ? `${photoCount} 张图 · ` : ''}至多 ${taskCount} 条`,
   agentContextSelectedOnly: '仅发送已选事项',
   agentContextOmitNotes: '不含备注与地点',
   clarifyTaskPrefix: (title: string) => `事项：${title}`,

@@ -1,0 +1,1 @@
+Meteor capture and calendar can ask for missing material, limit what is sent for a quick entry, check for schedule conflicts and preview plans with optional weather and travel guidance. Failed or expired AI jobs preserve the original input without silently creating local tasks.

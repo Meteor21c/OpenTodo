@@ -35,6 +35,8 @@ type meteorJobError struct {
 }
 
 type meteorJob struct {
+	done         chan struct{}
+	operation    meteorOperation
 	id           string
 	uid          string
 	kind         string
@@ -59,13 +61,14 @@ type meteorJobSnapshot struct {
 // detached from the upload HTTP request so mobile cellular NAT resets, iOS backgrounding,
 // and in-app route switches never abort upstream model calls or waste billing.
 type meteorJobStore struct {
-	mu   sync.Mutex
-	jobs map[string]*meteorJob
-	wg   sync.WaitGroup
+	operations map[meteorOperation]meteorReceipt
+	mu         sync.Mutex
+	jobs       map[string]*meteorJob
+	wg         sync.WaitGroup
 }
 
 func newMeteorJobStore() *meteorJobStore {
-	return &meteorJobStore{jobs: make(map[string]*meteorJob)}
+	return &meteorJobStore{jobs: make(map[string]*meteorJob), operations: make(map[meteorOperation]meteorReceipt)}
 }
 
 func liftMeteorWriteDeadline(w http.ResponseWriter) {
@@ -86,6 +89,9 @@ func writeMeteorError(w http.ResponseWriter, err error, personal bool, fallbackM
 		writeError(w, http.StatusBadGateway, "provider_forbidden", "check access to the selected model")
 	case errors.Is(err, errMeteorLimited):
 		writeError(w, http.StatusBadGateway, "provider_limited", "model request limited, try again later")
+	case errors.Is(err, errMeteorGrant), errors.Is(err, errMeteorTruncated), errors.Is(err, errMeteorRefusal), errors.Is(err, context.DeadlineExceeded):
+		status, code, message := meteorErrorSpec(err, personal, fallbackMsg)
+		writeError(w, status, code, message)
 	default:
 		writeError(w, http.StatusBadGateway, "upstream_failed", fallbackMsg)
 	}
@@ -103,6 +109,12 @@ func meteorErrorSpec(err error, personal bool, fallbackMsg string) (int, string,
 		return http.StatusBadGateway, "provider_forbidden", "check access to the selected model"
 	case errors.Is(err, errMeteorLimited):
 		return http.StatusBadGateway, "provider_limited", "model request limited, try again later"
+	case errors.Is(err, errMeteorTruncated):
+		return http.StatusBadGateway, "output_truncated", "model output incomplete"
+	case errors.Is(err, errMeteorRefusal):
+		return http.StatusBadGateway, "model_refused", "model declined to extract tasks"
+	case errors.Is(err, errMeteorGrant):
+		return http.StatusConflict, "provider_changed", "check your AI connection"
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, "upstream_timeout", "model request timed out"
 	default:
@@ -111,6 +123,11 @@ func meteorErrorSpec(err error, personal bool, fallbackMsg string) (int, string,
 }
 
 func (st *meteorJobStore) pruneLocked(now time.Time) {
+	for k, rec := range st.operations {
+		if now.After(rec.expiry) {
+			delete(st.operations, k)
+		}
+	}
 	perUser := make(map[string][]*meteorJob)
 	for id, j := range st.jobs {
 		if j.status == meteorJobRunning {
@@ -118,6 +135,7 @@ func (st *meteorJobStore) pruneLocked(now time.Time) {
 				if j.cancel != nil {
 					j.cancel()
 				}
+				close(j.done)
 				delete(st.jobs, id)
 			}
 			continue
@@ -171,28 +189,6 @@ func (st *meteorJobStore) pruneLocked(now time.Time) {
 	}
 }
 
-func (st *meteorJobStore) start(uid, kind, connectionID string, now time.Time, cancel context.CancelFunc) (*meteorJob, bool) {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	st.pruneLocked(now)
-	if len(st.jobs) >= meteorJobMaxTotal {
-		return nil, false
-	}
-	id := meteorRandom()
-	j := &meteorJob{
-		id:           id,
-		uid:          uid,
-		kind:         kind,
-		connectionID: connectionID,
-		status:       meteorJobRunning,
-		createdAt:    now,
-		updatedAt:    now,
-		cancel:       cancel,
-	}
-	st.jobs[id] = j
-	return j, true
-}
-
 func (st *meteorJobStore) complete(id string, res any, jerr *meteorJobError, now time.Time) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -201,7 +197,7 @@ func (st *meteorJobStore) complete(id string, res any, jerr *meteorJobError, now
 		return
 	}
 	j.cancel = nil
-	j.updatedAt = now
+	st.finishLocked(j, now)
 	if jerr != nil {
 		j.status = meteorJobFailed
 		j.err = jerr
@@ -234,13 +230,13 @@ func (st *meteorJobStore) get(id, uid, kind string, now time.Time) (*meteorJobSn
 	return snap, true
 }
 
-func (st *meteorJobStore) cancelJob(id, uid, kind string, now time.Time) (bool, context.CancelFunc) {
+func (st *meteorJobStore) cancelJob(id, uid, kind string, now time.Time) (string, context.CancelFunc) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	st.pruneLocked(now)
 	j, ok := st.jobs[id]
 	if !ok || j.uid != uid || j.kind != kind {
-		return false, nil
+		return "", nil
 	}
 	fn := j.cancel
 	j.cancel = nil
@@ -248,9 +244,9 @@ func (st *meteorJobStore) cancelJob(id, uid, kind string, now time.Time) (bool, 
 		j.status = meteorJobCanceled
 		j.result = nil
 		j.err = nil
-		j.updatedAt = now
+		st.finishLocked(j, now)
 	}
-	return true, fn
+	return j.status, fn
 }
 
 func (s *Server) handleMeteorJobGet(w http.ResponseWriter, r *http.Request, kind string) {
@@ -276,16 +272,13 @@ func (s *Server) handleMeteorJobGet(w http.ResponseWriter, r *http.Request, kind
 		writeError(w, http.StatusNotFound, "not_found", "job not found")
 		return
 	}
-	if snap.connectionID != "" {
-		g, _ := s.personalMeteor(uid)
-		if g == nil || g.ID != snap.connectionID {
-			writeJSON(w, http.StatusOK, meteorJobSnapshot{
-				JobID:  snap.JobID,
-				Status: meteorJobFailed,
-				Error:  &meteorJobError{Code: "provider_changed", Message: "check your AI connection", Status: http.StatusConflict},
-			})
-			return
-		}
+	if !s.meteorGrantMatches(uid, snap.connectionID) {
+		writeJSON(w, http.StatusOK, meteorJobSnapshot{
+			JobID:  snap.JobID,
+			Status: meteorJobFailed,
+			Error:  &meteorJobError{Code: "provider_changed", Message: "check your AI connection", Status: http.StatusConflict},
+		})
+		return
 	}
 	writeJSON(w, http.StatusOK, snap)
 }
@@ -312,50 +305,28 @@ func (s *Server) handleMeteorJobDelete(w http.ResponseWriter, r *http.Request, k
 		writeError(w, http.StatusNotFound, "not_found", "job not found")
 		return
 	}
-	found, cancel := s.meteorJobs.cancelJob(id, uid, kind, s.now())
+	snap, found := s.meteorJobs.get(id, uid, kind, s.now())
 	if !found {
+		writeError(w, http.StatusNotFound, "not_found", "job not found")
+		return
+	}
+	if !s.meteorGrantMatches(uid, snap.connectionID) {
+		writeError(w, http.StatusConflict, "provider_changed", "check your AI connection")
+		return
+	}
+	status, cancel := s.meteorJobs.cancelJob(id, uid, kind, s.now())
+	if status == "" {
 		writeError(w, http.StatusNotFound, "not_found", "job not found")
 		return
 	}
 	if cancel != nil {
 		cancel()
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"jobId": id, "status": meteorJobCanceled})
+	writeJSON(w, http.StatusOK, map[string]any{"jobId": id, "status": status})
 }
 
 func (s *Server) handleMeteorParseJobCreate(w http.ResponseWriter, r *http.Request) {
-	prep, ok := s.prepareMeteorParse(w, r)
-	if !ok {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), meteorJobTimeout)
-	job, started := s.meteorJobs.start(prep.uid, meteorJobKindParse, prep.connectionID, s.now(), cancel)
-	if !started {
-		cancel()
-		prep.release()
-		writeError(w, http.StatusServiceUnavailable, "assistant_busy", "too many capture jobs in progress")
-		return
-	}
-	startedAt := s.now()
-	hasImages := len(prep.in.Images) > 0
-	hasRefine := prep.in.Instruction != ""
-	s.meteorJobs.wg.Go(func() {
-		defer cancel()
-		defer prep.release()
-		drafts, err := prep.parser.parse(ctx, prep.in, startedAt)
-		// Drop input image bytes immediately after model execution.
-		prep.in.Images = nil
-		if err != nil {
-			if !errors.Is(err, context.Canceled) && s.log != nil {
-				s.log.Warn("meteor capture failed", "reason", meteorErrorCategory(err), "has_images", hasImages, "refine", hasRefine, "async", true)
-			}
-			status, code, msg := meteorErrorSpec(err, prep.personal, "could not generate suggestions")
-			s.meteorJobs.complete(job.id, nil, &meteorJobError{Code: code, Message: msg, Status: status}, s.now())
-			return
-		}
-		s.meteorJobs.complete(job.id, drafts, nil, s.now())
-	})
-	writeJSON(w, http.StatusAccepted, map[string]any{"jobId": job.id, "status": meteorJobRunning})
+	s.submitMeteorParse(w, r, true)
 }
 
 func (s *Server) handleMeteorParseJobGet(w http.ResponseWriter, r *http.Request) {
@@ -367,36 +338,7 @@ func (s *Server) handleMeteorParseJobDelete(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleMeteorCalendarAgentJobCreate(w http.ResponseWriter, r *http.Request) {
-	prep, ok := s.prepareMeteorCalendarAgent(w, r)
-	if !ok {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), meteorJobTimeout)
-	job, started := s.meteorJobs.start(prep.uid, meteorJobKindCalAgent, prep.connectionID, s.now(), cancel)
-	if !started {
-		cancel()
-		prep.release()
-		writeError(w, http.StatusServiceUnavailable, "assistant_busy", "too many calendar agent jobs in progress")
-		return
-	}
-	startedAt := s.now()
-	hasImages := len(prep.in.Images) > 0
-	s.meteorJobs.wg.Go(func() {
-		defer cancel()
-		defer prep.release()
-		out, err := prep.parser.runCalendarAgent(ctx, prep.in, startedAt)
-		prep.in.Images = nil
-		if err != nil {
-			if !errors.Is(err, context.Canceled) && s.log != nil {
-				s.log.Warn("meteor calendar agent failed", "reason", meteorErrorCategory(err), "has_images", hasImages, "async", true)
-			}
-			status, code, msg := meteorErrorSpec(err, prep.personal, "could not process calendar agent request")
-			s.meteorJobs.complete(job.id, nil, &meteorJobError{Code: code, Message: msg, Status: status}, s.now())
-			return
-		}
-		s.meteorJobs.complete(job.id, out, nil, s.now())
-	})
-	writeJSON(w, http.StatusAccepted, map[string]any{"jobId": job.id, "status": meteorJobRunning})
+	s.submitMeteorCalendar(w, r, true)
 }
 
 func (s *Server) handleMeteorCalendarAgentJobGet(w http.ResponseWriter, r *http.Request) {

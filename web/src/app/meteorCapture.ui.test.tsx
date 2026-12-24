@@ -31,6 +31,8 @@ let standalone = false
 let personalRevision: string | undefined
 let n = 0
 let providerCalls: string[] = []
+let successfulDraft: string | undefined
+const jobsPath = '/api/meteor/parse/jobs'
 
 beforeEach(() => {
   useDatabase('meteor-ui-' + Date.now() + '-' + n++)
@@ -42,15 +44,18 @@ beforeEach(() => {
   standalone = false
   personalRevision = undefined
   providerCalls = []
+  successfulDraft = undefined
   window.matchMedia = ((q: string) => ({
     matches: minWidthPx(q) <= width, media: q, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   })) as typeof window.matchMedia
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected, connection: personalRevision, standalone }))
-    if (String(url).includes('/api/meteor/parse')) {
+    if (String(url) === jobsPath && init?.method === 'POST') {
       providerCalls.push(String(init?.body))
-      return new Response('{"error":{"code":"assistant_disabled","message":"offline"}}', { status: 409, headers: { 'Content-Type': 'application/json' } })
+      if (!successfulDraft) return Response.json({ error: { code: 'assistant_disabled', message: 'offline' } }, { status: 409 })
+      const task = { title: successfulDraft, notes: '', project: '', due: '', reminderMinutes: null, urgent: false }
+      return Response.json({ jobId: `job-${providerCalls.length}`, status: 'done', result: { kind: 'drafts', tasks: [task] } })
     }
     return new Response('{}', { status: 404 })
   }))
@@ -66,6 +71,7 @@ afterEach(() => {
 const entry = () => document.querySelector<HTMLTextAreaElement>('textarea[data-meteor-input]')!
 const aiSwitch = () => document.querySelector<HTMLButtonElement>('.mt-entry-info [role="switch"]')!
 const connect = () => document.querySelector<HTMLButtonElement>('.mt-entry-info .mt-connect')!
+const entryError = () => document.querySelector('.mt-entry-info [role="alert"]')?.textContent
 const submit = () => click(document.querySelector('[aria-label="整理并预览"]')!)
 const option = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] button')].find(b => b.textContent === text)!
 async function shell(role: User['role'] = 'owner') {
@@ -101,6 +107,7 @@ describe('Meteor workspace', () => {
   it('persists a local choice, then submits the latest personal selection once only on request', async () => {
     connected = true
     personalRevision = 'before'
+    successfulDraft = '汇总周四资料'
     const view = await shell('member')
     try {
       await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
@@ -121,17 +128,19 @@ describe('Meteor workspace', () => {
       await submit()
       await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
       expect(providerCalls).toHaveLength(1)
-      expect(JSON.parse(providerCalls[0])).toMatchObject({ connection: 'after', consent: true })
+      expect(JSON.parse(providerCalls[0])).toMatchObject({ connection: 'after', consent: true, mode: 'quick', shareCandidates: false })
+      expect(dialog()?.querySelector('.mt-draft')?.textContent).toContain(successfulDraft)
+      expect(dialog()?.textContent).toContain('AI 已整理')
       expect(await db.tasks.count()).toBe(0)
     } finally { await view.unmount() }
   })
 
-  it('retries a failed status read without posting text and shows a rejected connection in review', async () => {
+  it('retries a failed status read without posting text and keeps rejected input in place for reconnection', async () => {
     let mode: 'down' | 'ready' | 'check' = 'down'
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
       if (String(url) === '/api/meteor/status') return mode === 'down' ? Response.json({}, { status: 503 }) :
         Response.json(mode === 'ready' ? { available: true, connection: 'v1' } : { available: false, reason: 'check' })
-      if (String(url) === '/api/meteor/parse') {
+      if (String(url) === jobsPath && init?.method === 'POST') {
         providerCalls.push(String(init?.body))
         mode = 'check'
         return Response.json({ error: { code: 'connection_rejected', message: 'private error' } }, { status: 502 })
@@ -148,14 +157,15 @@ describe('Meteor workspace', () => {
       await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
       expect(providerCalls).toHaveLength(0)
       await submit()
-      await waitFor(() => !!dialog()?.querySelector('.mt-connect'))
-      expect(dialog()?.textContent).toContain('流星 API 未通过授权验证')
-      expect(dialog()?.textContent).not.toContain('private error')
-      await click(action('编辑原文'))
+      await waitFor(() => !!entryError())
+      expect(entryError()).toContain('流星 API 授权已失效，请重新连接')
+      expect(document.body.textContent).not.toContain('private error')
+      expect(dialog()).toBeNull()
       expect(entry().value).toBe('周五读书')
-      expect(connect().textContent).toBe('检查连接')
+      await waitFor(() => connect()?.textContent === '检查连接', 'refresh rejected grant without resubmitting')
       expect(aiSwitch()).toBeNull()
       expect(providerCalls).toHaveLength(1)
+      expect(fetch).not.toHaveBeenCalledWith('/api/meteor/parse', expect.anything())
       expect(await db.tasks.count()).toBe(0)
     } finally { await view.unmount() }
   })
@@ -209,6 +219,7 @@ describe('Meteor workspace', () => {
     ] })
     connected = true
     standalone = true
+    successfulDraft = '核对图表'
     localStorage.setItem('ot.meteor.consent.u1', 'ai')
     const r = await shell()
     await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
@@ -236,6 +247,8 @@ describe('Meteor workspace', () => {
     await click(document.querySelector('.mt-context button')!)
     await submit()
     await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(providerCalls).toHaveLength(2)
+    expect(providerCalls[1]).not.toMatch(/林夏|实验室|lin@example|assigneeId|projectId/)
     expect(dialog()?.textContent).not.toContain('实验室')
     await r.unmount()
   })
@@ -289,18 +302,60 @@ describe('Meteor workspace', () => {
     await r.unmount()
   })
 
-  it('uses a member’s own grant on submit, with local fallback and no write before review', async () => {
+  it('asks for a missing timetable before calling AI and includes the original request when the user supplies text', async () => {
+    connected = true
+    personalRevision = 'personal-revision'
+    successfulDraft = '数据结构'
+    const r = await shell('member')
+    try {
+      await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
+      const request = '帮我识别这张课表'
+      await type(entry(), request)
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('[data-testid="meteor-material-question"]'))
+      expect(dialog()?.textContent).toContain('还没收到课表')
+      expect(dialog()?.querySelector('blockquote')?.textContent).toBe(request)
+      expect(dialog()?.querySelector('.mt-draft')).toBeNull()
+      expect(action('补图片')).toBeTruthy()
+      expect(action('选择已有课表')).toBeTruthy()
+      expect(providerCalls).toHaveLength(0)
+      expect(await db.tasks.count()).toBe(0)
+      await click(action('粘贴课表'))
+      const detail = '周四上午九点上数据结构课'
+      await type(dialog()!.querySelector<HTMLTextAreaElement>('textarea[aria-label="补充内容"]')!, detail)
+      expect(providerCalls).toHaveLength(0)
+      await click(action('继续整理'))
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(1)
+      expect(JSON.parse(providerCalls[0])).toMatchObject({ text: `${request}\n${detail}`, sourceProvided: true })
+      expect(dialog()?.querySelector('.mt-draft')?.textContent).toContain(successfulDraft)
+      expect(await db.tasks.count()).toBe(0)
+    } finally { await r.unmount() }
+  })
+
+  it('uses a member’s own grant and only tries local parsing after an explicit choice', async () => {
     connected = true
     personalRevision = 'personal-revision'
     const r = await shell('member')
     await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
-    await type(entry(), '明天核对图表')
+    await type(entry(), '明天整理图表')
     expect(providerCalls).toHaveLength(0)
     await submit()
-    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    await waitFor(() => !!entryError())
     expect(providerCalls).toHaveLength(1)
     expect(JSON.parse(providerCalls[0])).toMatchObject({ consent: true, connection: personalRevision })
-    expect(dialog()?.textContent).toContain('本机整理')
+    expect(entryError()).toContain('服务器尚未配置 AI')
+    expect(entry().value).toBe('明天整理图表')
+    expect(dialog()).toBeNull()
+    expect(await db.tasks.count()).toBe(0)
+    const actions = [...document.querySelectorAll<HTMLButtonElement>('.mt-intake-actions button')]
+    expect(actions.map(button => button.textContent)).toContain('重试')
+    await click(actions.find(button => button.textContent === '用本机试算')!)
+    await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+    expect(dialog()?.textContent).toContain('已在本机整理')
+    expect(dialog()?.querySelector('.mt-draft')?.textContent).toContain('整理图表')
+    expect(providerCalls).toHaveLength(1)
+    expect(fetch).not.toHaveBeenCalledWith('/api/meteor/parse', expect.anything())
     expect(await db.tasks.count()).toBe(0)
     await r.unmount()
   })
@@ -342,6 +397,7 @@ describe('Meteor workspace', () => {
   it('requires one opt-in, ignores IME/shift Enter and only sends on a deliberate submission', async () => {
     connected = true
     standalone = true
+    successfulDraft = '组会'
     const r = await shell()
     await waitFor(() => document.body.textContent!.includes('选择整理方式'))
     await type(entry(), '明天组会')
@@ -354,13 +410,17 @@ describe('Meteor workspace', () => {
     await click(option('开启 AI 并整理'))
     await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
     expect(providerCalls).toHaveLength(1)
-    expect(dialog()!.textContent).toContain('已使用本地解析')
+    expect(JSON.parse(providerCalls[0])).toMatchObject({ text: '明天组会', consent: true })
+    expect(dialog()!.textContent).toContain('AI 已整理')
     await click(action('编辑原文'))
+    successfulDraft = '读论文'
     await type(entry(), '明天读论文')
     expect(providerCalls).toHaveLength(1)
     await submit()
     await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
     expect(providerCalls).toHaveLength(2)
+    expect(JSON.parse(providerCalls[1])).toMatchObject({ text: '明天读论文', consent: true })
+    expect(dialog()?.querySelector('.mt-draft')?.textContent).toContain('读论文')
     expect(await db.tasks.count()).toBe(0)
     await r.unmount()
   })
@@ -483,7 +543,7 @@ describe('Chinese capture', () => {
     await r.unmount()
   })
 
-  it('the AI button is explicit and an unavailable model still gives a review, with no write', async () => {
+  it('keeps the original input on AI failure until the user requests local review, with no write', async () => {
     connected = true
     personalRevision = 'selected'
     const r = await render(<MeteorCapture user={user} fromSheet={false} />)
@@ -491,11 +551,16 @@ describe('Chinese capture', () => {
     expect(providerCalls).toHaveLength(0)
     await waitFor(() => !!action('AI 整理'))
     await click(action('AI 整理'))
-    await waitFor(() => !!dialog()!.querySelector('fieldset'))
+    await waitFor(() => !!dialog()?.textContent?.includes('服务器尚未配置 AI'))
     expect(providerCalls).toHaveLength(1)
     expect(JSON.parse(providerCalls[0])).toMatchObject({ text: '明天下午四点开会', consent: true })
-    expect(dialog()!.textContent).toContain('本机整理')
-    expect(dialog()!.textContent).toContain('服务器尚未配置 AI')
+    expect(input().value).toBe('明天下午四点开会')
+    expect(dialog()!.querySelector('fieldset')).toBeNull()
+    expect(await db.tasks.count()).toBe(0)
+    await click(action('本地整理'))
+    await waitFor(() => !!dialog()!.querySelector('fieldset'))
+    expect(dialog()!.textContent).toContain('已在本机整理')
+    expect(providerCalls).toHaveLength(1)
     expect(await db.tasks.count()).toBe(0)
     await r.unmount()
   })
@@ -586,11 +651,13 @@ describe('Meteor dedup, links & cross-day tracking', () => {
     } finally { await r.unmount() }
   })
 
-  it('attaches bounded sanitized candidates when enabled and omits them when opted out', async () => {
+  it('sends sanitized candidates only for checking, and none for quick entry or when sharing is off', async () => {
     const today = logicalToday()
-    await createTask({ title: '提交差旅费报销单', due: { date: today } })
+    const privateId = await createTask({ title: '提交差旅费报销单', description: '私人票据备注', due: { date: today } })
+    await createProject({ name: '个人差旅项目' })
     connected = true
     personalRevision = 'rev-cand'
+    successfulDraft = '申请差旅报销'
     const r = await shell('member')
     try {
       await waitFor(() => aiSwitch()?.getAttribute('aria-checked') === 'true')
@@ -598,24 +665,44 @@ describe('Meteor dedup, links & cross-day tracking', () => {
       await submit()
       await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
       expect(providerCalls).toHaveLength(1)
-      const firstBody = JSON.parse(providerCalls[0])
-      expect(firstBody.candidates).toHaveLength(1)
-      expect(firstBody.candidates[0]).toMatchObject({ ref: 'c1', title: '提交差旅费报销单' })
+      const quick = JSON.parse(providerCalls[0])
+      expect(quick).toMatchObject({ mode: 'quick', shareCandidates: false, shareNotes: false, shareLocation: false })
+      for (const key of ['candidates', 'projects', 'personalProjects', 'locationContext']) expect(quick).not.toHaveProperty(key)
+      expect(providerCalls[0]).not.toMatch(/提交差旅费报销单|私人票据备注|个人差旅项目/)
+
+      await click(action('编辑原文'))
+      await type(entry(), '核对今天提交差旅费报销单')
+      await submit()
+      await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
+      expect(providerCalls).toHaveLength(2)
+      const checked = JSON.parse(providerCalls[1])
+      expect(checked).toMatchObject({ mode: 'check', shareCandidates: true, shareNotes: false })
+      expect(checked.candidates).toHaveLength(1)
+      expect(checked.candidates[0]).toMatchObject({ ref: 'c1', title: '提交差旅费报销单' })
+      expect(checked.personalProjects).toContain('个人差旅项目')
+      expect(providerCalls[1]).not.toContain(privateId)
+      expect(providerCalls[1]).not.toMatch(/私人票据备注|assigneeId|projectId/)
 
       // Opt out of candidate sharing on this device.
       await click(action('编辑原文'))
       await click(document.querySelector('[aria-label="录入选项"]')!)
-      await waitFor(() => !!document.querySelector('[data-meteor-sheet] details'))
+      await waitFor(() => !!document.querySelector('[data-meteor-sheet] details summary'))
+      await click(document.querySelector('[data-meteor-sheet] details summary')!)
       const toggle = [...document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] [role="switch"]')]
-        .find(el => el.parentElement?.textContent?.includes('附带最多 5 条本地候选事项') || el.getAttribute('aria-label')?.includes('附带') || el.textContent?.includes('附带'))
-        ?? document.querySelectorAll<HTMLButtonElement>('[data-meteor-sheet] [role="switch"]')[2]
-      expect(toggle).toBeTruthy()
+        .find(el => el.closest('label')?.textContent === '允许 AI 参考相关日程')
+      expect(toggle?.getAttribute('aria-checked')).toBe('true')
       await click(toggle!)
+      expect(toggle?.getAttribute('aria-checked')).toBe('false')
       await click(document.querySelector('[data-meteor-sheet] [data-overlay-close]')!)
       await submit()
       await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
-      expect(providerCalls).toHaveLength(2)
-      expect(JSON.parse(providerCalls[1]).candidates).toBeUndefined()
+      expect(providerCalls).toHaveLength(3)
+      const optedOut = JSON.parse(providerCalls[2])
+      expect(optedOut).toMatchObject({ text: checked.text, mode: 'check', shareCandidates: false, shareNotes: false, shareLocation: false })
+      for (const key of ['candidates', 'projects', 'personalProjects', 'locationContext']) expect(optedOut).not.toHaveProperty(key)
+      expect(providerCalls[2]).not.toContain(privateId)
+      expect(providerCalls[2]).not.toMatch(/私人票据备注|个人差旅项目/)
+      expect(await db.tasks.count()).toBe(1)
     } finally { await r.unmount() }
   })
 

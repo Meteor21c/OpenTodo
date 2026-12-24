@@ -2492,19 +2492,30 @@ The calendar protects grants in its secrets directory. They allow up to 90 days 
 | Method | Path | Result |
 | --- | --- | --- |
 | `GET` | `/api/meteor/status` | Returns `{available, connection?}` locally. The optional connection revision identifies the selected route and grants no access. |
-| `POST` | `/api/meteor/parse` | With consent, proposes up to 20 drafts. The request never creates tasks or sends notifications. |
-| `POST` | `/api/meteor/calendar-agent` | With consent, plans a concise Calendar Agent reply, date clarification, draft creation or structured batch workflow preview without mutating tasks. |
+| `POST` | `/api/meteor/parse` | With consent, proposes up to 60 drafts. Version 2 can also ask for missing information or return planning advice. The request never creates tasks or sends notifications. |
+| `POST` | `/api/meteor/calendar-agent` | With consent, returns a reply, a clarification, up to 60 draft events or a batch workflow preview without mutating tasks. |
 | `POST` | `/api/meteor/parse/jobs` | Same body and checks as `/api/meteor/parse`, but answers 202 `{jobId, status}` at once and runs the model call detached from the upload connection, so a page switch or brief network drop does not cancel it. 503 `assistant_busy` when too many jobs are in progress. |
 | `GET` | `/api/meteor/parse/jobs/{id}` | Polls a capture job: `{jobId, status}` with `running`, `done` (plus `result`, the `/api/meteor/parse` response), `error` (plus `error {status, code, message}`; `upstream_timeout` when the model ran out of time) or `canceled`. Another account's job, an expired job or a scope-restricted token returns 404. |
-| `DELETE` | `/api/meteor/parse/jobs/{id}` | Cancels the caller's capture job and stops the upstream model request. |
+| `DELETE` | `/api/meteor/parse/jobs/{id}` | Cancels the caller's capture job and requests cancellation upstream. |
 | `POST` | `/api/meteor/calendar-agent/jobs` | Detached variant of `/api/meteor/calendar-agent` with the same 202 job contract. |
 | `GET` | `/api/meteor/calendar-agent/jobs/{id}` | Polls a Calendar Agent job; same states and isolation as capture jobs. |
-| `DELETE` | `/api/meteor/calendar-agent/jobs/{id}` | Cancels the caller's Calendar Agent job. |
+| `DELETE` | `/api/meteor/calendar-agent/jobs/{id}` | Cancels the caller's Calendar Agent job and requests cancellation upstream. |
 | `GET`, `PUT`, `DELETE` | `/api/meteor/maps-key` | Read masked status, store an encrypted personal Amap Web Service API key, or clear it without returning cleartext. |
 | `GET` | `/api/meteor/places/search` | Search places via the user's optional Amap Web Service key (converting GCJ-02 to WGS-84) with automatic fallback to proximity-biased built-in geocoding. |
 | `GET` | `/api/meteor/places/reverse` | Reverse-geocode WGS-84 coordinates via the user's optional Amap Web Service key with automatic fallback to built-in reverse geocoding. |
+| `POST` | `/api/meteor/planning/resolve` | Send `{query}` to resolve a single place with the personal Amap key. Returns up to five WGS-84 matches for disambiguation. |
+| `POST` | `/api/meteor/planning/weather` | Send `{destination: {lat, lon}, date}` with a Beijing calendar date. Returns one verified daily forecast including source and report time. A date outside coverage returns 422 `outside_forecast`. |
+| `POST` | `/api/meteor/planning/route` | Send `{origin: {lat, lon}, destination: {lat, lon}, mode}` in WGS-84 with `walking` or `driving`. Returns the estimated travel minutes rounded up, source and check time. Waiting and arrival buffers are separate. |
 
-After explicit opt-in, submitting the field sends `{text, projects, autoClassify, defaultMinutes, defaultUrgent, consent: true, zone?, selectedDay?, connection?, candidates?}`. Echo the current personal connection revision when present. A stale revision returns 409. Input is limited to 2,000 characters. The optional `projects` list contains up to 32 personal category names. When the user enables candidate sharing on an unencrypted device, `candidates` holds at most 5 sanitized local summaries (`ref` `c1`–`c5`, `title`, optional `due`, `deadline`, `category`, short `notes`, `recurring`, `readOnly`) without internal task IDs, project IDs or member lists. A device can send its IANA time zone and selected calendar date (`YYYY-MM-DD`). Older clients use Asia/Shanghai. An explicit date in the text wins over the selected day.
+Planning map requests require a signed-in browser session or app grant, enabled maps and an unencrypted account with its own Amap key. They are unavailable on demos. Missing configuration or encryption returns 409, malformed inputs 400, throttling 429 and unverifiable provider results 502. These calls never send task text or a calendar to the map provider and do not create tasks. Only regional forecasts are reused on the server, in memory for up to 15 minutes per account and key.
+
+After opt-in, send `consent: true`, `resultVersion: 2`, `mode` (`quick`, `check` or `plan`), `text` (up to 2,000 characters) and optional `images`. Echo the current personal `connection` revision when present. A stale revision returns 409. Use an IANA `zone` (default `Asia/Shanghai`) and dates in `YYYY-MM-DD` format. Capture accepts `selectedDay`. Calendar Agent accepts `selectedDays` and an optional `viewFrom` and `viewTo` pair. The app plans for one day unless the user requests a wider range, up to seven consecutive days. An explicit date in the text takes precedence over the selected day.
+
+Quick mode excludes existing schedule summaries. With `shareCandidates: true`, check mode accepts up to five and plan mode up to twelve. Capture uses `candidates` with temporary references `c1` through `c12` and Calendar Agent uses `tasks` with `t1` through `t12`. Include only the allowed summaries and omit internal IDs and member lists. For `selectedOnly: true`, the client restricts summaries to the user's selection. The server removes project and category lists for this setting and for plan mode. Sharing existing notes requires `shareNotes`. Sharing existing location labels requires both `shareLocation` and `autoLocation`. In check mode, capture can include up to 32 personal category names in `projects` for `autoClassify`. Clients omitting `resultVersion` retain the legacy response format.
+
+When source material is missing, capture can return `kind: "clarify"` with `tasks: []`, a `question` and `actions`. Calendar Agent uses `mode: "clarify"` with the question and actions in `clarify`. Supported actions are `attach`, `paste`, `choose_source`, `text_only` and `reply`. Set `sourceProvided` after supplying the source or explicitly choosing text-only processing. A response with drafts and `followUp` can mark just the drafts that require an answer using zero-based `requiredIndices`.
+
+Generate one `operationId` per submission using 16–96 ASCII letters, digits, underscores or hyphens. A server process deduplicates by account, connection revision, operation type and ID until ten minutes after completion. Once a job ID is available, poll that job. Resubmitting after a restart or expiry can incur another charge. Cancellation cannot guarantee that a provider has stopped processing or billing. A model refusal or incomplete output returns 502 (`model_refused` or `output_truncated`), and a model timeout returns 504 (`upstream_timeout`). Async jobs report these codes in `error`. See [verified Meteor model options](contributing/meteor-model-capabilities.md) for routing and diagnostics.
 
 Each draft in `tasks` contains `title`, `notes`, `project` (a personal category), `due` (a local date or minute), optional `deadline` (the independent last acceptable date), `reminderMinutes` (minutes before the planned time or null), `urgent`, and optional validated relation/link hints (`relation`, `candidateRef`, `reason`, `waitingFor`, `fixedDate`, `relative`, `blockedByRefs`). Project IDs and member choices stay on the device. The user reviews every item before the device applies a single undoable sync batch. Local capture remains available when the model is unavailable.
 
@@ -3079,7 +3090,9 @@ Every error answers `{"error":{"code","message"}}`; some validation errors add `
 | `invalid_scope` | 400 | an OAuth client or token request for a scope other than `read` or `agent` |
 | `feeds_disabled` | 404 | the [calendar feed](#calendar-feeds) routes while the owner has calendar feeds off |
 | `channels_disabled` | 404 | the [notification channel](#notification-channels) routes while the owner has them off |
-| `maps_disabled` | 404 | the [map](#maps) routes while the owner has maps off |
+| `maps_disabled` | 404, 409 | the [map](#maps) routes while the owner has maps off, or Meteor planning with maps disabled |
+| `maps_key_required` | 409 | Meteor travel planning requires a personal Amap service key |
+| `outside_forecast` | 422 | the requested date is outside the available daily forecast |
 | `maps_unavailable` | 502 | the map provider did not answer |
 | `own_key_missing` | 409 | a voice note written down with `?via=own` while the caller has no own OpenAI or Gemini key in use |
 | `stt_not_configured` | 409 | dictation while no [speech-to-text](#speech-to-text) service is connected |

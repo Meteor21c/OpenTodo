@@ -86,6 +86,7 @@ All five options are optional. Personal login requires a matching client registr
 | `OPENTODO_METEOR_OAUTH_ISSUER` | unset, off | Set to `https://api.meteor21c.fun` to allow individual Meteor API connections. |
 | `OPENTODO_METEOR_BASE_URL` | unset, off | Public HTTPS Chat Completions base ending in `/v1` for the owner's capture. |
 | `OPENTODO_METEOR_MODEL` | unset | Text model for the owner. |
+| `OPENTODO_METEOR_VERIFIED_CAPABILITIES` | unset, use model defaults | Optional JSON array of [verified Meteor model options](../contributing/meteor-model-capabilities.md) for each exact endpoint, billing group and model. |
 | `OPENTODO_METEOR_API_KEY_FILE` | unset | Mounted secret for the owner. A file takes precedence even if it cannot be read. |
 | `OPENTODO_METEOR_API_KEY` | unset | Owner's key when no file is configured. Prefer a mounted secret. |
 
