@@ -1,0 +1,1 @@
+- **Meteor AI now decides when to ask for missing details.** Quick capture, calendar and desktop entry send text to your model even when you mention a timetable without attaching it. Review the question, then send missing information and a reminder time together. Typed follow-ups can incur model charges.

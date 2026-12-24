@@ -38,22 +38,24 @@ type meteorWritableProject struct {
 
 type meteorCalendarAgentInput struct {
 	meteorControls
-	Connection       string                  `json:"connection,omitempty"`
-	Text             string                  `json:"text"`
-	Images           []assistant.Image       `json:"images,omitempty"`
-	Consent          bool                    `json:"consent,omitempty"`
-	Zone             string                  `json:"zone,omitempty"`
-	SelectedDays     []string                `json:"selectedDays,omitempty"`
-	ViewFrom         string                  `json:"viewFrom,omitempty"`
-	ViewTo           string                  `json:"viewTo,omitempty"`
-	Tasks            []meteorCalendarTask    `json:"tasks,omitempty"`
-	WritableProjects []meteorWritableProject `json:"writableProjects,omitempty"`
-	Categories       []string                `json:"categories,omitempty"`
-	AutoLocation     bool                    `json:"autoLocation,omitempty"`
-	LocationContext  *meteorLocationContext  `json:"locationContext,omitempty"`
+	PendingDraftCount int                     `json:"pendingDraftCount,omitempty"`
+	Connection        string                  `json:"connection,omitempty"`
+	Text              string                  `json:"text"`
+	Images            []assistant.Image       `json:"images,omitempty"`
+	Consent           bool                    `json:"consent,omitempty"`
+	Zone              string                  `json:"zone,omitempty"`
+	SelectedDays      []string                `json:"selectedDays,omitempty"`
+	ViewFrom          string                  `json:"viewFrom,omitempty"`
+	ViewTo            string                  `json:"viewTo,omitempty"`
+	Tasks             []meteorCalendarTask    `json:"tasks,omitempty"`
+	WritableProjects  []meteorWritableProject `json:"writableProjects,omitempty"`
+	Categories        []string                `json:"categories,omitempty"`
+	AutoLocation      bool                    `json:"autoLocation,omitempty"`
+	LocationContext   *meteorLocationContext  `json:"locationContext,omitempty"`
 }
 
 type meteorAgentClarify struct {
+	Reason        string   `json:"reason,omitempty"`
 	Actions       []string `json:"actions,omitempty"`
 	QuickReplies  []string `json:"quickReplies,omitempty"`
 	Question      string   `json:"question"`
@@ -78,6 +80,9 @@ type meteorAgentOp struct {
 }
 
 type meteorCalendarAgentResponse struct {
+	ReminderMinutes *int                `json:"reminderMinutes,omitempty"`
+	ClearReminder   bool                `json:"clearReminder,omitempty"`
+	DefaultReminder bool                `json:"defaultReminder,omitempty"`
 	FollowUp        string              `json:"followUp,omitempty"`
 	QuickReplies    []string            `json:"quickReplies,omitempty"`
 	RequiredIndices []int               `json:"requiredIndices,omitempty"`
@@ -184,6 +189,9 @@ func (s *Server) handleMeteorCalendarAgent(w http.ResponseWriter, r *http.Reques
 }
 
 func validateCalendarAgentInput(in meteorCalendarAgentInput) bool {
+	if in.PendingDraftCount < 0 || in.PendingDraftCount > 60 || (in.PendingDraftCount > 0 && in.ResultVersion != 2) {
+		return false
+	}
 	textLimit := 1500
 	if in.ResultVersion == 2 {
 		textLimit = 2000
@@ -282,6 +290,18 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 	}
 
 	switch out.Mode {
+	case "draft_reminder":
+		if in.ResultVersion != 2 || in.PendingDraftCount < 1 || len(out.Creates)+len(out.Operations) > 0 || out.Clarify != nil {
+			return empty, errMeteor
+		}
+		if n := out.ReminderMinutes; n != nil {
+			if *n < 0 || *n > 40320 || out.ClearReminder || out.DefaultReminder {
+				return empty, errMeteor
+			}
+		} else if out.ClearReminder == out.DefaultReminder {
+			return empty, errMeteor
+		}
+		return meteorCalendarAgentResponse{Mode: out.Mode, ReminderMinutes: out.ReminderMinutes, ClearReminder: out.ClearReminder, DefaultReminder: out.DefaultReminder}, nil
 	case "answer":
 		if out.Reply == "" {
 			return empty, errMeteor
@@ -292,7 +312,7 @@ func sanitizeCalendarAgentResponse(out meteorCalendarAgentResponse, in meteorCal
 		if out.Clarify == nil || !meteorString(out.Clarify.Question, 240) {
 			return empty, errMeteor
 		}
-		actions := meteorActions(out.Clarify.Actions)
+		actions := meteorActions(out.Clarify.Actions, out.Clarify.Reason)
 		if in.ResultVersion == 2 && len(actions) == 0 {
 			return empty, errMeteorEmptyTasks
 		}

@@ -10,6 +10,7 @@ import DesktopSession from './DesktopSession'
 
 const user: User = { id: 'owner', email: 'owner@example.com', name: 'Owner', role: 'owner', createdAt: 1 }
 type Packet = Record<string, unknown>
+let modelQuestion: string | undefined
 let events: Packet[], requests: string[], instance = 0
 const summary = () => events.filter(e => e.kind === 'state').at(-1)
 beforeEach(async () => {
@@ -19,12 +20,16 @@ beforeEach(async () => {
   sessionStorage.clear()
   events = []
   requests = []
+  modelQuestion = undefined
   await setMeta('userId', user.id)
   window.meteorDesktop = { protocol: 1, publish: async e => { events.push(e) } }
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (String(url).includes('/api/meteor/status')) return Response.json({ available: true, connection: 'test-revision' })
     if (String(url).includes('/api/meteor/parse')) {
       requests.push(String(init?.body))
+      if (modelQuestion) return Response.json({ jobId: 'ask', status: 'done', result: {
+        kind: 'clarify', tasks: [], reason: 'missing_source', question: modelQuestion, actions: ['attach', 'paste'],
+      } })
       return Response.json({ error: { code: 'assistant_disabled', message: 'offline' } }, { status: 409 })
     }
     return Response.json({}, { status: 404 })
@@ -75,15 +80,23 @@ describe('desktop session integration', () => {
     } finally { await r.unmount() }
     expect(events.some(e => e.kind === 'clear')).toBe(true)
   })
-  it('asks for the missing source locally without sending text or creating a review ticket', async () => {
+  it('asks for the missing source locally or through AI without saving or creating a review ticket', async () => {
     const r = await render(<DesktopSession user={user} />)
     try {
       await waitFor(() => !!summary()?.ai)
-      const ask = await send({ action: 'parse', ai: true, text: '请识别这张课表，把第1节改到第2节' })
+      const ask = await send({ action: 'parse', ai: false, text: '请识别这张课表，把第1节改到第2节' })
       expect(ask).toMatchObject({ resultKind: 'clarify', reason: 'missing_source' })
-      expect(ask.error).toMatch(/还没收到课表.*粘贴.*主窗口/)
+      expect(ask.error).toMatch(/本机检查.*还没收到课表.*主窗口/)
       expect(ask.ticket).toBeUndefined()
       expect(requests).toHaveLength(0)
+      modelQuestion = '请补充调课前的节次时间。'
+      const text = '请识别这张课表，把第1节改到第2节'
+      const answer = await send({ action: 'parse', ai: true, text })
+      expect(answer.error).toContain(`AI 追问 · ${modelQuestion}`)
+      expect(answer.error).toContain('主窗口')
+      expect(answer.ticket).toBeUndefined()
+      expect(requests).toHaveLength(1)
+      expect(JSON.parse(requests[0]).text).toBe(text)
       expect(await db.tasks.count()).toBe(0)
     } finally { await r.unmount() }
   })

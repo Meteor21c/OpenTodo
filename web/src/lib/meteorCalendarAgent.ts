@@ -323,6 +323,7 @@ export type CalendarAgentOutcome = {
   actions?: ClarifyAction[]
   quickReplies?: string[]
   question?: string
+  questionSource?: 'local' | 'ai'
 } & (
   | { mode: 'answer'; reply: string; source: 'ai' | 'local'; imagesUnsupported?: boolean }
   | { mode: 'clarify'; question: string; suggestedDays: string[]; draftTitle: string; rawInput: string; source: 'ai' | 'local' }
@@ -1069,6 +1070,7 @@ export interface PlanCalendarAgentOptions {
   modeChoice?: IntakeChoice
   shareCandidates?: boolean
   sourceProvided?: boolean
+  pendingReminders?: { drafts: readonly CaptureTask[]; defaultMinutes: number | null }
   text: string
   images?: CaptureImage[]
   useAI: boolean
@@ -1439,7 +1441,10 @@ async function runLocalCalendarAgent(opts: PlanCalendarAgentOptions): Promise<Ca
 }
 
 interface ServerAgentResponse {
-  mode: 'workflow' | 'answer' | 'create' | 'clarify'
+  mode: 'workflow' | 'answer' | 'create' | 'clarify' | 'draft_reminder'
+  reminderMinutes?: number
+  clearReminder?: boolean
+  defaultReminder?: boolean
   effort?: string
   reply?: string
   clarify?: { question: string; suggestedDays?: string[]; draftTitle?: string; actions?: ClarifyAction[]; quickReplies?: string[] }
@@ -1507,6 +1512,7 @@ function calendarSharing(opts: PlanCalendarAgentOptions, mode: IntakeMode, zone:
   const selectedDays = mode === 'plan' ? opts.selectedDays.filter(d => d >= range.from && d <= range.to) : opts.selectedDays.slice(0, 45)
   const payload = {
     resultVersion: 2, mode, consent: true, text: opts.text.trim(), zone, connection: opts.connection,
+    ...(opts.pendingReminders ? { pendingDraftCount: opts.pendingReminders.drafts.length } : {}),
     sourceProvided: !!opts.sourceProvided, selectedOnly, shareCandidates: share, shareLocation, shareNotes,
     ...(selectedDays.length ? { selectedDays } : {}),
     ...(share && (mode === 'plan' || !selected) ? { viewFrom: range.from, viewTo: range.to } : {}),
@@ -1517,6 +1523,7 @@ function calendarSharing(opts: PlanCalendarAgentOptions, mode: IntakeMode, zone:
     ...(opts.autoLocation ? { autoLocation: true } : {}),
   }
   const disclosure = [
+    opts.pendingReminders ? `待确认草稿数量 ${opts.pendingReminders.drafts.length}` : '',
     opts.images?.length ? `图片 ${opts.images.length} 张` : '',
     tasks.length ? `${selected ? '已选日程' : '候选日程'} ${tasks.length} 条` : '未发送已有日程',
     tasks.some(t => t.location) ? '地点标签' : '', tasks.some(t => t.notes) ? '备注' : '',
@@ -1538,6 +1545,7 @@ function calendarDrafts(
   const singleDay = opts.selectedDays.length === 1 ? opts.selectedDays[0] : undefined
   const today = logicalToday()
   let question = plain(res.followUp).slice(0, 220)
+  const questionSource = question ? 'ai' as const : 'local' as const
   const required = res.requiredIndices ?? []
   const count = res.creates.length
   if (!Array.isArray(required) || required.some(i => !question || !Number.isInteger(i) || i < 0 || i >= count)) return
@@ -1571,7 +1579,7 @@ function calendarDrafts(
       ...(locationQuery ? { locationQuery, ...(locationHint ? { locationHint } : {}), locationState: 'pending' as const } : {}),
     })
   }
-  return { mode: 'create', drafts, source: 'ai', ...(question ? { question, quickReplies: calendarQuickReplies(res.quickReplies) } : {}) }
+  return { mode: 'create', drafts, source: 'ai', ...(question ? { question, questionSource, quickReplies: questionSource === 'ai' ? calendarQuickReplies(res.quickReplies) : [] } : {}) }
 }
 
 async function calendarResponse(
@@ -1580,6 +1588,16 @@ async function calendarResponse(
   zone: string,
   context: ReturnType<typeof calendarSharing>,
 ): Promise<CalendarAgentOutcome | undefined> {
+  if (res.mode === 'draft_reminder') {
+    const pending = opts.pendingReminders
+    if (!pending?.drafts.length || res.creates?.length || res.operations?.length || res.clarify) return
+    const { reminderMinutes: n, clearReminder, defaultReminder } = res
+    if (Number(n !== undefined) + Number(clearReminder === true) + Number(defaultReminder === true) !== 1) return
+    if (n !== undefined && (!Number.isInteger(n) || n < 0 || n > 40320)) return
+    const lead = defaultReminder === true ? pending.defaultMinutes : n ?? null
+    const drafts = pending.drafts.map(t => ({ ...t, reminderAt: undefined, reminderMinutes: lead, urgent: lead !== null && t.urgent }))
+    return { mode: 'create', source: 'ai', drafts }
+  }
   if (res.mode === 'answer' && plain(res.reply)) return { mode: 'answer', reply: plain(res.reply), source: 'ai' }
   if (res.mode === 'clarify' && res.clarify && plain(res.clarify.question) && validActions(res.clarify.actions)) {
     const q = res.clarify
@@ -1623,14 +1641,14 @@ export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): 
   const hasImages = !!opts.images?.length
   const requestMode = intakeMode(opts.modeChoice ?? 'auto', text, opts.selectedTasks.length > 0)
   const local = { requestMode, disclosure: '仅在本机处理' }
-  const missing = missingMaterial(text, hasImages || opts.sourceProvided)
-  if (missing?.question) {
-    return { ...local, mode: 'clarify', source: 'local', question: missing.question, actions: missing.actions,
-      suggestedDays: [], rawInput: text, draftTitle: '' }
-  }
   const enc = encryptionSnapshot()
   const encrypted = enc.enabled || enc.migration || enc.recordMissing
   if (!opts.useAI || encrypted) {
+    const missing = missingMaterial(text, hasImages || opts.sourceProvided)
+    if (missing?.question) {
+      return { ...local, mode: 'clarify', source: 'local', question: missing.question, actions: missing.actions,
+        suggestedDays: [], rawInput: text, draftTitle: '' }
+    }
     if (hasImages) return { ...local, mode: 'answer', source: 'local', failed: true,
       reply: encrypted ? '加密账户无法向模型发送图片。' : '请先连接支持识图的流星 API 模型并开启 AI 整理。' }
     const localOptions = opts.modeChoice === 'quick' ? { ...opts, selectedTasks: [], allTasks: [], selectedOnly: true } : opts
@@ -1640,16 +1658,6 @@ export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): 
     return { ...local, mode: 'answer', source: 'ai', failed: true, reply: '当前离线，输入已保留。请联网后再试。' }
   }
   if (text.length > 2000) return { ...local, mode: 'answer', source: 'ai', failed: true, reply: '输入超过 2000 字，请分批处理。' }
-  if (requestMode === 'check' && opts.selectedTasks.length && !hasImages) {
-    // Explicit bulk edits must never silently affect just the first N items.
-    if (opts.selectedTasks.length > 5 || !opts.shareCandidates || opts.selectedOnly) {
-      const { ops, ambiguousProjects } = detectLocalWorkflowOps(text, opts.selectedTasks, [], opts, zone, logicalToday())
-      if (ops.length || ambiguousProjects?.length) {
-        if (opts.selectedTasks.length > 80) return { ...local, mode: 'answer', source: 'local', failed: true, reply: '本次选中超过 80 项，请分批处理。' }
-        return { ...local, ...await runLocalCalendarAgent(opts) }
-      }
-    }
-  }
   const context = calendarSharing(opts, requestMode, zone)
   const meta = { requestMode, disclosure: context.disclosure }
   try {

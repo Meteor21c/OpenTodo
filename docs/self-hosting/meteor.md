@@ -24,7 +24,11 @@ Use the bottom input or the calendar assistant. With **AI 整理** on, choose **
 | **智能核对** (Check) | Compare drafts locally. When sharing is on, up to five matching task summaries can go to the model. A similar title and a time conflict are separate findings. |
 | **综合规划** (Plan) | Start with the target day. Asking for a wider period can include up to seven days and at most twelve existing task summaries per model request. Compare the earliest available slots with a plan that leaves more room. |
 
-If a timetable is missing, the app asks for it before generating drafts. Add an image, paste the relevant times, select an existing task or continue with text alone. Review changed times and reminders. If a question affects only one draft, you can save the other ready items first. A simple batch reminder change runs locally. After a refresh you may need to attach the image again.
+With AI on, all modes and desktop quick capture send your submission to the selected model, including text that mentions an absent image. A complete timetable in text can produce drafts directly. **AI 追问** identifies a model question. **本机检查** identifies a device check, such as an unavailable selection. A question alone cannot save anything.
+
+In the main app, add an image, paste times, select a permitted existing task or continue with text alone. A manually selected Quick mode excludes existing tasks. When a question asks for materials and a reminder time, choose a suggested time and submit both together. A refresh may require reattaching the image. If a question affects just one draft, you can save the other ready items first.
+
+Submitting a reply or typing a reminder change with AI on can incur another model charge. Bottom-input refinements include the current drafts. For a uniform reminder change in the calendar assistant, only the count of eligible pending drafts is added to the normal request. Use the manual reminder controls for a local edit. Confirm the preview to save.
 
 The time check treats back-to-back sessions as separate. It labels estimated durations and flags nearby start times when an end is unknown. For planning, the app reserves 30 minutes when a duration is missing. Filling a draft leaves it open for review. Moving an existing task needs a separate preview and confirmation. Undo that move within 90 seconds, before another edit, while the task and permissions are unchanged.
 

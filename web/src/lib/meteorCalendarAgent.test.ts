@@ -40,12 +40,9 @@ beforeEach(() => {
 })
 
 describe('calendar material, scope and modes without a browser', () => {
-  it('asks for missing source without touching old tasks or starting a job and preserves the request when supplied', async () => {
+  it('asks locally without touching old tasks only when AI is off and preserves the request when supplied', async () => {
     const text = '按这张课表录入，周二第5节变到了周三第4节'
     const hidden = new Proxy(existing, { get: () => { throw new Error('read a private task') } })
-    expect(await run({ text, selectedTasks: [hidden], allTasks: [hidden] })).toMatchObject({
-      mode: 'clarify', source: 'local', rawInput: text, actions: ['attach', 'paste', 'choose_source', 'text_only'],
-    })
     expect(await run({ text, useAI: false, selectedTasks: [hidden], allTasks: [hidden] })).toMatchObject({
       mode: 'clarify', source: 'local', rawInput: text,
     })
@@ -58,6 +55,37 @@ describe('calendar material, scope and modes without a browser', () => {
     expect(wire(1)).toMatchObject({ text, sourceProvided: true, tasks: [{ title: existing.title }] })
     expect(wire(2)).toMatchObject({ mode: 'quick' })
     expect(submit).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(['auto', 'quick', 'check', 'plan'] as const)('asks the model for timetable decisions in %s', async modeChoice => {
+    const text = '按这张课表录入，第一节移到第三节'
+    const question = '我理解了调课要求，请提供节次时间。'
+    submit.mockResolvedValueOnce({ mode: 'clarify', clarify: { question, actions: ['reply'] } })
+    expect(await run({ modeChoice, text })).toMatchObject({ mode: 'clarify', source: 'ai', question })
+    expect(wire().text).toBe(text)
+    const complete = '课表：周一第1节 08:00 科学课，周三第3节 10:00 美术课'
+    submit.mockResolvedValueOnce({ mode: 'create', creates: [{ title: '科学课', due: '2027-01-04T08:00' }] })
+    expect(await run({ modeChoice, text: complete })).toMatchObject({ mode: 'create', source: 'ai' })
+    expect(wire(1).text).toBe(complete)
+    expect(submit).toHaveBeenCalledTimes(2)
+    if (modeChoice === 'quick') for (const sent of [wire(), wire(1)]) expect(sent).not.toHaveProperty('tasks')
+  })
+
+  it('rejects unsolicited and malformed AI reminder adjustments', async () => {
+    submit.mockResolvedValueOnce({ mode: 'draft_reminder', reminderMinutes: 5 })
+    expect(await run()).toMatchObject({ failed: true, source: 'ai' })
+    const draft = { title: '仅限本机', due: day + 'T08:00', notes: '', project: '', urgent: false, reminderMinutes: 10 }
+    const pendingReminders = { drafts: [draft], defaultMinutes: 20 }
+    for (const bad of [{}, { reminderMinutes: -1 }, { reminderMinutes: 0, clearReminder: true }, { reminderMinutes: 1.5 }, { reminderMinutes: 40321 }]) {
+      submit.mockResolvedValueOnce({ mode: 'draft_reminder', ...bad })
+      expect(await run({ pendingReminders })).toMatchObject({ failed: true, source: 'ai' })
+    }
+    for (const [change, expected] of [[{ defaultReminder: true }, 20], [{ clearReminder: true }, null], [{ reminderMinutes: 0 }, 0]] as const) {
+      submit.mockResolvedValueOnce({ mode: 'draft_reminder', ...change })
+      expect(await run({ pendingReminders })).toMatchObject({ mode: 'create', drafts: [{ reminderMinutes: expected }] })
+    }
+    expect(draft.reminderMinutes).toBe(10)
+    expect(JSON.stringify(wire(1))).not.toContain(draft.title)
   })
 
   it('never reads private task fields or uploads a library when quick is locked or sharing is off', async () => {
@@ -153,12 +181,12 @@ describe('calendar response validation and recovery', () => {
     useDatabase('calendar-r33-batch')
     resetDeviceId()
     const selectedTasks = Array.from({ length: 7 }, (_, i) => task(`a-${i}`))
-    const result = await run({ text: '统一顺延 1 天', selectedTasks, allTasks: selectedTasks })
+    const result = await run({ useAI: false, text: '统一顺延 1 天', selectedTasks, allTasks: selectedTasks })
     if (result.mode !== 'workflow') throw new Error('missing batch preview')
     expect(result.source).toBe('local')
     expect(result.workflow.items).toHaveLength(7)
     expect(submit).not.toHaveBeenCalled()
     submit.mockResolvedValueOnce({ mode: 'workflow', operations: [{ kind: 'delete', targetRefs: ['t1'] }] })
-    expect(await run({ text: '核对这些安排', selectedTasks, allTasks: selectedTasks })).toMatchObject({ failed: true, reply: expect.stringContaining('未覆盖') })
+    expect(await run({ text: '统一顺延 1 天', selectedTasks, allTasks: selectedTasks })).toMatchObject({ failed: true, reply: expect.stringContaining('未覆盖') })
   })
 })

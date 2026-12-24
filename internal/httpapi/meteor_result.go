@@ -69,7 +69,7 @@ func meteorNoDrafts(d meteorDrafts, in meteorInput) (meteorDrafts, error) {
 	}
 	switch d.Kind {
 	case "clarify":
-		actions := meteorActions(d.Actions)
+		actions := meteorActions(d.Actions, d.Reason)
 		if !meteorString(d.Question, 240) || len(actions) == 0 {
 			return empty, errMeteorEmptyTasks
 		}
@@ -162,10 +162,6 @@ func decodeAndSanitizeMeteorDrafts(content string, in meteorInput, candMap map[s
 
 func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time) (meteorDrafts, error) {
 	var empty meteorDrafts
-	if in.needsSource(in.Text, len(in.Images) > 0 || len(in.CurrentDrafts) > 0) {
-		q, actions := meteorSourceQuestion(in.Text)
-		return meteorDrafts{Kind: "clarify", Reason: "missing_source", Question: q, Actions: actions, Tasks: []meteorTask{}}, nil
-	}
 	stamp, err := meteorTimePrompt(in.Zone, now, in.ResultVersion != 2)
 	if err != nil {
 		return empty, err
@@ -241,10 +237,6 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 
 func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAgentInput, now time.Time) (meteorCalendarAgentResponse, error) {
 	var empty meteorCalendarAgentResponse
-	if in.needsSource(in.Text, len(in.Images) > 0) {
-		q, actions := meteorSourceQuestion(in.Text)
-		return meteorCalendarAgentResponse{Mode: "clarify", Clarify: &meteorAgentClarify{Question: q, Actions: actions}}, nil
-	}
 	stamp, err := meteorTimePrompt(in.Zone, now, in.ResultVersion != 2)
 	if err != nil {
 		return empty, err

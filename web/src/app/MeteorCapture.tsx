@@ -1,4 +1,4 @@
-import { intakeMode, missingMaterial, reminderChange, targetDay, type IntakeChoice } from '../meteor/intake'
+import { intakeMode, questionTitle, targetDay, type IntakeChoice } from '../meteor/intake'
 import { visibleForPlanning } from '../lib/meteorIntervals'
 import { planningCandidates } from '../lib/meteorPlanning'
 import { intakeCopy, MaterialQuestion, ModeSelector, ReviewInsights, type Supplement } from './meteor/IntakeReview'
@@ -424,7 +424,7 @@ function ModalCaptureDialog({
   close: () => void
 }) {
   const [guideModal, setGuideModal] = useState<{ view: 'guide' | 'tutorial'; mode?: ReminderMode } | null>(null)
-  return <><Dialog title={preview ? preview.tasks.length ? smart.confirmDialogTitle(preview.tasks.length) : preview.kind === 'clarify' ? intakeCopy.waiting : intakeCopy.plan : words.capture} testId="meteor-capture"
+  return <><Dialog title={preview ? preview.tasks.length ? smart.confirmDialogTitle(preview.tasks.length) : preview.kind === 'clarify' ? questionTitle(preview.source) : intakeCopy.plan : words.capture} testId="meteor-capture"
     size="lg" onClose={close} dismissable={!text && !busy} onEscape={preview ? () => revise([]) : close}>
     {!preview ? <div className="space-y-4">
       <Field label={words.prompt}>
@@ -727,8 +727,6 @@ async function runCaptureParseOrRefine(opts: {
       question: intakeCopy.lostSource, actions: ['choose_source', 'paste', 'attach', 'text_only'] },
       mapped: [], analyzed: [], refToTaskId: new Map() }
   }
-  const missing = !resumeJobId && missingMaterial(text, !!images?.length || !!baseRound || opts.sourceProvided || (choice !== 'quick' && !!target.targetTaskId))
-  if (missing) return { result: { ...missing, mode }, mapped: [], analyzed: [], refToTaskId: new Map() }
   const projectHints = prefs.autoClassify && !target.label ? allWorkspaces && useAI ? categories : options : []
   const canSendCandidates = mode !== 'quick' && useAI && shareCandidates && !encrypted && !allWorkspaces && !!memberships
   const queryText = instruction ? `${text.trim()} ${instruction}` : text.trim()
@@ -1325,21 +1323,12 @@ function useCaptureParseActions(opts: {
   function refine(instruction: string) {
     const clean = instruction.trim()
     const baseRound = effectiveRounds[safeRoundIndex]
-    if (!inline || !clean || busy || refining || !canAI || !preview || !baseRound || effectiveRounds.length >= MAX_CAPTURE_ROUNDS) return
+    if (!inline || !clean || busy || refining || photoState.preparing || !canAI || !preview || !baseRound || effectiveRounds.length >= MAX_CAPTURE_ROUNDS) return
     setRefineError('')
-    const changed = reminderChange(clean, baseRound.tasks, prefs.defaultMinutes)
-    if (changed) {
-      const items = baseRound.reviewed.map((r, i) => ({ ...r, task: changed[i] }))
-      const next: CaptureResult = { ...preview, tasks: changed, disclosure: '仅在本机调整提醒', effort: undefined, summary: clean,
-        ...(!changed.some(t => t.needsAnswer) ? { followUp: undefined, quickReplies: undefined } : {}) }
-      setRounds([...effectiveRounds, { ...next, round: effectiveRounds.length + 1, instruction: clean, reviewed: items }])
-      setActiveRoundIndex(effectiveRounds.length)
-      setReviewedState({ preview: next, items, refToTaskId: opts.reviewedState?.refToTaskId })
-      capture.change({ preview: next, editing: null, error: '' }); return
-    }
     const reread = /重新识别|再看.{0,3}图|重读|重新看|按原图|看错|漏识别|图上|图中|看图/.test(clean) || /看不清|模糊|识别不清/.test(baseRound.followUp || '')
     const wireImgs = reread ? photoState.toWireImages() : undefined
-    if (reread && !wireImgs && (baseRound.hasImages || photoState.photos.length)) { setRefineError(intakeCopy.missingImage); return }
+    // An absent or previously excluded photo must stay out of the payload.
+    // The model can still use the correction and the current drafts, or ask for it.
     const history = buildRefinementHistory(effectiveRounds, safeRoundIndex)
     startCaptureRunnerJob({
       userId,
@@ -1425,7 +1414,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     visibleTasks, labelNames, writeScope, placeholderText, scopeBadge, writableSharedProjects,
     defaultCollabProject, contextKey, setPending, target, locationContext, sharedProject, contextText, options, targets,
   } = useCaptureContextData({
-    inferPlaces: !state.all && shareCandidates && !encrypted && meteorPrefs.autoLocation && intakeMode(intakeChoice, text) === 'check' && !missingMaterial(text),
+    inferPlaces: !state.all && shareCandidates && !encrypted && meteorPrefs.autoLocation && intakeMode(intakeChoice, text) === 'check',
     inline, route, text, destination, labels, allTasks, places, noteRows, projects, memberships, selected, allWorkspaces: !!state.all,
   })
   useCaptureBusEffects({ inline, active, hasDraft, text, target, contextKey, capture, setPending })
@@ -1524,7 +1513,7 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     capture.change({ preview: next, choice: 'check' })
   }
   const extras = preview?.kind === 'clarify' && preview.actions && preview.question ? <MaterialQuestion key={JSON.stringify([text, preview.question])} text={text} question={preview.question}
-    actions={preview.actions} replies={preview.quickReplies} photos={photoState} busy={!!busy}
+    actions={preview.actions} replies={preview.quickReplies} mode={preview.mode} disclosure={preview.disclosure} lockedQuick={intakeChoice === 'quick'} photos={photoState} busy={!!busy}
     existing={preview.reason === 'source_unavailable' ? visibleTasks : existing} zone={zone}
     submit={supplement} enabled={canAI && access.choice === 'ai'} lost={preview.hasImages} share={mayShare && intakeChoice !== 'quick'} /> : preview && <>
     <ReviewInsights mode={preview.mode} drafts={preview.tasks} existing={preview.lockedQuick ? [] : existing} zone={zone} text={text} selectedDay={target.day}
@@ -1544,9 +1533,9 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
         onDone={() => { revise(preview.tasks.filter((_, idx) => idx !== i)); if (preview.tasks.length === 1) { photoState.clear(); capture.change({ text: '', destination: {} }) } }} /> : null
     })}
   </>
-  const pendingPlan = parsing && scopedJob?.usedAI && intakeMode(intakeChoice, text) === 'plan' && !missingMaterial(text, !!photoState.photos.length) && !preview && (!target.targetTaskId || existing.some(visibleForPlanning))
+  const pendingPlan = parsing && scopedJob?.usedAI && intakeMode(intakeChoice, text) === 'plan' && !preview && (!target.targetTaskId || existing.some(visibleForPlanning))
     ? <div className="mt-intake-calendar"><ReviewInsights mode="plan" drafts={[]} existing={existing} zone={zone} text={text} selectedDay={target.day}
-        places={places} travel={mayShare && meteorPrefs.autoLocation && active} /></div> : null
+        places={places} travel={false} /></div> : null
   if (inline) return <CaptureCards modeControl={modeControl} extras={extras} pendingPlan={pendingPlan} active={active} userId={user.id} text={text} changeText={setText} contextText={contextText}
     sharedProject={sharedProject} scopeNote={scopeBadge}
     clearContext={() => setText(text, writeScope.kind === 'project' ? { projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) } : {})}

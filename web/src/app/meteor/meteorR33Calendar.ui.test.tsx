@@ -50,6 +50,7 @@ const draftResult = {
   mode: 'create',
   creates: [{ title: '实验课', due: '2099-01-04T10:00', durationMinutes: 40, reminderMinutes: 10, urgent: false }],
 }
+const sourceQuestion = { mode: 'clarify', clarify: { question: '请补充课表和节次时间。', actions: ['attach', 'paste', 'choose_source', 'text_only'] } }
 const clarify = { mode: 'clarify', clarify: { question: '只调整本周吗？', actions: ['reply'], quickReplies: ['仅本周', '每周'] } }
 
 async function openCalendar(...results: unknown[]) {
@@ -108,28 +109,47 @@ async function selectTask() {
 }
 
 describe('Calendar assistant intake through the full calendar shell', () => {
-  it('asks for a missing timetable locally, combines the reply and adjusts reminders without another request', async () => {
-    const { calls, payloads } = await openCalendar(draftResult)
+  it('holds the focused composer in place until the calendar send button click', async () => {
+    const { calls } = await openCalendar(sourceQuestion)
+    const field = bar().querySelector<HTMLTextAreaElement>('textarea[data-meteor-input]')!
+    await type(field, '识别课表')
+    await act(async () => { field.focus() })
+    const send = bar().querySelector<HTMLButtonElement>('button.mt-cta')!
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    send.dispatchEvent(down)
+    expect(down.defaultPrevented).toBe(true)
+    expect(calls).toHaveLength(0)
+    await click(send)
+    await waitFor(() => !!question(), 'one tap sends the text')
+    expect(calls).toHaveLength(1)
+  })
+
+  it('sends missing material, a continuation and a reminder adjustment to AI', async () => {
+    const { calls, payloads } = await openCalendar(sourceQuestion, draftResult, { mode: 'draft_reminder', reminderMinutes: 15 })
     const original = '按这张课表录入，周二第5节变到了周三第4节'
     await submit(original)
-    await waitFor(() => !!question(), 'local clarification')
-    expect(question().textContent).toContain('等你补充')
+    await waitFor(() => !!question(), 'AI clarification')
+    expect(question().textContent).toContain('AI 追问')
+    expect(question().textContent).toContain(sourceQuestion.clarify.question)
     expect(question().querySelector('blockquote')?.textContent).toBe(original)
     expect(card('calendar-create-card')).toBeNull()
     expect(card('calendar-workflow-card')).toBeNull()
     expect(await db.tasks.count()).toBe(0)
-    expect(calls).toEqual([])
+    expect(calls).toEqual(['/api/meteor/calendar-agent/jobs'])
+    expect(payloads[0].text).toBe(original)
 
     const extra = '实验课，周三第4节 10:00 到 10:40'
     await click(byText(question(), '粘贴课表'))
     await type(question().querySelector<HTMLTextAreaElement>('textarea[aria-label="补充内容"]')!, extra)
     await click(byText(question(), '继续整理'))
     await waitFor(() => !!card('calendar-create-confirm'), 'unsaved draft')
-    expect(payloads[0]).toMatchObject({ text: `${original}\n${extra}`, resultVersion: 2, sourceProvided: true })
+    expect(payloads[1]).toMatchObject({ text: `${original}\n${extra}`, resultVersion: 2, sourceProvided: true })
     expect(card('calendar-create-card')?.textContent).toContain('提前 10 分钟')
     await submit('全部提前15分钟提醒')
-    expect(card('calendar-create-card')?.textContent).toContain('提前 15 分钟')
-    expect(calls).toEqual(['/api/meteor/calendar-agent/jobs'])
+    await waitFor(() => !!card('calendar-create-card')?.textContent?.includes('提前 15 分钟'), 'updated AI reminder')
+    expect(calls).toHaveLength(3)
+    expect(payloads[2]).toMatchObject({ pendingDraftCount: 1, text: '全部提前15分钟提醒' })
+    expect(JSON.stringify(payloads[2])).not.toContain('实验课')
     expect(await db.tasks.count()).toBe(0)
   })
 
@@ -269,7 +289,7 @@ describe('Calendar assistant intake through the full calendar shell', () => {
   })
 
   it('does not reattach a photo after a text-only choice, including on retry', async () => {
-    const { payloads } = await openCalendar({}, draftResult)
+    const { payloads } = await openCalendar(sourceQuestion, {}, draftResult)
     await submit('根据这张课表录入')
     await waitFor(() => !!question(), 'material question')
     const images = await import('../../lib/assistantImages')
@@ -287,9 +307,9 @@ describe('Calendar assistant intake through the full calendar shell', () => {
     await waitFor(() => !!byText(bar(), '重试'), 'failed text-only submission')
     await click(byText(bar(), '重试'))
     await waitFor(() => !!card('calendar-create-confirm'), 'retry of original text')
-    expect(payloads).toHaveLength(2)
-    for (const sent of payloads) {
-      expect(sent).toMatchObject({ sourceProvided: true, text: '根据这张课表录入' })
+    expect(payloads).toHaveLength(3)
+    for (const sent of payloads.slice(1)) {
+      expect(sent).toMatchObject({ sourceProvided: true, text: '根据这张课表录入\n只按文字录入' })
       expect(sent).not.toHaveProperty('images')
     }
     expect(await db.tasks.count()).toBe(0)

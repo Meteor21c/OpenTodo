@@ -169,7 +169,7 @@ async function poll<T>(opts: ResumeOptions, send: typeof request): Promise<T> {
 function legacyBody(payload: unknown) {
   if (!payload || typeof payload !== 'object') return payload
   const body: Record<string, unknown> = { ...payload }
-  for (const field of ['operationId', 'resultVersion', 'mode', 'shareCandidates', 'shareLocation', 'shareNotes', 'selectedOnly', 'sourceProvided']) delete body[field]
+  for (const field of ['operationId', 'resultVersion', 'mode', 'shareCandidates', 'shareLocation', 'shareNotes', 'selectedOnly', 'sourceProvided', 'pendingDraftCount']) delete body[field]
   for (const key of ['tasks', 'candidates', 'currentDrafts']) {
     const rows = body[key]
     if (!Array.isArray(rows)) continue

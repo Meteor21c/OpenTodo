@@ -70,7 +70,12 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
     route.view === 'project'
   const showCalendarAgent = !hideEntry && calendarRoute
   const entry = writable && !hideEntry && captureRoute
-  return <footer ref={footer} className="meteor-ui mt-footer" data-meteor-mode={theme.mode} style={meteorStyle(theme)}>
+  return <footer ref={footer} className="meteor-ui mt-footer" data-meteor-mode={theme.mode} style={meteorStyle(theme)} onMouseDownCapture={event => {
+    // Keep the field focused until the button's click. Hiding the software
+    // keyboard and restoring tabs on mousedown can move the hit target.
+    const button = event.target instanceof Element && event.target.closest('button')
+    if (button && event.currentTarget.contains(button) && button.closest('.mt-entry-wrap')?.querySelector('textarea:focus')) event.preventDefault()
+  }}>
     {window.meteorDesktop?.protocol === 1 && <Suspense fallback={null}><DesktopSession user={user} /></Suspense>}
     <Suspense fallback={null}><ReminderSyncHost user={user} /></Suspense>
     <Suspense fallback={null}><MeteorActionDialogs /></Suspense>
@@ -86,12 +91,7 @@ export default function Footer({ route, user, hideTabs, hideEntry, manual }: {
         <CalendarAgentBar user={user} route={route} />
       </Suspense>
     )}
-    {key && <div hidden={!entry} className="mt-entry-wrap" onMouseDownCapture={event => {
-      // Keep the field focused until the button's click. Hiding the software
-      // keyboard and restoring tabs on mousedown can move the hit target.
-      const button = event.target instanceof Element && event.target.closest('button')
-      if (button && event.currentTarget.contains(button) && event.currentTarget.querySelector('textarea:focus')) event.preventDefault()
-    }}>
+    {key && <div hidden={!entry} className="mt-entry-wrap">
       <MeteorCapture key={editor + '/' + protectedAccount} user={user} fromSheet={false} inline
         scopeKey={baseKey} draftKey={key} route={route} manual={manual} active={!!entry} />
     </div>}

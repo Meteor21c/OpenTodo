@@ -39,30 +39,86 @@ func meteorR33Provider(t *testing.T, e *env, serve func(int, []byte, *http.Reque
 	return calls
 }
 
-func TestMeteorR33PreflightAndContinuation(t *testing.T) {
+func TestMeteorModelLedClarification(t *testing.T) {
+	for _, mode := range []string{"quick", "check", "plan"} {
+		t.Run(mode, func(t *testing.T) {
+			e := meteorEnv(t)
+			const request = "请按这张课表调整实验课到周四第六节，上课前提醒"
+			const complete = "按课表录入：周一第1节 8:00 上实验课，周四第6节 14:00 上写作课"
+			calls := meteorR33Provider(t, e, func(n int, raw []byte, _ *http.Request) (string, string) {
+				if !strings.Contains(string(raw), "提前多久") || !strings.Contains(string(raw), "节次时间") {
+					t.Error("missing guidance on asking for actual gaps")
+				}
+				if n <= 2 && !strings.Contains(string(raw), request) {
+					t.Error("original request missing at provider")
+				}
+				switch n {
+				case 1:
+					return `{"kind":"clarify","reason":"missing_source","question":"实验课改到周四第六节。请补充原表、节次时间和提醒提前量。","actions":["reply"],"quickReplies":["提前10分钟","提前15分钟"],"tasks":[]}`, "stop"
+				case 2:
+					return `{"mode":"clarify","clarify":{"reason":"missing_source","question":"实验课改到周四。第六节几点开始？","actions":["reply","reply","write"],"quickReplies":["两点","三点","两点"]}}`, "stop"
+				case 3:
+					return `{"kind":"clarify","question":"哪一周开始？","actions":["reply","reply","write"],"tasks":[],"quickReplies":["这周","下周","这周"]}`, "stop"
+				default:
+					if !strings.Contains(string(raw), complete) {
+						t.Error("complete timetable missing at provider")
+					}
+					return `{"kind":"drafts","tasks":[{"title":"实验课"},{"title":"写作课"}]}`, "stop"
+				}
+			})
+			in := meteorR33Request(mode, request)
+			out := meteorDo(e, "POST", meteorPath, in, 200)
+			if out["kind"] != "clarify" || out["reason"] != "missing_source" || len(out["tasks"].([]any)) != 0 || len(out["actions"].([]any)) != 4 || out["diagnostics"] == nil || !strings.Contains(fmt.Sprint(out["question"]), "周四第六节") {
+				t.Fatalf("invalid model clarification: %v", out)
+			}
+			cal := meteorDo(e, "POST", calendarR33, in, 200)
+			if cal["mode"] != "clarify" || cal["diagnostics"] == nil || fmt.Sprint(cal["clarify"].(map[string]any)["actions"]) != "[attach paste choose_source text_only]" || calls.Load() != 2 || !strings.Contains(fmt.Sprint(cal["clarify"]), "第六节几点开始") {
+				t.Fatalf("expected two model calls and calendar question: %v (%d)", cal, calls.Load())
+			}
+			in["sourceProvided"] = true
+			out = meteorDo(e, "POST", meteorPath, in, 200)
+			if out["kind"] != "clarify" || fmt.Sprint(out["actions"]) != "[reply]" || fmt.Sprint(out["quickReplies"]) != "[这周 下周]" {
+				t.Fatalf("question lost: %v", out)
+			}
+			out = meteorDo(e, "POST", meteorPath, meteorR33Request(mode, complete), 200)
+			if len(out["tasks"].([]any)) != 2 || calls.Load() != 4 {
+				t.Fatal("complete text intercepted")
+			}
+		})
+	}
+}
+
+func TestMeteorPendingReminderScope(t *testing.T) {
 	e := meteorEnv(t)
-	calls := meteorR33Provider(t, e, func(_ int, _ []byte, _ *http.Request) (string, string) {
-		return `{"kind":"clarify","question":"哪一周开始？","actions":["reply","reply","write"],"tasks":[],"quickReplies":["这周","下周","这周"]}`, "stop"
+	calls := meteorR33Provider(t, e, func(n int, raw []byte, _ *http.Request) (string, string) {
+		if n == 1 && !strings.Contains(string(raw), `pendingDraftCount`) {
+			t.Error("missing preview context")
+		}
+		return `{"mode":"draft_reminder","reminderMinutes":15}`, "stop"
 	})
-	in := meteorR33Request("quick", "按这张课表录入，周二第5节变到了周三第4节")
-	out := meteorDo(e, "POST", meteorPath, in, 200)
-	if out["kind"] != "clarify" || out["reason"] != "missing_source" || len(out["tasks"].([]any)) != 0 || len(out["actions"].([]any)) != 4 {
-		t.Fatalf("invalid material question: %v", out)
+	in := meteorR33Request("quick", "这些都提前一刻钟提醒")
+	in["pendingDraftCount"] = 2
+	out := meteorDo(e, "POST", calendarR33, in, 200)
+	if out["mode"] != "draft_reminder" || out["reminderMinutes"] != float64(15) {
+		t.Fatal(out)
 	}
-	cal := meteorDo(e, "POST", calendarR33, in, 200)
-	if cal["mode"] != "clarify" || calls.Load() != 0 {
-		t.Fatalf("missing sources sent to model: %v (%d)", cal, calls.Load())
+	in["pendingDraftCount"] = 0
+	meteorDo(e, "POST", calendarR33, in, 502)
+	in["pendingDraftCount"] = 61
+	meteorDo(e, "POST", calendarR33, in, 400)
+	if calls.Load() != 2 {
+		t.Fatal("invalid input reached the provider")
 	}
-	in["sourceProvided"] = true
-	out = meteorDo(e, "POST", meteorPath, in, 200)
-	if out["kind"] != "clarify" || fmt.Sprint(out["actions"]) != "[reply]" || fmt.Sprint(out["quickReplies"]) != "[这周 下周]" {
-		t.Fatalf("question lost: %v", out)
-	}
-	for _, text := range []string{"提醒我发课表", "按课表录入：周一 10:00 上数学课", "周三下午三点开会"} {
-		meteorDo(e, "POST", meteorPath, meteorR33Request("quick", text), 200)
-	}
-	if calls.Load() != 4 {
-		t.Fatalf("complete text intercepted: %d", calls.Load())
+	ctx := meteorCalendarAgentInput{meteorControls: meteorControls{ResultVersion: 2}, PendingDraftCount: 1}
+	for _, raw := range []string{`{}`, `{"reminderMinutes":-1}`, `{"reminderMinutes":40321}`, `{"defaultReminder":true,"clearReminder":true}`, `{"clearReminder":true,"reminderMinutes":0}`} {
+		var response meteorCalendarAgentResponse
+		if err := json.Unmarshal([]byte(raw), &response); err != nil {
+			t.Fatal(err)
+		}
+		response.Mode = "draft_reminder"
+		if _, err := sanitizeCalendarAgentResponse(response, ctx); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
 	}
 }
 

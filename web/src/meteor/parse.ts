@@ -589,7 +589,6 @@ function hydrateServerDrafts(
   const autoLocation = options.autoLocation === true
   const todayWall = instantToLocalDue(Date.now(), options.zone ?? 'Asia/Shanghai').date
   // Whitelist model fields. A network response can only suggest a personal project, never a shared project or a person.
-  const askLead = !data.followUp && /提前(?:一点|一些|多久)?(?:提醒|通知|叫我)|提醒(?:时间)?(?:设为|改成)?提前[。！! ]*$/.test(options.instruction || options.text) && data.tasks.some(t => t.due?.includes('T'))
   const tasks = data.tasks.map(({
     title, notes, project, targetProject, waitGroup, location, locationHint, due, deadline, recurrence, weekParity, reminderMinutes, urgent,
     relation, candidateRef, reason, waitingFor, fixedDate, relative, blockedByRefs, durationMinutes,
@@ -616,7 +615,7 @@ function hydrateServerDrafts(
       ...(cleanRec ? { recurrence: cleanRec } : {}),
       ...(cleanRec && (weekParity === 'all' || weekParity === 'odd' || weekParity === 'even') ? { weekParity } : {}),
       zone: options.zone, deadline,
-      reminderMinutes: askLead || useDefault ? options.defaultMinutes : reminderMinutes,
+      reminderMinutes: useDefault ? options.defaultMinutes : reminderMinutes,
       urgent: useDefault && options.defaultMinutes !== null ? options.defaultUrgent || urgent : urgent,
       ...(waitingFor ? { waitingFor } : {}),
       ...(fixedDate ? { fixedDate: true } : {}),
@@ -635,8 +634,8 @@ function hydrateServerDrafts(
       if (anchorDue) tasks[i].due = computeRelativeDate(anchorDue.slice(0, 10), rel.offsetDays, !!rel.workdays).date
     }
   }
-  const followUp = askLead ? options.defaultMinutes === null ? '想提前多久提醒？' : `沿用默认提醒（${options.defaultMinutes ? `提前 ${options.defaultMinutes} 分钟` : '准时'}）吗？` : typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
-  const quickReplies = askLead ? ['提前 10 分钟', '提前 30 分钟', '提前 1 小时', '不要提醒'] : followUp && Array.isArray(data.quickReplies)
+  const followUp = typeof data.followUp === 'string' ? data.followUp.trim().slice(0, 220) : ''
+  const quickReplies = followUp && Array.isArray(data.quickReplies)
     ? data.quickReplies.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim().slice(0, 32)).slice(0, 4)
     : undefined
   const summary = typeof data.summary === 'string' ? data.summary.trim().slice(0, 140) : ''
@@ -689,9 +688,9 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
   const hasImages = !!options.images?.length
   const hasRefine = !!options.instruction?.trim() && !!options.currentDrafts?.length
   if (!options.text.trim() && !hasImages && !hasRefine) return { tasks: [], source: 'local' }
-  const missing = missingMaterial(options.text, hasImages || hasRefine || options.sourceProvided)
-  if (missing) return missing
   if (!options.useAI) {
+    const missing = missingMaterial(options.text, hasImages || hasRefine || options.sourceProvided)
+    if (missing) return missing
     if (hasImages) return { tasks: [], source: 'local', warning: '图片识图需要开启 AI 整理并连接支持识图的流星 API 模型。' }
     if (hasRefine) return { tasks: [], source: 'local', warning: '多轮微调需要开启 AI 整理。' }
     return localCapture(options)

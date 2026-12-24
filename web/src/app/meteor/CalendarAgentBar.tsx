@@ -1,4 +1,4 @@
-import { intakeMode, missingMaterial, independentText, reminderChange, type IntakeChoice } from '../../meteor/intake'
+import { intakeMode, independentText, reminderChange, type IntakeChoice } from '../../meteor/intake'
 import { intakeCopy, MaterialQuestion, ModeSelector, ReviewInsights, type Supplement } from './IntakeReview'
 // Concise, low-context Calendar Management Agent bar for Meteor Calendar views:
 // grouped-by-day selection summary & expandable drawer, offline quick batch triggers,
@@ -943,8 +943,8 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   const omit = omitNotesAndLocation || !share || !useAI
   const hideLocation = omit || !!scope?.omit || !meteorPrefs.autoLocation || scope?.autoLocation === false || scope?.share === false
   const locationContext = useMemo(
-    () => !hideLocation && !selectedOnly && requestMode === 'check' && !missingMaterial(text) ? inferLocationContext(allTasks, places, noteRows, selection.selectedDays[0]) : { recentCities: [], savedPlaces: [], frequentArea: '' },
-    [hideLocation, selectedOnly, requestMode, text, allTasks, places, noteRows, selection.selectedDays],
+    () => !hideLocation && !selectedOnly && requestMode === 'check' ? inferLocationContext(allTasks, places, noteRows, selection.selectedDays[0]) : { recentCities: [], savedPlaces: [], frequentArea: '' },
+    [hideLocation, selectedOnly, requestMode, allTasks, places, noteRows, selection.selectedDays],
   )
   const phone = !useMediaQuery(DESKTOP_HEADER_QUERY)
   const hasSelection = selection.selectedDays.length > 0 || selection.selectedTaskIds.length > 0
@@ -972,10 +972,14 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
     if (!sentence && !images?.length && !next.needsSource) return
     if (supplement) setText(sentence)
     setExecError(''); photoState.setPhotoError(''); photoState.setImagesUnsupported(false)
-    if (!next.needsSource && outcome?.mode === 'create' && !supplement) {
+    if (!send && !next.needsSource && outcome?.mode === 'create' && !supplement) {
       const changed = reminderChange(sentence, outcome.drafts, capturePrefs(user.id).defaultMinutes)
       if (changed) { setOutcome({ ...outcome, drafts: changed, disclosure: '仅在本机调整提醒' }); return }
     }
+    const prior = retry || repeat ? agentJob?.previous : outcome
+    const pendingReminders = send && !supplement && !images?.length && scope && prior?.mode === 'create' && prior.source === 'ai' &&
+      prior.drafts.length && prior.drafts.every(t => t.due.includes('T') && !t.needsAnswer)
+      ? { drafts: prior.drafts, defaultMinutes: capturePrefs(user.id).defaultMinutes } : undefined
     startCalendarAgentJob({
       userId: user.id, text: sentence, hasImages: !!images?.length, usedAI: send && !next.needsSource, originRoute: route, scope: next,
       run: ({ signal, onJobId, onPhase }) => next.needsSource ? Promise.resolve<CalendarAgentOutcome>({
@@ -983,7 +987,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         question: '原先选中的日程已完成或不再可用。请重新选择日程，或粘贴要整理的内容。',
         actions: next.share ? ['choose_source', 'paste'] : ['paste'],
       }) : planCalendarAgentRequest({
-        text: sentence, images, useAI: send, connection: access.connection, zone,
+        text: sentence, images, pendingReminders, useAI: send, connection: access.connection, zone,
         modeChoice: next.mode, sourceProvided: next.sourceProvided, shareCandidates: next.share,
         selectedDays: next.selectedDays, selectedTasks: selected, allTasks: liveTasks ?? [], projects, labels, places, memberships,
         visibleFrom: next.visibleFrom, visibleTo: next.visibleTo, autoLocation: next.autoLocation,
@@ -1044,7 +1048,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   const allowedIds = new Set(scope?.selectedIds ?? resolved.allSelectedTasks.map(t => t.id))
   const existing = (liveTasks ?? []).filter(t => !t.deleted_at && (!(selectedOnly || !!scope?.selectedIds.length) || allowedIds.has(t.id) || (!!t.series_id && allowedIds.has(t.series_id))))
   const question = outcome?.question && (outcome.actions?.length || outcome.mode === 'create') ? outcome.question : ''
-  const planning = running && agentJob?.usedAI && mode === 'plan' && scope?.workspace === vaultKey && !missingMaterial(activeText, !!agentJob.hasImages)
+  const planning = running && agentJob?.usedAI && mode === 'plan' && scope?.workspace === vaultKey
   const preview = outcome && !question && !outcome.failed && outcome.source === 'ai' && outcome.mode !== 'workflow' && outcome.mode !== 'clarify'
   const manual = () => setOutcome({ mode: 'create', source: 'local', drafts: [{ title: text.trim().slice(0, 180), project: '', notes: '', due: selection.selectedDays[0] || '', reminderMinutes: null, urgent: false }] })
   return (
@@ -1059,11 +1063,11 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
           {!photoState.photos.length && independentText(text) && <button type="button" onClick={() => handleSubmit(undefined, 'local')}>{intakeCopy.local}</button>}
         </div></div>}
       {question && outcome && <div className="mt-agent-card"><MaterialQuestion key={JSON.stringify([activeText, question])} question={question} actions={outcome.actions || ['reply']} replies={outcome.quickReplies}
-        text={activeText} photos={photoState} busy={busy} enabled={useAI} existing={scope?.needsSource ? allTasks : existing} zone={zone} showPhotos={false} share={share && scope?.share !== false && activeChoice !== 'quick'}
+        text={activeText} source={outcome.questionSource ?? outcome.source} mode={mode} disclosure={outcome.disclosure} lockedQuick={activeChoice === 'quick'} photos={photoState} busy={busy} enabled={useAI} existing={scope?.needsSource ? allTasks : existing} zone={zone} showPhotos={false} share={share && scope?.share !== false && activeChoice !== 'quick'}
         submit={v => handleSubmit(v)} close={() => setOutcome(null)} /></div>}
       {(preview || planning) && <ReviewInsights mode={mode} drafts={outcome?.mode === 'create' ? outcome.drafts : []} existing={mode === 'quick' ? [] : existing}
         places={places} zone={zone} text={activeText} selectedDay={scope?.day} disclosure={outcome?.disclosure} effort={outcome?.effort}
-        travel={!hideLocation && !!scope?.share} canEditExisting={t => !busy && canEditTask(t, memberships)}
+        travel={!planning && !hideLocation && !!scope?.share} canEditExisting={t => !busy && canEditTask(t, memberships)}
         onChange={(idx, next) => setOutcome(cur => cur?.mode === 'create' ? { ...cur, drafts: cur.drafts.map((d, i) => i === idx ? next : d) } : cur)} />}
       <AgentOutcomeCards
         outcome={question && outcome?.mode === 'clarify' ? null : outcome}

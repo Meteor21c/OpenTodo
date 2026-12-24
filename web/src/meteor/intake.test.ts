@@ -19,10 +19,10 @@ function mock(data: unknown) {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('Meteor intake boundaries', () => {
-  it('asks locally for a missing source even in local mode and accepts complete text or a chosen source', async () => {
+  it('asks locally for a missing source in local mode and accepts complete text or a chosen source', async () => {
     const bodies = mock({ tasks: [task] })
     for (const text of ['请根据这张课表，周一的第一节改到周二第三节', '识别截图', '按原表整理']) {
-      for (const useAI of [false, true]) expect(await parseCapture({ ...opts, useAI, text })).toMatchObject({ kind: 'clarify', tasks: [], reason: 'missing_source' })
+      expect(await parseCapture({ ...opts, useAI: false, text })).toMatchObject({ kind: 'clarify', tasks: [], reason: 'missing_source' })
     }
     expect(bodies).toHaveLength(0)
     for (const s of ['提醒我发课表', '明早提醒我发课表', '课表：每周三 10:50–11:30 上科学课', '录入课表：周三10:50科学课']) expect(missingMaterial(s)).toBeUndefined()
@@ -32,6 +32,21 @@ describe('Meteor intake boundaries', () => {
     expect(bodies[0].candidates).toHaveLength(1)
     expect(bodies[0]).not.toHaveProperty('locationContext')
     expect(bodies[0]).not.toHaveProperty('projects')
+  })
+  it.each([undefined, 'quick', 'check', 'plan'] as const)('lets AI judge both missing and complete text in %s', async mode => {
+    const ask = { kind: 'clarify', tasks: [], question: '请补上实验课的上课时间', actions: ['reply'] }
+    const text = '请识别这张课表，第1节挪到第2节'
+    const requests = mock(ask)
+    expect(await parseCapture({ ...opts, mode, text })).toMatchObject({ ...ask, source: 'ai' })
+    expect(requests).toHaveLength(1)
+    expect(requests[0].text).toBe(text)
+    if (mode === 'quick') expect(requests[0]).not.toHaveProperty('candidates')
+    for (const sentence of ['按课表录入：周一第1节 08:00 科学课，周三第3节 10:00 美术课', '提醒我发课表']) {
+      const bodies = mock({ tasks: [task] })
+      expect(await parseCapture({ ...opts, mode, text: sentence })).toMatchObject({ source: 'ai', tasks: [{ title: task.title }] })
+      expect(bodies).toHaveLength(1)
+      expect(bodies[0].text).toBe(sentence)
+    }
   })
   it('classifies intent, honors manual mode and maps relative days to the viewer calendar', () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-24T16:05Z'))
@@ -74,10 +89,13 @@ describe('Meteor intake boundaries', () => {
     const { tasks } = await parseCapture(opts)
     expect(tasks.map(t => !!t.needsAnswer)).toEqual([false, true])
   })
-  it('asks about an unspecified lead time and edits a large table entirely on device', async () => {
-    const bodies = mock({ tasks: Array.from({ length: 30 }, (_, i) => ({ ...task, title: `课程${i}` })) })
+  it('preserves model follow-up without inventing one and keeps manual batch controls', async () => {
+    mock({ tasks: [task] })
+    expect((await parseCapture({ ...opts, text: '明早8点上课，提前提醒我', defaultMinutes: null })).followUp).toBeFalsy()
+    const bodies = mock({ followUp: '希望提前多久？', quickReplies: ['提前15分钟'], tasks: Array.from({ length: 30 }, (_, i) => ({ ...task, title: `课程${i}` })) })
     const response = await parseCapture({ ...opts, text: '明早8点上课，提前提醒我', defaultMinutes: null })
-    expect(response.followUp).toContain('提前多久')
+    expect(response.followUp).toBe('希望提前多久？')
+    expect(response.quickReplies).toEqual(['提前15分钟'])
     for (const s of ['只把提醒改成提前15分钟', '全部提前15分钟提醒', '所有课程都提前十五分钟提醒']) {
       expect(reminderChange(s, response.tasks, null)?.map(t => t.reminderMinutes)).toEqual(Array(30).fill(15))
     }

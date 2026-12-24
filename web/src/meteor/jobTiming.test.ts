@@ -20,6 +20,14 @@ afterEach(() => {
 })
 
 describe('local Meteor job diagnostics', () => {
+  it('keeps pending draft counts out of the legacy calendar API', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(json({}, 405)).mockResolvedValueOnce(json({ mode: 'answer', reply: 'ok' }))
+    vi.stubGlobal('fetch', fetch)
+    await submitAndPollMeteorJob({ ...options, jobsPath: '/api/meteor/calendar-agent/jobs', syncPath: '/api/meteor/calendar-agent',
+      payload: { ...options.payload, pendingDraftCount: 2 } })
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toHaveProperty('pendingDraftCount', 2)
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).not.toHaveProperty('pendingDraftCount')
+  })
   it('links a submit and each poll to the two validated server attempts without copying payload, handles or unknown fields', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
     let now = 100

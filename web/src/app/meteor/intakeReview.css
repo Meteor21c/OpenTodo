@@ -4,14 +4,18 @@
 .mt-intake-insights:empty{display:none}
 .mt-intake-question,.mt-intake-insights{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
 .mt-intake-question{padding:6px 2px 10px}
-.mt-intake-question>p{font-size:15px;font-weight:520;line-height:1.7;color:var(--fg)}
+.mt-intake-question>p{white-space:pre-line;font-size:15px;font-weight:520;line-height:1.7;color:var(--fg)}
 .mt-intake-question blockquote{margin:0 0 3px;padding-inline-start:10px;border-inline-start:2px solid var(--hair);font-size:13px;line-height:1.6;color:var(--dim);max-height:7em;overflow:auto;white-space:pre-wrap}
 .mt-intake-actions,.mt-intake-meta{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0}
 .mt-intake-meta{font-size:12px;color:var(--dim);padding-block:3px;row-gap:3px}
 .mt-intake-meta b{font-weight:600;color:var(--blue)}
 .mt-intake-actions>button,.mt-intake-sources button{display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:13px;min-height:36px;padding:6px 11px;line-height:1.4;border-radius:10px;color:var(--blue);background:color-mix(in srgb,var(--blue) 8%,transparent);cursor:pointer}
+.mt-intake-materials:has(>button:nth-child(4):last-child){display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.mt-intake-materials>button{overflow-wrap:anywhere}
+@media(min-width:960px){.mt-agent-wrap .mt-intake-materials:has(>button:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}}
+.mt-intake-replies>button{border-radius:999px;background:var(--base);box-shadow:inset 0 0 0 1px var(--hair);max-width:100%;overflow-wrap:anywhere}
 .mt-intake-actions button:disabled{opacity:.55;cursor:default}
-.mt-intake-actions>button.is-primary,.mt-intake-actions button[aria-pressed=true],.mt-intake-sources button[aria-pressed=true]{background:var(--blue);color:white}
+.mt-intake-actions>button.is-primary,.mt-intake-actions button[aria-pressed=true],.mt-intake-sources button[aria-pressed=true]{background:var(--blue);color:light-dark(white,var(--plain))}
 @media (hover: hover) {
   .mt-intake-actions>button:hover:not(:disabled),.mt-intake-sources button:hover{box-shadow:inset 0 0 0 1px var(--blue)}
 }
@@ -21,6 +25,7 @@
 .mt-intake-sources button{justify-content:flex-start;text-align:start}
 .mt-intake-answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
 .mt-intake-calendar{max-height:min(52dvh,510px);overflow-y:auto;overscroll-behavior:contain;display:grid;gap:9px;min-height:0;grid-template-columns:minmax(0,1fr)}
+.mt-intake-calendar:has(.mt-intake-question){max-height:min(70dvh,max(160px,calc(100dvh - var(--vv-bottom,0px) - var(--safe-top,0px) - 200px)))}
 .mt-intake-calendar:empty{display:none}
 .meteor-ui .mt-intake-calendar .mt-agent-card{max-height:none;overflow:visible;box-shadow:none}
 .mt-intake-insights:not(:empty){margin-block-end:9px}

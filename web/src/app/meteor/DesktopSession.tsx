@@ -15,7 +15,7 @@ import { canEditTask } from '../../lib/sharing'
 import { requestSync, useSyncStatus } from '../../lib/sync'
 import type { User } from '../../lib/types'
 import { workspaceLabel } from '../../lib/workspaces'
-import { missingMaterial } from '../../meteor/intake'
+import { questionTitle } from '../../meteor/intake'
 import { parseCapture } from '../../meteor/parse'
 import { showBulkToast } from '../bulk/toastStore'
 import { openTaskPanel } from '../panel'
@@ -105,8 +105,6 @@ function Session({ user, scope, name, combined }: { user: User; scope: string; n
           if ((req.target && !target) || (req.label && !options.includes(req.label))) return fail('项目或分类有变化，请重新选择。')
           // Protocol 1 keeps the editable text on an error reply. Never issue a
           // save ticket for a question or a failed AI request.
-          const missing = missingMaterial(text)
-          if (missing) return { ...fail(`${missing.question} 图片请在日程主窗口添加。`), resultKind: 'clarify', reason: missing.reason }
           const prefs = capturePrefs(user.id)
           const useAI = req.ai === true
           if (useAI && !ai) return fail('AI 整理暂不可用，输入已保留。请检查流星 API 连接，或选择本地整理。')
@@ -115,7 +113,10 @@ function Session({ user, scope, name, combined }: { user: User; scope: string; n
             projects: !prefs.autoClassify || req.label ? [] : combined && useAI ? categories : options,
           })
           if (signal.aborted || !await currentScope(scope)) return fail(changed)
-          if (suggestions.kind === 'clarify') return { ...fail(suggestions.question || '请补充需要整理的内容。'), resultKind: 'clarify' }
+          if (suggestions.kind === 'clarify') {
+            const hint = suggestions.actions?.includes('attach') ? ' 图片请在日程主窗口添加。' : ''
+            return { ...fail(`${questionTitle(suggestions.source)} · ${suggestions.question}${hint}`), resultKind: 'clarify', reason: suggestions.reason }
+          }
           if (suggestions.kind === 'error' || (useAI && suggestions.source !== 'ai')) {
             refreshCaptureAccess()
             return { ...fail(`${suggestions.warning || 'AI 整理未完成。'} 输入已保留，可选择本地整理。`), resultKind: 'error' }

@@ -2,6 +2,7 @@
 // capture or Calendar Agent job is running, reconnecting, completed, or errored
 // while the user is browsing another screen.
 import { useEffect, useState } from 'react'
+import { questionTitle } from '../../meteor/intake'
 import { Icon } from '../../ui'
 import { navigate } from '../router'
 import {
@@ -66,7 +67,7 @@ export default function CaptureJobPill({
           : isReady
             ? captureJob.mode === 'refine'
               ? smart.bgCaptureRefineReady(captureJob.roundNumber, count)
-              : count ? smart.bgCaptureReady(count) : captureJob.outcome?.result.kind === 'clarify' ? '等你补充' : '规划已就绪'
+              : count ? smart.bgCaptureReady(count) : captureJob.outcome?.result.kind === 'clarify' ? questionTitle(captureJob.outcome.result.source) : '规划已就绪'
             : smart.bgCaptureError
 
     return (
@@ -122,7 +123,7 @@ export default function CaptureJobPill({
         : agentJob.status === 'running'
           ? smart.bgAgentRunning(sec)
           : isReady
-            ? smart.bgAgentReady
+            ? agentJob.outcome?.mode === 'clarify' ? questionTitle(agentJob.outcome.source) : smart.bgAgentReady
             : smart.bgCaptureError
     return (
       <div

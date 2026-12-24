@@ -5,6 +5,7 @@ import type { PreparedPhoto } from '../../lib/assistantImages'
 import { composing } from '../../lib/composeKey'
 import type { ReviewedDraft } from '../../lib/meteorMatch'
 import type { CaptureResult, CaptureTask } from '../../meteor/parse'
+import { questionTitle } from '../../meteor/intake'
 import { Icon } from '../../ui'
 import * as words from './messages'
 import * as smart from './smartMessages'
@@ -124,7 +125,7 @@ export function CaptureRefineTop({
         <div className="mt-refine-followup" role="status" data-testid="meteor-refine-followup">
           <div className="mt-refine-followup-head">
             <Icon name="sparkles" size={14} />
-            <span>{activeRound.followUp}</span>
+            <span><strong>{questionTitle(activeRound.source)}</strong> · {activeRound.followUp}</span>
           </div>
           {!!activeRound.quickReplies?.length && canRefine && !atLimit && (
             <div className="mt-refine-quick-list">

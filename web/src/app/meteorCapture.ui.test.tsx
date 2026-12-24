@@ -31,6 +31,7 @@ let standalone = false
 let personalRevision: string | undefined
 let n = 0
 let providerCalls: string[] = []
+let firstQuestion = false
 let successfulDraft: string | undefined
 const jobsPath = '/api/meteor/parse/jobs'
 
@@ -45,6 +46,7 @@ beforeEach(() => {
   personalRevision = undefined
   providerCalls = []
   successfulDraft = undefined
+  firstQuestion = false
   window.matchMedia = ((q: string) => ({
     matches: minWidthPx(q) <= width, media: q, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
@@ -53,6 +55,9 @@ beforeEach(() => {
     if (String(url).includes('/api/meteor/status')) return new Response(JSON.stringify({ available: connected, connection: personalRevision, standalone }))
     if (String(url) === jobsPath && init?.method === 'POST') {
       providerCalls.push(String(init?.body))
+      if (firstQuestion && providerCalls.length === 1) return Response.json({ jobId: 'ask', status: 'done', result: {
+        kind: 'clarify', tasks: [], question: '还没收到课表，请提供图片或文字。', actions: ['attach', 'paste', 'choose_source', 'text_only'],
+      } })
       if (!successfulDraft) return Response.json({ error: { code: 'assistant_disabled', message: 'offline' } }, { status: 409 })
       const task = { title: successfulDraft, notes: '', project: '', due: '', reminderMinutes: null, urgent: false }
       return Response.json({ jobId: `job-${providerCalls.length}`, status: 'done', result: { kind: 'drafts', tasks: [task] } })
@@ -302,8 +307,9 @@ describe('Meteor workspace', () => {
     await r.unmount()
   })
 
-  it('asks for a missing timetable before calling AI and includes the original request when the user supplies text', async () => {
+  it('asks for a missing timetable through AI and includes the original request when the user supplies text', async () => {
     connected = true
+    firstQuestion = true
     personalRevision = 'personal-revision'
     successfulDraft = '数据结构'
     const r = await shell('member')
@@ -318,16 +324,16 @@ describe('Meteor workspace', () => {
       expect(dialog()?.querySelector('.mt-draft')).toBeNull()
       expect(action('补图片')).toBeTruthy()
       expect(action('选择已有课表')).toBeTruthy()
-      expect(providerCalls).toHaveLength(0)
+      expect(providerCalls).toHaveLength(1)
       expect(await db.tasks.count()).toBe(0)
       await click(action('粘贴课表'))
       const detail = '周四上午九点上数据结构课'
       await type(dialog()!.querySelector<HTMLTextAreaElement>('textarea[aria-label="补充内容"]')!, detail)
-      expect(providerCalls).toHaveLength(0)
+      expect(providerCalls).toHaveLength(1)
       await click(action('继续整理'))
       await waitFor(() => !!dialog()?.querySelector('.mt-draft'))
-      expect(providerCalls).toHaveLength(1)
-      expect(JSON.parse(providerCalls[0])).toMatchObject({ text: `${request}\n${detail}`, sourceProvided: true })
+      expect(providerCalls).toHaveLength(2)
+      expect(JSON.parse(providerCalls[1])).toMatchObject({ text: `${request}\n${detail}`, sourceProvided: true })
       expect(dialog()?.querySelector('.mt-draft')?.textContent).toContain(successfulDraft)
       expect(await db.tasks.count()).toBe(0)
     } finally { await r.unmount() }

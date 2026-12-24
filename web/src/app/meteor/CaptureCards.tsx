@@ -1,5 +1,5 @@
 import { intakeCopy } from './IntakeReview'
-import { independentText } from '../../meteor/intake'
+import { independentText, questionTitle } from '../../meteor/intake'
 import * as words from './messages'
 import * as smart from './smartMessages'
 import { Suspense, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -1109,7 +1109,7 @@ export default function CaptureCards({ modeControl, extras, pendingPlan, active,
   if (!active) return null
   const editingError = editing ? captureError(editing.task, writeScope) : ''
   const actionError = error || (editing ? editingError : readyError)
-  const reviewTitle = editing ? words.editTask : tasks.length ? words.confirmPlan : preview?.kind === 'clarify' ? intakeCopy.waiting : intakeCopy.plan
+  const reviewTitle = editing ? words.editTask : tasks.length ? words.confirmPlan : preview?.kind === 'clarify' ? questionTitle(preview.source) : intakeCopy.plan
   const actions = editing ? <>
     <button className="mt-secondary" onClick={back}>{words.cancel}</button>
     <button className="mt-primary" onClick={confirm} disabled={!!editingError}>{words.applyEdits}</button>

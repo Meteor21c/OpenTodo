@@ -20,6 +20,8 @@ const course = { title: '实验课', due: '2099-01-04T10:00', notes: '', project
 const result = { kind: 'drafts', tasks: [course] }
 const timeout = { error: { status: 504, code: 'upstream_timeout' } }
 const missing = '按这张课表录入，周二第5节变到了周三第4节'
+const sourceQuestion = { kind: 'clarify', tasks: [], reason: 'missing_source', question: '实验课改到周三第4节。请补充课表和节次时间。',
+  actions: ['attach', 'paste', 'choose_source', 'text_only'], quickReplies: ['提前10分钟', '提前15分钟', '提前30分钟'] }
 let seq = 0
 
 beforeEach(async () => {
@@ -87,26 +89,30 @@ async function expectNoSavedTasks() {
 }
 
 describe('Meteor capture review and clarification', () => {
-  it('asks for a missing image before making a request, then sends both the original instruction and the pasted source', async () => {
-    const { payloads, calls } = await openCapture(result)
+  it('displays the AI question, then sends both the original instruction and the pasted source', async () => {
+    const { payloads, calls } = await openCapture(sourceQuestion, result)
     await submit(missing)
     await waitFor(() => !!question(), 'missing timetable question')
     expect(question().querySelector('blockquote')?.textContent).toBe(missing)
-    expect(question().textContent).toContain('还没收到课表')
+    expect(document.body.textContent).toContain('AI 追问')
+    expect(question().textContent).toContain(sourceQuestion.question)
     expect(save()).toBeNull()
     expect(draft()).toBeNull()
-    expect(calls).toEqual([])
+    expect(calls).toEqual(['/api/meteor/parse/jobs'])
     await expectNoSavedTasks()
 
+    expect(payloads[0].text).toBe(missing)
+    await click(button('提前15分钟'))
+    expect(button('提前15分钟').getAttribute('aria-pressed')).toBe('true')
     await click(button('粘贴课表'))
     const extra = '实验课，周三第4节 10:00 到 10:40'
     await type(question().querySelector<HTMLTextAreaElement>('textarea[aria-label="补充内容"]')!, extra)
-    expect(calls).toEqual([])
+    expect(calls).toEqual(['/api/meteor/parse/jobs'])
     await click(button('继续整理'))
     await waitFor(() => !!draft(), 'draft after pasting the source')
-    expect(calls).toEqual(['/api/meteor/parse/jobs'])
-    expect(payloads[0]).toMatchObject({ resultVersion: 2, sourceProvided: true, text: `${missing}\n${extra}`, mode: 'check' })
-    expect(payloads[0]).not.toHaveProperty('images')
+    expect(calls).toHaveLength(2)
+    expect(payloads[1]).toMatchObject({ resultVersion: 2, sourceProvided: true, text: `${missing}\n${extra}\n提前15分钟`, mode: 'check' })
+    expect(payloads[1]).not.toHaveProperty('images')
     expect(draft().textContent).toContain(course.title)
     await expectNoSavedTasks()
   })
@@ -116,6 +122,7 @@ describe('Meteor capture review and clarification', () => {
     await click(document.querySelector('.mt-ai-toggle')!)
     await submit(missing)
     await waitFor(() => !!question(), 'missing source with AI disabled')
+    expect(document.body.textContent).toContain('本机检查')
     expect(question().textContent).toContain('开启 AI 整理')
     expect(draft()).toBeNull()
     expect(save()).toBeNull()
@@ -174,21 +181,21 @@ describe('Meteor capture review and clarification', () => {
     const due = { date: '2099-01-04' }
     const id = await createTask({ title: '实验课', due, description: '仅限本机的备注' })
     const unrelated = await createTask({ title: '未选择的实验课', due })
-    const { payloads, calls } = await openCapture(result)
+    const { payloads, calls } = await openCapture(sourceQuestion, result)
     await submit(missing)
     await waitFor(() => !!question(), 'choose a source')
     await click(button('选择已有课表'))
     const source = () => [...question().querySelectorAll('.mt-intake-sources button')].find(b => b.textContent?.startsWith('实验课'))
     await waitFor(() => !!source(), 'loaded local sources')
     await click(source()!)
-    expect(calls).toEqual([])
+    expect(calls).toHaveLength(1)
     await click(button('继续整理'))
     await waitFor(() => !!draft(), 'draft from selected source')
-    expect(payloads).toHaveLength(1)
-    expect(payloads[0]).toMatchObject({
+    expect(payloads).toHaveLength(2)
+    expect(payloads[1]).toMatchObject({
       selectedOnly: true, sourceProvided: true, mode: 'check', candidates: [{ ref: 'c1', title: '实验课' }],
     })
-    const sent = JSON.stringify(payloads[0])
+    const sent = JSON.stringify(payloads[1])
     for (const omitted of [id, unrelated, '仅限本机的备注', '未选择的实验课', 'locationContext', 'personalProjects']) expect(sent).not.toContain(omitted)
     await act(async () => { expect((await db.tasks.get(id))?.due).toEqual(due) })
   })
@@ -196,20 +203,20 @@ describe('Meteor capture review and clarification', () => {
   it('blocks existing-source selection when candidate sharing is off and still accepts pasted text', async () => {
     saveShareCandidatesPref(user.id, false)
     await createTask({ title: '不可共享的课程' })
-    const { payloads, calls } = await openCapture(result)
+    const { payloads, calls } = await openCapture(sourceQuestion, result)
     await submit(missing)
-    await waitFor(() => !!question(), 'local clarification')
+    await waitFor(() => !!question(), 'AI clarification')
     await click(button('选择已有课表'))
     expect(question().textContent).toContain('已关闭候选共享')
     expect(question().textContent).not.toContain('不可共享的课程')
     expect(button('继续整理').disabled).toBe(true)
-    expect(calls).toEqual([])
+    expect(calls).toHaveLength(1)
     await click(button('粘贴课表'))
     await type(question().querySelector<HTMLTextAreaElement>('textarea[aria-label="补充内容"]')!, '实验课周一十点')
     await click(button('继续整理'))
     await waitFor(() => !!draft(), 'pasted source with sharing off')
-    expect(payloads[0]).toMatchObject({ shareCandidates: false, shareNotes: false, shareLocation: false })
-    expect(payloads[0]).not.toHaveProperty('candidates')
+    expect(payloads[1]).toMatchObject({ shareCandidates: false, shareNotes: false, shareLocation: false })
+    expect(payloads[1]).not.toHaveProperty('candidates')
   })
 
   it('requests a replacement for a lost selection locally and sends only the newly selected task', async () => {
@@ -233,13 +240,51 @@ describe('Meteor capture review and clarification', () => {
     expect(JSON.stringify(payloads[0])).not.toMatch(/其他安排|已移除的课/)
   })
 
+  it('lets AI ask in locked Quick and sends the selected reply with an added image, without a library', async () => {
+    await createTask({ title: '私人活动' })
+    const { payloads } = await openCapture(sourceQuestion, result)
+    const select = document.querySelector<HTMLSelectElement>('select[aria-label="整理方式"]')!
+    await act(async () => {
+      select.value = 'quick'
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await submit(missing)
+    await waitFor(() => !!question(), 'Quick AI question')
+    expect(button('选择已有课表')).toBeUndefined()
+    expect(question().textContent).toContain('未发送已有日程')
+    await click(button('提前10分钟'))
+    const images = await import('../../lib/assistantImages')
+    const add = vi.spyOn(images, 'addPhotos').mockResolvedValue({
+      photos: [{ id: 'photo-1', mediaType: 'image/jpeg', data: 'QUJD', bytes: 3, width: 1, height: 1, preview: '' }], error: null,
+    })
+    try {
+      const input = question().querySelector<HTMLInputElement>('input[type="file"]')!
+      await act(async () => {
+        Object.defineProperty(input, 'files', { configurable: true, value: [new File(['ABC'], 'sample.jpg', { type: 'image/jpeg' })] })
+        input.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+      await waitFor(() => !!question()?.querySelector('.mt-photo-thumb'), 'newly attached photo')
+      expect(payloads).toHaveLength(1)
+      await click(button('继续整理'))
+      await waitFor(() => !!draft(), 'Quick draft')
+      expect(payloads).toHaveLength(2)
+      expect(payloads[1]).toMatchObject({ text: `${missing}\n提前10分钟`, images: [{ media_type: 'image/jpeg', data: 'QUJD' }] })
+      for (const sent of payloads) {
+        expect(sent).toMatchObject({ mode: 'quick', shareCandidates: false })
+        expect(sent).not.toHaveProperty('candidates')
+        expect(JSON.stringify(sent)).not.toContain('私人活动')
+      }
+      expect(await db.tasks.count()).toBe(1)
+    } finally { add.mockRestore() }
+  })
+
   it('keeps a photo on the device and omits it from an explicit text-only continuation', async () => {
     writePhotoVaultPhotos(vault, [
       { id: 'photo', mediaType: 'image/jpeg', data: 'QUJD', preview: 'blob:fixture', bytes: 3, width: 700, height: 900 },
     ], false)
     const { payloads } = await openCapture({
       kind: 'clarify', tasks: [], question: '图片模糊，要补图还是只用文字？', actions: ['attach', 'text_only'],
-    }, { kind: 'clarify', tasks: [], question: '还要提前提醒吗？', actions: ['reply'], quickReplies: ['提前十分钟'] }, result)
+    }, { kind: 'clarify', tasks: [], question: '还要提前提醒吗？', actions: ['reply'], quickReplies: ['提前十分钟'] }, result, { ...sourceQuestion, question: '请补充实验课的上课地点。' })
     await submit('实验课周一上午十点')
     await waitFor(() => !!question(), 'clarification with attached photo')
     expect(payloads[0].images).toEqual([{ media_type: 'image/jpeg', data: 'QUJD' }])
@@ -248,9 +293,15 @@ describe('Meteor capture review and clarification', () => {
     await click(button('提前十分钟'))
     await waitFor(() => !!draft(), 'draft from text only')
     expect(payloads).toHaveLength(3)
-    expect(payloads[1]).toMatchObject({ text: '实验课周一上午十点', sourceProvided: true })
+    expect(payloads[1]).toMatchObject({ text: '实验课周一上午十点\n只按文字录入', sourceProvided: true })
     expect(payloads[1]).not.toHaveProperty('images')
     expect(payloads[2]).not.toHaveProperty('images')
+    await refine('不用重新看图，先核对上课地点')
+    await waitFor(() => !!element('refine-followup'), 'model judges even when the image has been excluded')
+    expect(element('refine-followup')?.textContent).toContain('AI 追问')
+    expect(payloads).toHaveLength(4)
+    expect(payloads[3]).toMatchObject({ instruction: '不用重新看图，先核对上课地点' })
+    expect(payloads[3]).not.toHaveProperty('images')
     expect(JSON.stringify(payloads.slice(1))).not.toContain('QUJD')
     expect(readPhotoVault(vault)?.photos).toHaveLength(1)
     await expectNoSavedTasks()
@@ -296,18 +347,19 @@ describe('Meteor capture review and clarification', () => {
     await expectNoSavedTasks()
   })
 
-  it('applies a reminder-only refinement locally and allows return to the original round', async () => {
-    const { calls } = await openCapture(result)
+  it('applies a reminder-only refinement through AI and allows return to the original round', async () => {
+    const { calls, payloads } = await openCapture(result, { ...result, tasks: [{ ...course, reminderMinutes: 15 }] })
     await submit('周一十点实验课')
     await waitFor(() => !!refinement(), 'first round')
     expect(draft().textContent).toContain('提前 10 分钟')
     await refine('全部提前15分钟提醒')
-    await waitFor(() => !!element('round-tab-2'), 'local second round')
+    await waitFor(() => !!element('round-tab-2'), 'AI second round')
     expect(draft().textContent).toContain('提前 15 分钟')
     expect(draft().textContent).toContain('10:00')
     await click(element('round-tab-1')!)
     expect(draft().textContent).toContain('提前 10 分钟')
-    expect(calls).toEqual(['/api/meteor/parse/jobs'])
+    expect(calls).toHaveLength(2)
+    expect(payloads[1]).toMatchObject({ instruction: '全部提前15分钟提醒', currentDrafts: [{ title: course.title }] })
     await expectNoSavedTasks()
   })
 

@@ -23,6 +23,9 @@ const sourceRx = /课表|课程表|节次表|时间表|作息表|排班表|截�
 const extractionRx = /识别|提取|录入|导入|导出到日历|按照|参照|根据|添加|生成|转成|整理|照着|帮我看|如图|图[上中里]|下图|按这|看这|从这|变到|改到|调到|第.{1,3}节.*第.{1,3}节|读取|安排到日历/
 const independentRx = /提醒(?:我|一下)?(?:记得)?(?:发|交|带|转发|上传|制作|打印|看|检查|整理|做|拍|修改|核对|下载|更新)|(?:发送|发给|打印|上传|制作|下载|领取|拍摄|拍一张|提交|拍下|转发|交)(?:一下|这个|这张|这份|一份)?(?:课表|图片|附件|截图|照片|课程表)/
 const clockRx = /(?:[01]?\d|2[0-3])[:：][0-5]\d|[零一二三四五六七八九十两\d]{1,3}[点时](?:半|\d+分)?/
+export const questionTitle = (source: 'ai' | 'local') => source === 'ai' ? 'AI 追问' : '本机检查'
+
+// For explicit local parsing and deciding whether to offer a local retry only.
 export function missingMaterial(text: string, supplied = false): CaptureResult | undefined {
   const s = text.trim()
   if (supplied || !s || !sourceRx.test(s) || independentRx.test(s)) return
