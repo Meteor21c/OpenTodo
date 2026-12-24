@@ -49,3 +49,10 @@ The distributed client trusts a specific calendar origin, authorization provider
 ## Stable updates
 
 Use the same reviewed release metadata for the site, app and downloadable packages. Verify desktop package signatures and the signed web inventory before promoting a version. Users can finish their work before refreshing the site or installing a desktop update.
+
+
+### Recovering an interrupted capture
+
+Capture and calendar submissions use one operation ID. If an upload acknowledgement is lost, the client checks the existing job using a read-only lookup. Recovery never resends the prompt or photos. A new answer to a clarification is a new submission, and can include the original photos again. An unconfirmed submission, a lost connection while waiting, and a timeout reported by the model service have separate messages. Check usage before starting a new submission when the result is unknown.
+
+Image uploads allow up to two minutes. Detached model calls allow up to four minutes, subject to upstream limits. The client checks for a result for up to ten minutes. Checks slow from about once a second to once every five seconds during long waits. Returning to the foreground or reconnecting triggers an immediate check. Completed results are held in memory for at most ten minutes, with a per-user limit. A restart, eviction, a changed connection or encrypted access can prevent recovery. No background result is saved as a calendar entry without review.

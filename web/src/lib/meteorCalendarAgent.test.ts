@@ -168,7 +168,7 @@ describe('calendar response validation and recovery', () => {
   it('leaves the input on timeout, expiration, unsupported images and cancellation', async () => {
     submit.mockRejectedValueOnce(new RequestTimeoutError()).mockRejectedValueOnce(new ApiError(404, 'job_expired', 'gone'))
       .mockRejectedValueOnce(new ApiError(422, 'images_unsupported', 'images'))
-    expect(await run()).toMatchObject({ failed: true, source: 'ai', reply: expect.stringContaining('停止等待') })
+    expect(await run()).toMatchObject({ failed: true, source: 'ai', failureReason: 'response_timeout', reply: expect.stringContaining('等待服务响应超时') })
     expect(await run()).toMatchObject({ failed: true, source: 'ai', reply: expect.stringContaining('已过期') })
     expect(await run({ images: [{ media_type: 'image/png', data: 'sample' }] })).toMatchObject({ failed: true, imagesUnsupported: true })
     const controller = new AbortController()

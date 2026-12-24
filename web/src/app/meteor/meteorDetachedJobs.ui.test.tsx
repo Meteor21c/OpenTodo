@@ -190,10 +190,10 @@ describe('Detached background AI capture & cross-page persistence', () => {
   })
 
   it('distinguishes network interruption from 422 images_unsupported on image capture', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => {
-      throw new TypeError('Load failed')
-    }))
-    const netRes = await parseCapture({
+    const offline = vi.fn(async () => { throw new TypeError('Load failed') })
+    vi.stubGlobal('fetch', offline)
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    const waiting = parseCapture({
       text: '识别课表',
       images: [{ media_type: 'image/jpeg', data: 'abc' }],
       projects: [],
@@ -203,8 +203,12 @@ describe('Detached background AI capture & cross-page persistence', () => {
       useAI: true,
       connection: 'conn-1',
     })
+    await vi.advanceTimersByTimeAsync(601_000)
+    vi.useRealTimers()
+    const netRes = await waiting
     expect(netRes.imagesUnsupported).toBeFalsy()
-    expect(netRes.warning).toContain('网络连接中断')
+    expect(netRes.reason).toBe('submission_unconfirmed')
+    expect(netRes.warning).toContain('未能确认提交')
     expect(netRes.warning).not.toContain('是否支持识图')
 
     vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {

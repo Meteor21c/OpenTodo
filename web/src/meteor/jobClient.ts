@@ -1,12 +1,12 @@
 // Resilient detached-job HTTP client for Meteor AI capture and Calendar Agent:
-// submits to POST .../jobs (completes in <2s even with images), polls GET .../jobs/{id}
+// submits once, recovers lost acknowledgements by operation, then polls by job ID
 // with short requests that survive mobile cellular NAT drops and iOS backgrounding,
 // triggers immediate wake-up polls on visibilitychange/online, cancels explicitly via
 // DELETE .../jobs/{id}, and transparently falls back to synchronous POST on 404/405.
 import { uuid } from '../lib/ids'
 import { recordJobTiming } from './jobTiming'
 import { ApiError, request } from '../lib/api'
-import { isTransientNetworkError, RequestTimeoutError } from '../lib/http'
+import { isTransientNetworkError, NetworkError } from '../lib/http'
 
 export type JobPollPhase = 'running' | 'reconnecting'
 
@@ -23,11 +23,16 @@ interface JobEnvelope<T> {
   error?: JobErrorPayload
 }
 
-const SUBMIT_TIMEOUT_MS = 25_000
+const SUBMIT_TIMEOUT_MS = 45_000
+const IMAGE_SUBMIT_TIMEOUT_MS = 120_000
+const OPERATION_PREFIX = 'op.'
+const RECEIPT_MISSES = 5
 const POLL_TIMEOUT_MS = 12_000
 const POLL_INTERVAL_MS = 1_100
-const RECONNECT_BACKOFF_MS = 2_000
-const DEFAULT_DEADLINE_MS = 130_000
+const RECONNECT_BACKOFF_MS = 10_000
+// Keep looking through network changes. The server retains completed results for
+// ten minutes and enforces a separate, shorter deadline on model execution.
+const DEFAULT_DEADLINE_MS = 10 * 60_000
 
 function makeAbortError(): Error {
   try {
@@ -94,6 +99,7 @@ interface ResumeOptions {
   jobId: string
   signal?: AbortSignal
   onPhase?: (phase: JobPollPhase) => void
+  onJobId?: (jobId: string) => void
   deadlineMs?: number
 }
 
@@ -103,8 +109,11 @@ export function resumeMeteorJob<T>(opts: ResumeOptions): Promise<T> {
 }
 
 async function poll<T>(opts: ResumeOptions, send: typeof request): Promise<T> {
-  const { jobsPath, jobId, signal, onPhase, deadlineMs = DEFAULT_DEADLINE_MS } = opts
-  const deadline = Date.now() + deadlineMs
+  const { jobsPath, signal, onPhase, deadlineMs = DEFAULT_DEADLINE_MS } = opts
+  let jobId = opts.jobId
+  let missing = 0
+  const startedAt = Date.now()
+  const deadline = startedAt + deadlineMs
   let phase: JobPollPhase = 'running'
   let consecutiveErrors = 0
   const setPhase = (next: JobPollPhase) => {
@@ -123,7 +132,10 @@ async function poll<T>(opts: ResumeOptions, send: typeof request): Promise<T> {
   }
   signal?.addEventListener('abort', onAbort, { once: true })
   try {
-    while (Date.now() < deadline) {
+    if (jobId.startsWith(OPERATION_PREFIX)) setPhase('reconnecting')
+    // Always read once after waking, even if iOS suspended the timer for longer
+    // than the polling budget. A completed result may still be retained.
+    for (;;) {
       const remaining = deadline - Date.now()
       const pollTimeout = Math.min(POLL_TIMEOUT_MS, Math.max(2_000, remaining))
       try {
@@ -135,30 +147,43 @@ async function poll<T>(opts: ResumeOptions, send: typeof request): Promise<T> {
           { signal, timeoutMs: pollTimeout },
         )
         signal?.throwIfAborted()
+        // A proxy may send a successful status but drop the JSON body.
+        // Treat an unreadable poll like a dropped response, never a new job.
+        if (!env?.status || !['running', 'done', 'error', 'canceled'].includes(env.status) ||
+            (env.status === 'done' && env.result === undefined)) throw new NetworkError()
+        if (jobId.startsWith(OPERATION_PREFIX)) {
+          if (typeof env.jobId !== 'string' || !env.jobId || env.jobId.startsWith(OPERATION_PREFIX)) throw new NetworkError()
+          jobId = env.jobId
+          opts.onJobId?.(jobId)
+        }
         consecutiveErrors = 0
         setPhase('running')
         const outcome = resolveTerminalEnvelope(env)
         if (outcome.done) return outcome.value
       } catch (err) {
         if (signal?.aborted) throw err
-        if (err instanceof ApiError) {
-          if (err.status === 404) throw new ApiError(404, 'job_expired', err.message)
-          throw err
-        }
-        if (isTransientNetworkError(err)) {
+        const uncertain = jobId.startsWith(OPERATION_PREFIX)
+        if (err instanceof ApiError && err.status === 404) {
+          if (!uncertain) throw new ApiError(404, 'job_expired', err.message)
+          // A lookup can arrive before the original upload finishes. Never
+          // turn a missing receipt into a POST, including on older servers.
+          if (++missing >= RECEIPT_MISSES) throw new ApiError(404, 'submission_unconfirmed', 'no job receipt')
+        } else if (isTransientNetworkError(err) || gatewayInterrupted(err)) {
           consecutiveErrors++
           setPhase('reconnecting')
-          const delay = Math.min(RECONNECT_BACKOFF_MS, POLL_INTERVAL_MS + consecutiveErrors * 300)
+          const delay = Math.min(RECONNECT_BACKOFF_MS, 1_400 * 2 ** (consecutiveErrors - 1))
           if (Date.now() + delay >= deadline) break
           await waitOrWake(delay, signal)
           continue
-        }
-        throw err
+        } else throw err
       }
       if (Date.now() + 200 >= deadline) break
-      await waitOrWake(POLL_INTERVAL_MS, signal)
+      const elapsed = Date.now() - startedAt
+      const delay = jobId.startsWith(OPERATION_PREFIX) || elapsed < 10_000 ? POLL_INTERVAL_MS
+        : elapsed < 60_000 ? 2_500 : 5_000
+      await waitOrWake(Math.min(delay, deadline - Date.now()), signal)
     }
-    throw new RequestTimeoutError()
+    throw new ApiError(408, jobId.startsWith(OPERATION_PREFIX) ? 'submission_unconfirmed' : 'job_wait_timeout', 'result unavailable')
   } finally {
     signal?.removeEventListener('abort', onAbort)
   }
@@ -198,15 +223,34 @@ export function submitAndPollMeteorJob<T>(opts: SubmitOptions): Promise<T> {
   return submit<T>(opts, request)
 }
 
+// A proxy can lose the HTTP response. A structured rejection from the model
+// service is terminal and must keep its own reason.
+function gatewayInterrupted(err: unknown) {
+  return err instanceof ApiError && err.code === 'error' && [408, 502, 503, 504].includes(err.status)
+}
+
 async function submit<T>(opts: SubmitOptions, send: typeof request): Promise<T> {
   const { jobsPath, syncPath, payload, syncTimeoutMs, signal, onJobId, onPhase } = opts
   signal?.throwIfAborted()
-  const body = payload && typeof payload === 'object' ? { operationId: uuid(), ...payload } : payload
+  const fields = payload && typeof payload === 'object' ? payload as Record<string, unknown> : null
+  const operationId = typeof fields?.operationId === 'string' && fields.operationId ? fields.operationId : uuid()
+  const body = fields ? { ...fields, operationId } : payload
+  const timeoutMs = Array.isArray(fields?.images) && fields.images.length > 0 ? IMAGE_SUBMIT_TIMEOUT_MS : SUBMIT_TIMEOUT_MS
+  const receipt = OPERATION_PREFIX + operationId
+  // Persist the operation reference before the POST can lose its response.
+  // No image is stored. Replace the reference when the server acknowledges it.
+  if (fields) onJobId?.(receipt)
   let res: JobEnvelope<T> | T
   try {
-    res = await send<JobEnvelope<T> | T>('POST', jobsPath, body, false, { signal, timeoutMs: SUBMIT_TIMEOUT_MS })
+    res = await send<JobEnvelope<T> | T>('POST', jobsPath, body, false, { signal, timeoutMs })
   } catch (err) {
-    if (signal?.aborted) throw err
+    if (signal?.aborted) {
+      if (fields) void cancelMeteorJob(jobsPath, receipt)
+      throw err
+    }
+    if (fields && (isTransientNetworkError(err) || gatewayInterrupted(err))) {
+      return poll<T>({ jobsPath, jobId: receipt, signal, onPhase, onJobId }, send)
+    }
     // A missing job endpoint is the only safe compatibility fallback. A missing
     // job, connection, or model is never permission to start a second inference.
     if (err instanceof ApiError && (err.status === 404 || err.status === 405) &&
@@ -224,5 +268,10 @@ async function submit<T>(opts: SubmitOptions, send: typeof request): Promise<T> 
     return poll<T>({ jobsPath, jobId, signal, onPhase }, send)
   }
   signal?.throwIfAborted()
+  // Some compatible services return a synchronous capture or calendar result.
+  // An empty, truncated or unrelated 2xx body is a lost acknowledgement.
+  if (fields && !(res && typeof res === 'object' && ('tasks' in res || 'kind' in res || 'mode' in res))) {
+    return poll<T>({ jobsPath, jobId: receipt, signal, onPhase, onJobId }, send)
+  }
   return res as T
 }

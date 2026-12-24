@@ -73,7 +73,7 @@ export async function recordJobTiming<T>(entry: 'submit' | 'resume', jobsPath: s
     finish('received', result)
     return result
   } catch (err) {
-    const timedOut = err instanceof RequestTimeoutError || err instanceof ApiError && err.code === 'upstream_timeout'
+    const timedOut = err instanceof RequestTimeoutError || err instanceof ApiError && ['upstream_timeout', 'job_wait_timeout', 'submission_unconfirmed'].includes(err.code)
     finish(timedOut ? 'timeout' : err instanceof Error && err.name === 'AbortError' ? 'canceled' : 'failed')
     throw err
   }

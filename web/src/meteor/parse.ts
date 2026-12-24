@@ -533,7 +533,10 @@ const errorHints: Record<string, string> = {
   assistant_disabled: '服务器尚未配置 AI。', provider_changed: '流星 API 连接已更改，请核对连接。',
   connection_rejected: '流星 API 授权已失效，请重新连接。', connection_required: '请先连接流星 API。',
   provider_forbidden: '请检查所选分组和模型的使用权限。', provider_limited: '流星 API 请求受限，请稍后再试。',
-  upstream_timeout: '已停止等待，上游可能仍在处理。请先核对用量，避免重复提交。',
+  upstream_timeout: '模型服务等待超时。请先核对用量，再决定是否重新整理。',
+  submission_unconfirmed: '未能确认提交，暂未查到原任务。没有重复发送，请先核对用量。',
+  job_wait_timeout: '已提交，但暂时无法取回整理结果。没有重复发送，请先核对用量。',
+  response_timeout: '等待服务响应超时，提交状态未知。请先核对用量，避免重复提交。',
   job_expired: '后台整理记录已过期，未再次提交。', upstream_failed: 'AI 未能返回有效结果，请检查输入或稍后重试。',
   encryption_enabled: '加密账户仅使用本地解析。', rate_limited: 'AI 请求次数已达上限。',
   assistant_busy: 'AI 正在处理另一条输入。', forbidden: '此账户无权调用服务端模型。',
@@ -649,7 +652,7 @@ function hydrateServerDrafts(
 }
 
 export function classifyCaptureFailure(err: unknown, hasImages: boolean, hasRefine: boolean): CaptureResult {
-  const code = err instanceof ApiError ? err.code : err instanceof RequestTimeoutError ? 'upstream_timeout' : ''
+  const code = err instanceof ApiError ? err.code : err instanceof RequestTimeoutError ? 'response_timeout' : ''
   const hint = err instanceof NetworkError ? '网络连接中断，结果未知。未自动重新提交。' : errorHints[code] ||
     (hasImages ? '图片识别暂时失败，请补充清晰的图片或文字。' : errorHints.upstream_failed)
   return { tasks: [], source: 'ai', kind: 'error', reason: code || undefined, warning: hint + (hasRefine ? '上一轮结果已保留。' : ''),
@@ -669,6 +672,7 @@ export async function resumeCaptureJob(
     const data = await resumeMeteorJob<ServerResponse>({
       jobsPath: '/api/meteor/parse/jobs',
       jobId,
+      onJobId: options.onJobId,
       signal: options.signal,
       onPhase: options.onPhase,
     })

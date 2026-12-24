@@ -47,10 +47,10 @@ func meteorRegistration(issuer, origin string) *meteorIssuerClient {
 	p := &meteorIssuerClient{issuer: issuer, redirect: origin + meteorCallback}
 	switch {
 	case issuer == meteorIssuer && u.Scheme == "https":
-		p.http = egress.NewClient(&egress.Dialer{}, 110*time.Second)
+		p.http = egress.NewClient(&egress.Dialer{}, meteorModelTimeout)
 	case localMeteorOrigin(issuer) && localMeteorOrigin(origin):
 		p.preview = true
-		p.http = &http.Client{Transport: egress.OperatorTransport(), Timeout: 110 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		p.http = &http.Client{Transport: egress.OperatorTransport(), Timeout: meteorModelTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	default:
 		return nil
 	}

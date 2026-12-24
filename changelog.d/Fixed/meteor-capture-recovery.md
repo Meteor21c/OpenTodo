@@ -1,0 +1,1 @@
+- **Meteor can recover an interrupted submission without uploading the same image twice.** Capture and calendar check the original job after a lost acknowledgement. Slow image uploads and model responses have more time, and a network interruption is distinguished from a model timeout.

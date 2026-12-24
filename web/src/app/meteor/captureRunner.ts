@@ -208,8 +208,8 @@ export function startCaptureRunnerJob(opts: {
   void opts.run({ signal: controller.signal, onJobId, onPhase }).then(
     (outcome) => {
       if (activeController === controller) activeController = null
-      clearPersistedCaptureJob(opts.userId)
       if (activeSeq !== seq || controller.signal.aborted) return
+      clearPersistedCaptureJob(opts.userId)
       const cur = store.get()
       if (!cur || cur.id !== seq) return
       if (outcome.result.imagesUnsupported) {
@@ -224,8 +224,8 @@ export function startCaptureRunnerJob(opts: {
     },
     () => {
       if (activeController === controller) activeController = null
-      clearPersistedCaptureJob(opts.userId)
       if (activeSeq !== seq || controller.signal.aborted) return
+      clearPersistedCaptureJob(opts.userId)
       const cur = store.get()
       if (!cur || cur.id !== seq) return
       store.set({ ...cur, status: 'error', error: opts.fallbackError })

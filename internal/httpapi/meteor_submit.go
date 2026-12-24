@@ -159,10 +159,21 @@ func (s *Server) submitMeteor(w http.ResponseWriter, r *http.Request, async bool
 		}
 		return
 	}
+	// Only detached work can outlive a synchronous response. Keep legacy
+	// clients within their original per-call and write deadlines.
+	timeout := meteorJobTimeout
+	if !async {
+		timeout = meteorWriteTimeout
+		if p.client.Timeout == 0 || p.client.Timeout > meteorSyncTimeout {
+			client := *p.client
+			client.Timeout = meteorSyncTimeout
+			p.client = &client
+		}
+	}
 	if !async && work.key.id == "" {
 		st.mu.Unlock()
 		defer release()
-		ctx, cancel := context.WithTimeout(r.Context(), meteorJobTimeout)
+		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
 		result, err := s.executeMeteor(ctx, work, p, now, async)
 		if err != nil {
@@ -172,12 +183,12 @@ func (s *Server) submitMeteor(w http.ResponseWriter, r *http.Request, async bool
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), meteorJobTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	j := &meteorJob{id: meteorRandom(), uid: work.key.uid, kind: work.key.kind, connectionID: work.key.connection,
 		operation: work.key, status: meteorJobRunning, createdAt: now, updatedAt: now, cancel: cancel, done: make(chan struct{})}
 	st.jobs[j.id] = j
 	if work.key.id != "" {
-		st.operations[work.key] = meteorReceipt{j.id, now.Add(meteorJobTimeout + meteorJobTTL)}
+		st.operations[work.key] = meteorReceipt{j.id, now.Add(timeout + meteorJobTTL)}
 	}
 	st.mu.Unlock()
 	st.wg.Go(func() {

@@ -1199,7 +1199,7 @@ export default function CaptureCards({ modeControl, extras, pendingPlan, active,
         handleSelectReminderMode,
         handleOpenGuide)}</div> : <>
         {extras}
-        {busy === 'parse' && <p role="status" className="mt-note">{photos.length && /课程|课表/.test(text) ? intakeCopy.reading : words.parsing}</p>}
+        {busy === 'parse' && <p role="status" className="mt-note">{reconnecting ? smart.inlineReconnectingHint : photos.length && /课程|课表/.test(text) ? intakeCopy.reading : words.parsing}</p>}
         {!!tasks.length && <CaptureReviewBody
           text={text}
           photos={photos}

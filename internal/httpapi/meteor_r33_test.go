@@ -360,6 +360,8 @@ func TestMeteorR33OperationScopeAndGrant(t *testing.T) {
 	pollMeteorJob(t, e, jobs+"/"+id, "done")
 	meteorFinish(e, provider.start(e), "connected")
 	meteorDo(e, "POST", jobs, in, 409)
+	meteorDo(e, "GET", jobs+"/op.sample-operation-0001", nil, 404)
+	meteorDo(e, "DELETE", jobs+"/op.sample-operation-0001", nil, 404)
 	if old := meteorDo(e, "GET", jobs+"/"+id, nil, 200); old["status"] != "error" || old["result"] != nil {
 		t.Fatal("old result exposed")
 	}
@@ -396,7 +398,7 @@ func TestMeteorR33CancellationRetainsReceipt(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("upstream did not start")
 	}
-	meteorDo(e, "DELETE", path+"/"+id, nil, 200)
+	meteorDo(e, "DELETE", path+"/op.sample-operation-0001", nil, 200)
 	e.server.meteorJobs.wg.Wait()
 	if replay := meteorDo(e, "POST", path, body, 202); replay["jobId"] != id || replay["status"] != "canceled" || calls.Load() != 1 {
 		t.Fatalf("canceled job replayed: %v", replay)

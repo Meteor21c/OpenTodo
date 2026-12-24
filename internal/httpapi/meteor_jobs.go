@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,11 +22,14 @@ const (
 	meteorJobFailed   = "error"
 	meteorJobCanceled = "canceled"
 
-	meteorJobTimeout    = 125 * time.Second
+	meteorModelTimeout  = 4 * time.Minute
+	meteorJobTimeout    = meteorModelTimeout + 15*time.Second
+	meteorUploadTimeout = 120 * time.Second
 	meteorJobTTL        = 10 * time.Minute
 	meteorJobMaxTotal   = 512
 	meteorJobMaxPerUser = 4
-	meteorWriteTimeout  = 125 * time.Second
+	meteorSyncTimeout   = 110 * time.Second
+	meteorWriteTimeout  = meteorSyncTimeout + 15*time.Second
 )
 
 type meteorJobError struct {
@@ -249,11 +253,40 @@ func (st *meteorJobStore) cancelJob(id, uid, kind string, now time.Time) (string
 	return j.status, fn
 }
 
+// An operation reference can recover a lost upload acknowledgement. It is not
+// a job ID and is only meaningful within the active user, grant and route.
+func (s *Server) meteorJobID(ref, uid, kind string) string {
+	op, lookup := strings.CutPrefix(ref, "op.")
+	if !lookup {
+		if meteorProof(ref) {
+			return ref
+		}
+		return ""
+	}
+	if !meteorOperationID.MatchString(op) {
+		return ""
+	}
+	key := meteorOperation{uid: uid, kind: kind, id: op}
+	if g, selected := s.personalMeteor(uid); selected {
+		if g == nil {
+			return ""
+		}
+		key.connection = g.ID
+	}
+	st := s.meteorJobs
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	rec, ok := st.operations[key]
+	if !ok || !s.now().Before(rec.expiry) {
+		return ""
+	}
+	return rec.jobID
+}
+
 func (s *Server) handleMeteorJobGet(w http.ResponseWriter, r *http.Request, kind string) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
-	id := r.PathValue("id")
-	if !meteorProof(id) || (sessionFrom(ctx) == nil && tokenFrom(ctx).Scope != auth.ScopeApp) {
+	if sessionFrom(ctx) == nil && tokenFrom(ctx).Scope != auth.ScopeApp {
 		writeError(w, http.StatusNotFound, "not_found", "job not found")
 		return
 	}
@@ -265,6 +298,11 @@ func (s *Server) handleMeteorJobGet(w http.ResponseWriter, r *http.Request, kind
 	}
 	if encrypted {
 		writeError(w, http.StatusConflict, "encryption_enabled", "use local capture on encrypted accounts")
+		return
+	}
+	id := s.meteorJobID(r.PathValue("id"), uid, kind)
+	if id == "" {
+		writeError(w, http.StatusNotFound, "not_found", "job not found")
 		return
 	}
 	snap, found := s.meteorJobs.get(id, uid, kind, s.now())
@@ -300,8 +338,8 @@ func (s *Server) handleMeteorJobDelete(w http.ResponseWriter, r *http.Request, k
 		writeError(w, http.StatusConflict, "encryption_enabled", "use local capture on encrypted accounts")
 		return
 	}
-	id := r.PathValue("id")
-	if !meteorProof(id) {
+	id := s.meteorJobID(r.PathValue("id"), uid, kind)
+	if id == "" {
 		writeError(w, http.StatusNotFound, "not_found", "job not found")
 		return
 	}
@@ -325,7 +363,16 @@ func (s *Server) handleMeteorJobDelete(w http.ResponseWriter, r *http.Request, k
 	writeJSON(w, http.StatusOK, map[string]any{"jobId": id, "status": status})
 }
 
+// Only the two bounded upload handlers need more than the normal 60s.
+func allowMeteorUpload(w http.ResponseWriter) {
+	c := http.NewResponseController(w)
+	end := time.Now().Add(meteorUploadTimeout)
+	_ = c.SetReadDeadline(end)
+	_ = c.SetWriteDeadline(end.Add(10 * time.Second))
+}
+
 func (s *Server) handleMeteorParseJobCreate(w http.ResponseWriter, r *http.Request) {
+	allowMeteorUpload(w)
 	s.submitMeteorParse(w, r, true)
 }
 
@@ -338,6 +385,7 @@ func (s *Server) handleMeteorParseJobDelete(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleMeteorCalendarAgentJobCreate(w http.ResponseWriter, r *http.Request) {
+	allowMeteorUpload(w)
 	s.submitMeteorCalendar(w, r, true)
 }
 

@@ -141,7 +141,7 @@ type meteorDrafts struct {
 }
 
 func (s *Server) registerMeteor(mux *routes) {
-	p := &meteorParser{verified: meteorCapabilities(), client: egress.NewClient(&egress.Dialer{}, 110*time.Second), busy: make(chan struct{}, 1)}
+	p := &meteorParser{verified: meteorCapabilities(), client: egress.NewClient(&egress.Dialer{}, meteorModelTimeout), busy: make(chan struct{}, 1)}
 	if s.demo == nil && s.set.Hosted == nil && p.configure() {
 		p.limit = s.limit("meteor.parse", 60, time.Hour)
 	}
