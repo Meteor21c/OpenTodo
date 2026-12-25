@@ -56,7 +56,7 @@ body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-statu
   :root[data-no-zoom] :where(*,*::before,*::after):not(.touch-none,.touch-pan-y,.notes-graph__canvas,.maplibregl-canvas){touch-action:pan-x pan-y}
 }
 [data-main-scroller][data-meteor-home]{scroll-padding-bottom:24px;scrollbar-width:thin}
-.meteor-ui.mt-page{min-height:100%;padding-bottom:28px;background:var(--plain);isolation:isolate}
+.meteor-ui.mt-page{min-height:100%;max-width:100%;overflow-x:hidden;padding-bottom:28px;background:var(--plain);isolation:isolate}
 .meteor-ui :where(button){text-align:inherit;touch-action:manipulation;min-width:0;min-height:0;cursor:pointer}
 .meteor-ui button:not(:disabled):active{opacity:.68}
 .meteor-ui button:disabled{opacity:.45;cursor:default}
@@ -105,19 +105,19 @@ body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-statu
 .meteor-ui .mt-view-completed .ui-icon:last-child{margin-left:-2px}
 .meteor-ui .mt-rows{width:100%}
 .meteor-ui .mt-row{display:flex;align-items:stretch;position:relative;min-height:78px;isolation:isolate}
-.meteor-ui .mt-item{display:flex;align-items:stretch;gap:0;flex:1;min-width:0;isolation:isolate}
+.meteor-ui .mt-item{display:flex;align-items:stretch;gap:0;flex:1;min-width:0;overflow:hidden;isolation:isolate}
 .meteor-ui .mt-time{display:block;margin-top:17px;flex:0 0 47px;font-size:15.5px;font-weight:535;white-space:nowrap;text-align:left;letter-spacing:-.4px;font-variant-numeric:tabular-nums;line-height:21px}
 .meteor-ui .mt-time small{font-size:10px;display:block;line-height:14px;color:var(--soft)}
 .meteor-ui .mt-line{position:relative;flex:0 0 29px}
 .meteor-ui .mt-line:before{position:absolute;content:"";top:31px;bottom:-24px;left:calc(50% - .5px);border-left:1.15px solid color-mix(in srgb,var(--dim) 22%,transparent)}
 .meteor-ui .mt-row:last-child .mt-line:before{display:none}
 .meteor-ui .mt-line i{width:8px;height:8px;display:block;border-radius:50%;background:var(--category);top:24px;position:absolute;left:calc(50% - 4px);box-shadow:0 0 0 3px var(--plain)}
-.meteor-ui .mt-words{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;padding:16px 0 14px;gap:6px;flex:1;min-width:0}
-.meteor-ui .mt-words>strong{font-size:1rem;line-height:1.44;letter-spacing:-.2px;font-weight:560;white-space:normal;overflow-wrap:anywhere;text-wrap:pretty}
-.meteor-ui .mt-meta{display:flex;align-items:center;font-size:.75rem;gap:7px;color:var(--soft);line-height:1.42;flex-wrap:wrap;row-gap:2px}
+.meteor-ui .mt-words{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;padding:16px 0 14px;gap:6px;flex:1;min-width:0;max-width:100%}
+.meteor-ui .mt-words>strong{font-size:15.5px;line-height:1.42;letter-spacing:-.2px;font-weight:560;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.meteor-ui .mt-meta{display:flex;align-items:center;width:100%;max-width:100%;min-width:0;font-size:12px;gap:7px;color:var(--soft);line-height:1.42;flex-wrap:wrap;row-gap:2px}
 .meteor-ui .mt-meta em{font-style:normal;font-weight:600;color:var(--check)}
-.meteor-ui .mt-mini{display:inline-flex;align-items:center;color:var(--soft);gap:3.5px;font-variant-numeric:tabular-nums}
-.meteor-ui .mt-tag{color:color-mix(in srgb,var(--category) 80%,var(--fg));font-size:.75rem;font-weight:510}
+.meteor-ui .mt-mini{display:inline-flex;align-items:center;min-width:0;max-width:100%;color:var(--soft);gap:3.5px;font-variant-numeric:tabular-nums}
+.meteor-ui .mt-tag{color:color-mix(in srgb,var(--category) 80%,var(--fg));font-size:12px;font-weight:510}
 .meteor-ui .mt-meta .mt-urgent,.meteor-ui .mt-urgent{color:light-dark(#bd580d,#ffa96b)}
 .meteor-ui .mt-toggle{display:grid;place-items:center;width:44px;margin-right:-9px;min-height:44px}
 .meteor-ui .mt-toggle span{width:22px;height:22px;display:grid;place-items:center;border-radius:50%;border:1.65px solid var(--check);transition:background .15s,color .15s}
@@ -144,11 +144,11 @@ body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-statu
 .meteor-ui .mt-sets{display:grid;gap:11px;padding:1px 1px 3px}
 .meteor-ui .mt-draft{overflow:hidden;display:flex;align-items:stretch;position:relative;background:var(--base);border-radius:19px;isolation:isolate;box-shadow:0 1px 3px #07112f08,0 3px 12px #07112f03}
 .meteor-ui .mt-draft:before{content:"";display:block;position:absolute;width:3px;left:15px;top:17px;bottom:17px;border-radius:6px;background:var(--category)}
-.meteor-ui .mt-draft .mt-draft-body{display:flex;flex-direction:column;gap:6px;padding:15px 0 15px 29px;flex:1;width:100%;align-items:flex-start;color:var(--fg);text-align:left}
+.meteor-ui .mt-draft .mt-draft-body{display:flex;flex-direction:column;gap:6px;padding:15px 0 15px 29px;flex:1;width:100%;overflow:hidden;align-items:flex-start;color:var(--fg);text-align:left}
 .meteor-ui .mt-draft-title{display:flex;align-items:center;gap:9px;margin:0 0 2px;width:100%}
 .meteor-ui .mt-draft-title>strong{font-size:16px;letter-spacing:-.2px;font-weight:610;overflow-wrap:anywhere;line-height:1.32}
 .meteor-ui .mt-draft-title .mt-tag{display:inline-flex;align-items:center;line-height:18px;border-radius:6px;padding:0 6px;background:color-mix(in srgb,var(--category) 11%,var(--base));font-size:11px;max-width:48%;overflow-wrap:anywhere}
-.meteor-ui .mt-draft-info,.meteor-ui .mt-draft-note{display:flex;align-items:center;gap:6px;font-size:13.5px;color:var(--soft);line-height:18px;overflow-wrap:anywhere}
+.meteor-ui .mt-draft-info,.meteor-ui .mt-draft-note{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;font-size:13.5px;color:var(--soft);line-height:18px;overflow-wrap:anywhere}
 .meteor-ui .mt-draft-info.mt-urgent{color:light-dark(#bf5a0d,#ffad68)}
 .meteor-ui .mt-draft-note{font-size:12.5px;line-height:18px;color:var(--dim);margin-top:1px;max-width:100%;overflow-wrap:anywhere}
 .meteor-ui .mt-draft-arrow{align-self:stretch;display:grid;place-items:center;width:37px;flex-shrink:0;color:var(--dim)}
@@ -342,7 +342,7 @@ body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-statu
 .meteor-ui .mt-weekend-btn{padding:4px 10px;min-height:30px;border-radius:8px;background:var(--base);color:var(--warn-fg);font-size:12px;font-weight:600;box-shadow:0 1px 2px #0001}
 
 /* Row quick actions & Today proactive tracking cards */
-.meteor-ui .mt-row-act{display:grid;place-items:center;align-self:center;flex:none;width:32px;height:32px;border-radius:50%;color:var(--dim);transition:background .14s,color .14s}
+.meteor-ui .mt-row-act{position:relative;display:grid;place-items:center;align-self:center;flex:none;width:32px;height:32px;border-radius:50%;color:var(--dim);transition:background .14s,color .14s}
 .meteor-ui .mt-track-list{display:flex;flex-direction:column;gap:10px;margin-top:8px}
 .meteor-ui .mt-track-card{display:flex;flex-direction:column;gap:8px;padding:13px 15px;border-radius:18px;background:var(--base);box-shadow:0 2px 12px var(--drop),inset 0 0 0 1px var(--hair)}
 .meteor-ui .mt-track-card.is-deadline_risk{box-shadow:0 2px 12px var(--drop),inset 0 0 0 1px var(--warn-line)}
@@ -422,8 +422,8 @@ body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-statu
 .mt-wait-row.is-selected{border-color:var(--ot-accent);background:var(--ot-accent-soft)}
 .mt-wait-select{display:inline-flex;align-items:center;justify-content:center;min-width:28px;min-height:28px;cursor:pointer;flex:none}
 .mt-wait-main{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
-.mt-wait-open{display:flex;flex-direction:column;gap:2px;text-align:start;min-width:0;cursor:pointer}
-.mt-wait-note{font-size:12px;color:var(--ot-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mt-wait-open{display:flex;flex-direction:column;gap:2px;text-align:start;min-width:0;max-width:100%;cursor:pointer}
+.mt-wait-note{max-width:100%;font-size:12px;color:var(--ot-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mt-wait-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .mt-wait-select-cat{min-height:26px;padding:2px 8px;border-radius:999px;border:1px solid var(--wait-line,var(--ot-border));background:var(--wait-bg,var(--ot-sunken));color:var(--wait-fg,var(--ot-text));font-size:12px;font-weight:580;cursor:pointer}
 .mt-wait-tag{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--ot-sunken);color:var(--ot-muted);font-size:11.5px;line-height:1.4}
@@ -447,7 +447,8 @@ body[data-meteor-mode][data-meteor-scrolled]:has([data-meteor-home]) [data-statu
   .meteor-ui .mt-chip:enabled:hover,.meteor-ui .mt-pick-btn:enabled:hover,.meteor-ui .mt-weekend-btn:enabled:hover,.meteor-ui .mt-rem-help:enabled:hover,.meteor-ui .mt-rem-warn-acts button:enabled:hover{filter:brightness(.96)}
 }
 @media(pointer:coarse),(max-width:47.999rem){
-  .meteor-ui .mt-row-act{width:44px;height:44px}
+  .meteor-ui .mt-row-act{width:36px;min-width:36px;height:36px;min-height:36px}
+  .meteor-ui .mt-row-act::after{content:"";position:absolute;inset:-4px 0 -4px -8px}
   .meteor-ui .mt-chip,.meteor-ui .mt-weekend-btn{min-height:44px;padding:8px 12px}
   .meteor-ui .mt-rem-seg button{min-height:36px;padding:6px 10px}
   .meteor-ui .mt-rem-inputs input,.meteor-ui .mt-rem-help,.meteor-ui .mt-rem-warn-acts button,.meteor-ui .mt-rem-offset-select,.meteor-ui .mt-rem-offset-custom input,.meteor-ui .mt-rem-offset-custom select{min-height:36px}

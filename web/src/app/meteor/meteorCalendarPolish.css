@@ -23,13 +23,13 @@
 .meteor-ui.mt-cal-page .mt-cal-grid-toggle {
   display: inline-flex;
   align-items: center;
-  gap: .25rem;
-  min-height: 2.75rem;
-  padding-inline: .5rem;
-  margin-inline-end: -.5rem;
+  gap: 4px;
+  min-height: 44px;
+  padding-inline: 8px;
+  margin-inline-end: -8px;
   border-radius: var(--radius-control);
   color: var(--blue);
-  font-size: .8125rem;
+  font-size: 13px;
   font-weight: 560;
 }
 
