@@ -10,6 +10,7 @@ import {
   reverseMeteorPlace,
   searchMeteorPlaces,
   type InferredLocationContext,
+  type MeteorMapResult,
   type RankedLocationCandidate,
 } from '../../lib/meteorLocations'
 import { useMeteorPrefs, writeMeteorPrefs } from '../../lib/meteorPrefs'
@@ -22,6 +23,7 @@ import { locationDraftCopy } from './r25Copy'
 
 function formatReason(cand: RankedLocationCandidate, total: number): string {
   if (cand.reasonTag === 'saved') return locationDraftCopy.reasonSavedPlace
+  if (cand.reasonTag === 'approximate' || cand.approximate) return locationDraftCopy.reasonApproximate
   if (cand.reasonTag === 'hint' && cand.reasonParam) return locationDraftCopy.reasonHint(cand.reasonParam)
   if (cand.reasonTag === 'recent' && cand.reasonParam) return locationDraftCopy.reasonRecentTrip(cand.reasonParam)
   if (cand.reasonTag === 'frequent' && cand.reasonParam) return locationDraftCopy.reasonFrequentArea(cand.reasonParam)
@@ -116,7 +118,7 @@ export default function DraftLocationBar({
   const query = (task.locationQuery ?? '').trim()
   const state = task.locationState
 
-  const [remote, setRemote] = useState<MapResult[]>([])
+  const [remote, setRemote] = useState<MeteorMapResult[]>([])
   const [source, setSource] = useState<'amap' | 'builtin' | null>(null)
   const [searching, setSearching] = useState(false)
   const [openPicker, setOpenPicker] = useState(false)
@@ -205,11 +207,17 @@ export default function DraftLocationBar({
   // Case 1: Confirmed location pill
   if (state === 'confirmed' && task.resolvedLocation) {
     const loc = task.resolvedLocation
+    const locHasCoords = typeof loc.lat === 'number' && typeof loc.lon === 'number'
     return (
       <div className="mt-loc-bar is-confirmed" data-testid="meteor-draft-location-confirmed">
         <div className="mt-loc-head">
           <Icon name="map-pin" size={14} />
           <strong>{locationDraftCopy.confirmedPrefix}{loc.name || loc.address}</strong>
+          {!locHasCoords && (
+            <span className="mt-loc-nocoords" data-testid="meteor-draft-location-nocoords">
+              {locationDraftCopy.confirmedTextOnlyTag}
+            </span>
+          )}
           {loc.address && loc.name && loc.address !== loc.name && <span className="mt-loc-addr">{loc.address}</span>}
         </div>
         <div className="mt-chip-row">
@@ -261,6 +269,8 @@ export default function DraftLocationBar({
 
   // Case 3: Pending explicit confirmation ("识别到地点，是否添加或修改？")
   const topReason = topCandidate ? formatReason(topCandidate, ranked.length) : ''
+  const awaitingCoords = searching && !topCandidate
+  const hasMatchedCoords = typeof topCandidate?.location.lat === 'number' && typeof topCandidate?.location.lon === 'number'
   return (
     <div className="mt-loc-bar is-pending" data-testid="meteor-draft-location-pending">
       <div className="mt-loc-prompt">
@@ -268,13 +278,29 @@ export default function DraftLocationBar({
         {topReason && <span className="mt-loc-reason">{topReason}</span>}
       </div>
       <div className="mt-loc-preview">
-        {searching && !topCandidate ? <span className="text-meta text-muted">{locationDraftCopy.searching}</span> :
+        {awaitingCoords ? <span className="text-meta text-muted">{locationDraftCopy.matchingCoords}</span> :
           topCandidate ? <><strong>{topCandidate.name}</strong>{topCandidate.address && <span>{topCandidate.address}</span>}</> :
-          <strong>{query}</strong>}
+          <>
+            <strong>{query}</strong>
+            <span className="mt-loc-textonly-hint" data-testid="meteor-draft-location-textonly-hint">
+              {mapsOn ? locationDraftCopy.textOnlyPendingHint : locationDraftCopy.textOnlyLocalHint}
+            </span>
+          </>}
       </div>
       <div className="mt-chip-row">
-        <button type="button" className="mt-chip is-primary" disabled={busy} data-testid="meteor-location-confirm-btn" onClick={confirmTopOrText}>
-          <Icon name="check" size={13} />{locationDraftCopy.confirmBtn}
+        <button
+          type="button"
+          className="mt-chip is-primary"
+          disabled={busy || awaitingCoords}
+          data-testid="meteor-location-confirm-btn"
+          onClick={confirmTopOrText}
+        >
+          <Icon name="check" size={13} />
+          {awaitingCoords
+            ? locationDraftCopy.matchingCoords
+            : hasMatchedCoords
+              ? locationDraftCopy.confirmBtn
+              : locationDraftCopy.confirmTextOnlyBtn}
         </button>
         <button type="button" className="mt-chip" disabled={busy} aria-expanded={openPicker} data-testid="meteor-location-alternatives-btn" onClick={() => setOpenPicker((v) => !v)}>
           {locationDraftCopy.alternativesBtn}{ranked.length > 1 ? ` (${ranked.length})` : ''}
@@ -386,7 +412,7 @@ function CandidateDrawer({
         {effectiveName && (
           <button type="button" className="mt-chip" onClick={() => onTextOnly(effectiveName)}>
             <Icon name="tag" size={13} />
-            {locationDraftCopy.textOnlyBtn(effectiveName)}
+            <span>{locationDraftCopy.textOnlyBtn(effectiveName)}</span>
           </button>
         )}
         {onAutoOff && (

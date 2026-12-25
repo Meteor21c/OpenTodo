@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 )
 
@@ -149,5 +150,152 @@ func TestSanitizeCalendarAgentResponse(t *testing.T) {
 	}, in)
 	if err != nil || len(createRes.Creates) != 1 || createRes.Creates[0].Due != "2026-12-22" {
 		t.Fatalf("expected create defaulted to 2026-12-22, got %+v err=%v", createRes, err)
+	}
+}
+
+func TestParseChineseCompoundLocation(t *testing.T) {
+	c1 := parseChineseCompoundLocation("萍姐火锅·公路夜市(总店)（四川省成都市成华区玉双路9号3栋1层）")
+	if c1.VenueName != "萍姐火锅·公路夜市(总店)" || c1.EmbeddedAddr != "四川省成都市成华区玉双路9号3栋1层" ||
+		c1.City != "成都" || c1.District != "成华区" || c1.Road != "玉双路" {
+		t.Fatalf("unexpected compound parse c1: %+v", c1)
+	}
+
+	c2 := parseChineseCompoundLocation("海底捞火锅(春熙路店)(成都市锦江区红星路三段1号)")
+	if c2.VenueName != "海底捞火锅(春熙路店)" || c2.City != "成都" || c2.District != "锦江区" ||
+		c2.Road != "红星路三段" || c2.RoadBase != "红星路" {
+		t.Fatalf("unexpected compound parse c2: %+v", c2)
+	}
+
+	c3 := parseChineseCompoundLocation("武汉大学行政楼（武汉市洪山区珞南街道珞喻路152号）")
+	if c3.VenueName != "武汉大学行政楼" || c3.City != "武汉" || c3.District != "洪山区" ||
+		c3.Subdistrict != "珞南街道" || c3.Road != "珞喻路" {
+		t.Fatalf("unexpected compound parse c3: %+v", c3)
+	}
+
+	// Branch suffix alone is NOT treated as an embedded address.
+	c4 := parseChineseCompoundLocation("萍姐火锅·公路夜市(总店)")
+	if c4.VenueName != "" || c4.EmbeddedAddr != "" {
+		t.Fatalf("expected branch suffix not split as address, got %+v", c4)
+	}
+}
+
+func TestMeteorBuiltInCompoundAddressFallbackAndCityGuard(t *testing.T) {
+	var seenQueries []string
+	fakePhoton := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query().Get("q")
+		seenQueries = append(seenQueries, q)
+		switch q {
+		case "成都 萍姐火锅·公路夜市(总店)":
+			// Simulate wrong-city chain store returned by Photon despite city word.
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"type": "FeatureCollection",
+				"features": []map[string]any{
+					{
+						"geometry":   map[string]any{"type": "Point", "coordinates": []float64{120.681, 27.955}},
+						"properties": map[string]any{"name": "萍姐火锅·公路夜市", "street": "泽汇路", "city": "温州市", "country": "中国"},
+					},
+				},
+			})
+		case "成都 玉双路":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"type": "FeatureCollection",
+				"features": []map[string]any{
+					{
+						"geometry":   map[string]any{"type": "Point", "coordinates": []float64{104.096021, 30.656219}},
+						"properties": map[string]any{"name": "玉双路", "street": "一环路东三段", "city": "成都市", "country": "中国"},
+					},
+					{
+						"geometry":   map[string]any{"type": "Point", "coordinates": []float64{104.0981, 30.6572}},
+						"properties": map[string]any{"name": "玉双路地铁站", "street": "玉双路", "city": "成都市", "country": "中国"},
+					},
+				},
+			})
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"type": "FeatureCollection", "features": []any{}})
+		}
+	}))
+	defer fakePhoton.Close()
+
+	e := newEnv(t, true)
+	e.register("owner@example.com")
+	// Point server maps geocoder at fakePhoton and enable maps.
+	resp, _ := e.do("PUT", "/api/v1/settings/maps", map[string]any{
+		"enabled":      true,
+		"geocoder_url": fakePhoton.URL,
+	})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("enable maps = %d", resp.StatusCode)
+	}
+
+	raw := "萍姐火锅·公路夜市(总店)（四川省成都市成华区玉双路9号3栋1层）"
+	resp, out := e.do("GET", "/api/meteor/places/search?q="+url.QueryEscape(raw), nil)
+	if resp.StatusCode != http.StatusOK || out["source"] != "builtin" {
+		t.Fatalf("search = %d %v", resp.StatusCode, out)
+	}
+	results, _ := out["results"].([]any)
+	if len(results) < 1 {
+		t.Fatalf("expected fallback result, got %v (queries=%v)", results, seenQueries)
+	}
+	first, _ := results[0].(map[string]any)
+	if first["name"] != "萍姐火锅·公路夜市(总店)" {
+		t.Fatalf("expected clean venue name, got %v", first["name"])
+	}
+	if first["address"] != "四川省成都市成华区玉双路9号3栋1层" {
+		t.Fatalf("expected full embedded address preserved, got %v", first["address"])
+	}
+	if first["approximate"] != true {
+		t.Fatalf("expected approximate=true, got %v", first)
+	}
+	lat, _ := first["lat"].(float64)
+	lon, _ := first["lon"].(float64)
+	if math.Abs(lat-30.656219) > 1e-4 || math.Abs(lon-104.096021) > 1e-4 {
+		t.Fatalf("expected Chengdu Yushuang Road coords (not Wenzhou!), got (%f,%f)", lat, lon)
+	}
+}
+
+func TestMeteorAmapCompoundRetry(t *testing.T) {
+	var seenKeywords []string
+	fakeAmap := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kw := r.URL.Query().Get("keywords")
+		seenKeywords = append(seenKeywords, kw)
+		if kw == "萍姐火锅·公路夜市(总店)" && r.URL.Query().Get("city") == "成都" {
+			gLat, gLon := wgs84ToGCJ02(30.6565, 104.0968)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"status": "1",
+				"pois": []map[string]any{{
+					"name":     "萍姐火锅·公路夜市(总店)",
+					"cityname": "成都市",
+					"adname":   "成华区",
+					"address":  "玉双路9号3栋1层",
+					"location": jsonNumberPair(gLon, gLat),
+				}},
+			})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"status": "1", "pois": []any{}})
+	}))
+	defer fakeAmap.Close()
+
+	e := newEnv(t, true)
+	e.register("owner@example.com")
+	e.server.meteorMaps.baseURL = fakeAmap.URL
+	e.server.meteorMaps.client = fakeAmap.Client()
+	resp, _ := e.do("PUT", "/api/meteor/maps-key", map[string]any{"key": "a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6"})
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("put maps-key = %d", resp.StatusCode)
+	}
+
+	raw := "萍姐火锅·公路夜市(总店)（四川省成都市成华区玉双路9号3栋1层）"
+	resp, out := e.do("GET", "/api/meteor/places/search?q="+url.QueryEscape(raw), nil)
+	if resp.StatusCode != http.StatusOK || out["source"] != "amap" {
+		t.Fatalf("amap retry = %d %v (keywords=%v)", resp.StatusCode, out, seenKeywords)
+	}
+	results, _ := out["results"].([]any)
+	if len(results) != 1 {
+		t.Fatalf("expected 1 Amap POI on retry, got %v", results)
+	}
+	first, _ := results[0].(map[string]any)
+	if first["approximate"] != nil {
+		t.Fatalf("expected exact Amap POI without approximate flag, got %v", first)
 	}
 }

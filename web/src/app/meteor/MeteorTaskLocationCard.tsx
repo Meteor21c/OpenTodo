@@ -10,9 +10,11 @@ import { useLiveTasks } from '../../lib/liveTasks'
 import {
   inferLocationContext,
   meteorMapsExternalHref,
+  meteorMapsSearchHref,
   rankLocationCandidates,
   reverseMeteorPlace,
   searchMeteorPlaces,
+  type MeteorMapResult,
   type RankedLocationCandidate,
 } from '../../lib/meteorLocations'
 import { useNoteRows } from '../../lib/noteRows'
@@ -26,6 +28,7 @@ import { locationDraftCopy } from './r25Copy'
 
 function formatCandidateReason(cand: RankedLocationCandidate, total: number): string {
   if (cand.reasonTag === 'saved') return locationDraftCopy.reasonSavedPlace
+  if (cand.reasonTag === 'approximate' || cand.approximate) return locationDraftCopy.reasonApproximate
   if (cand.reasonTag === 'hint' && cand.reasonParam) return locationDraftCopy.reasonHint(cand.reasonParam)
   if (cand.reasonTag === 'recent' && cand.reasonParam) return locationDraftCopy.reasonRecentTrip(cand.reasonParam)
   if (cand.reasonTag === 'frequent' && cand.reasonParam) return locationDraftCopy.reasonFrequentArea(cand.reasonParam)
@@ -195,7 +198,7 @@ function DetailLocationPicker({
           <button type="button" className="mt-chip" data-testid="meteor-detail-location-textonly"
             onClick={() => { const only = makeLocation({ name: searchInput.trim() }); if (only) onSelectLocation(only) }}>
             <Icon name="tag" size={13} />
-            {locationDraftCopy.textOnlyBtn(searchInput.trim())}
+            <span>{locationDraftCopy.textOnlyBtn(searchInput.trim())}</span>
           </button>
         )}
         <button type="button" className="mt-chip" onClick={onClose}>{locationDraftCopy.cancelBtn}</button>
@@ -236,7 +239,7 @@ export default function MeteorTaskLocationCard({
   const [openPicker, setOpenPicker] = useState(false)
   const [searchInput, setSearchInput] = useState('')
   const [activeQuery, setActiveQuery] = useState('')
-  const [remote, setRemote] = useState<MapResult[]>([])
+  const [remote, setRemote] = useState<MeteorMapResult[]>([])
   const [source, setSource] = useState<'amap' | 'builtin' | null>(null)
   const [searching, setSearching] = useState(false)
   const [showMapModal, setShowMapModal] = useState(false)
@@ -333,6 +336,11 @@ export default function MeteorTaskLocationCard({
             {currentLoc.address && currentLoc.name && currentLoc.address !== currentLoc.name && (
               <span>{currentLoc.address}</span>
             )}
+            {!hasCoords && (
+              <span className="mt-td-loc-nocoords" data-testid="meteor-detail-location-nocoords">
+                {taskDetailCopy.textOnlyNoCoordsHint}
+              </span>
+            )}
           </div>
           {canMap && hasCoords && (
             <LocationMap
@@ -342,31 +350,59 @@ export default function MeteorTaskLocationCard({
             />
           )}
           <div className="mt-chip-row">
-            {hasCoords && (
-              <a
-                href={meteorMapsExternalHref(currentLoc.lat!, currentLoc.lon!, phone, currentLoc.name)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-chip"
+            {!hasCoords && !readOnly && (
+              <button
+                type="button"
+                className="mt-chip is-primary"
+                data-testid="meteor-detail-location-locate"
+                onClick={() => {
+                  const q = currentLoc.name || currentLoc.address || ''
+                  setSearchInput(q)
+                  setActiveQuery(q)
+                  setOpenPicker((v) => !v)
+                }}
               >
-                <Icon name="external-link" size={12} />
-                {taskDetailCopy.openExternalMapBtn}
-              </a>
+                <Icon name="map-pin" size={12} />
+                {taskDetailCopy.completeCoordsBtn}
+              </button>
             )}
+            {(() => {
+              const externalHref = hasCoords
+                ? meteorMapsExternalHref(currentLoc.lat!, currentLoc.lon!, phone, currentLoc.name)
+                : meteorMapsSearchHref(
+                    currentLoc.name && currentLoc.address && !currentLoc.name.includes(currentLoc.address)
+                      ? `${currentLoc.name} ${currentLoc.address}`
+                      : (currentLoc.name || currentLoc.address || ''),
+                  )
+              return externalHref ? (
+                <a
+                  href={externalHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-chip"
+                  data-testid="meteor-detail-location-external"
+                >
+                  <Icon name="external-link" size={12} />
+                  {taskDetailCopy.openExternalMapBtn}
+                </a>
+              ) : null
+            })()}
             {!readOnly && (
               <>
-                <button
-                  type="button"
-                  className="mt-chip"
-                  onClick={() => {
-                    const q = currentLoc.name || currentLoc.address || ''
-                    setSearchInput(q)
-                    setActiveQuery(q)
-                    setOpenPicker((v) => !v)
-                  }}
-                >
-                  {locationDraftCopy.changeBtn}
-                </button>
+                {hasCoords && (
+                  <button
+                    type="button"
+                    className="mt-chip"
+                    onClick={() => {
+                      const q = currentLoc.name || currentLoc.address || ''
+                      setSearchInput(q)
+                      setActiveQuery(q)
+                      setOpenPicker((v) => !v)
+                    }}
+                  >
+                    {locationDraftCopy.changeBtn}
+                  </button>
+                )}
                 <button type="button" className="mt-chip" onClick={() => applyLocation(null)}>
                   {locationDraftCopy.removeBtn}
                 </button>

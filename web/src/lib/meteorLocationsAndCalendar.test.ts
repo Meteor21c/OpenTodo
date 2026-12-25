@@ -24,6 +24,7 @@ import {
   extractLocalLocation,
   inferLocationContext,
   meteorMapsExternalHref,
+  meteorMapsSearchHref,
   rankLocationCandidates,
   wgs84ToGCJ02,
 } from './meteorLocations'
@@ -63,6 +64,22 @@ describe('meteorPrefs autoLocation & meteorLocations context disambiguation', ()
     const href = meteorMapsExternalHref(30.658, 104.066, false, '天府广场')
     expect(href).toContain('https://uri.amap.com/marker?')
     expect(href).toContain(encodeURIComponent('天府广场'))
+
+    const searchHref = meteorMapsSearchHref('萍姐火锅·公路夜市(总店) 成都市成华区玉双路9号')
+    expect(searchHref).toContain('https://uri.amap.com/search?keyword=')
+    expect(searchHref).toContain(encodeURIComponent('萍姐火锅·公路夜市(总店) 成都市成华区玉双路9号'))
+    expect(meteorMapsSearchHref('   ')).toBe('')
+
+    const approxRanked = rankLocationCandidates(
+      '萍姐火锅·公路夜市(总店)（四川省成都市成华区玉双路9号3栋1层）',
+      undefined,
+      { recentCities: [], frequentArea: '', savedPlaces: [] },
+      [],
+      [{ name: '萍姐火锅·公路夜市(总店)', address: '四川省成都市成华区玉双路9号3栋1层', lat: 30.656219, lon: 104.096021, approximate: true }],
+    )
+    expect(approxRanked).toHaveLength(1)
+    expect(approxRanked[0].approximate).toBe(true)
+    expect(approxRanked[0].reasonTag).toBe('approximate')
 
     expect(extractLocalLocation('明天下午三点去光谷广场开会')).toEqual({ location: '光谷广场' })
     expect(extractLocalLocation('周五早上在成都郫都区犀浦站集合')).toEqual({

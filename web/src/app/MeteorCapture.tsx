@@ -1498,7 +1498,15 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
   const modeControl = <ModeSelector value={intakeChoice} onChange={choice => capture.change({ choice })} busy={!!busy || refining} />
   const zone = viewerZone()
   const mayShare = !encrypted && shareCandidates && !state.all && canAI && access.choice === 'ai'
-  const safeLocationContext = { ...locationContext, disableRemote: !mayShare }
+  const allowLocationBias = !encrypted && shareCandidates && !state.all
+  const safeLocationContext = allowLocationBias
+    ? { ...locationContext, disableRemote: false }
+    : {
+        recentCities: [],
+        frequentArea: '',
+        savedPlaces: locationContext.savedPlaces,
+        disableRemote: encrypted,
+      }
   const existing = target.targetTaskId ? visibleTasks.filter(t => t.id === target.targetTaskId) : visibleTasks
   function supplement(value: Supplement) {
     void parse(true, value)

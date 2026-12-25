@@ -247,9 +247,17 @@ func (s *Server) handleMeteorPlaceSearch(w http.ResponseWriter, r *http.Request)
 	var warning string
 	if amapKey != "" {
 		res, err := s.meteorMaps.searchAmap(ctx, amapKey, q, city, limit, biasLat, biasLon)
+		if err == nil && len(res) == 0 {
+			if parsed := parseChineseCompoundLocation(q); parsed.VenueName != "" && parsed.VenueName != q {
+				amapCity := firstNonEmpty(parsed.City, city)
+				if retryRes, retryErr := s.meteorMaps.searchAmap(ctx, amapKey, parsed.VenueName, amapCity, limit, biasLat, biasLon); retryErr == nil && len(retryRes) > 0 {
+					res, err = retryRes, nil
+				}
+			}
+		}
 		if err == nil && len(res) > 0 {
 			writeJSON(w, http.StatusOK, map[string]any{
-				"results": res,
+				"results": wrapPlaceResults(res),
 				"source":  "amap",
 			})
 			return
@@ -261,7 +269,7 @@ func (s *Server) handleMeteorPlaceSearch(w http.ResponseWriter, r *http.Request)
 
 	// Built-in Photon geocoder with coordinate bias (+ city-prefixed boost if provided).
 	if s.maps == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"results": []maps.Result{}, "source": "builtin"})
+		writeJSON(w, http.StatusOK, map[string]any{"results": []meteorPlaceResult{}, "source": "builtin"})
 		return
 	}
 	primaryQ := q
@@ -290,7 +298,13 @@ func (s *Server) handleMeteorPlaceSearch(w http.ResponseWriter, r *http.Request)
 		s.mapRoutes.Error(w, err)
 		return
 	}
-	out := map[string]any{"results": results, "source": "builtin"}
+	wrapped := wrapPlaceResults(results)
+	if len(wrapped) == 0 {
+		if fb, fbErr := s.fallbackBuiltInPlaces(ctx, q, city, lang, limit, biasLat, biasLon); fbErr == nil && len(fb) > 0 {
+			wrapped = fb
+		}
+	}
+	out := map[string]any{"results": wrapped, "source": "builtin"}
 	if warning != "" {
 		out["warning"] = warning
 	}

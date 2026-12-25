@@ -86,6 +86,8 @@ export const taskDetailCopy = {
   locationCardTitle: '地点',
   savedPlacesQuickLabel: '常用地点：',
   openExternalMapBtn: '在地图中打开',
+  textOnlyNoCoordsHint: '未关联地图坐标（仅文字地点）',
+  completeCoordsBtn: '补全地图定位',
 
   // Subtasks, Attachments & More options
   subtasksAndFilesTitle: '子步骤与附件',

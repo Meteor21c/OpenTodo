@@ -66,6 +66,12 @@ export function meteorMapsExternalHref(lat: number, lon: number, phone: boolean,
   return `https://uri.amap.com/marker?position=${g.lon},${g.lat}&name=${label}&coordinate=gaode&callnative=0`
 }
 
+export function meteorMapsSearchHref(query: string): string {
+  const q = query.trim()
+  if (!q) return ''
+  return `https://uri.amap.com/search?keyword=${encodeURIComponent(q)}&callnative=0`
+}
+
 // ---- Optional per-user Amap Web Service Key & proxied search ----
 
 export interface MeteorMapsKeyStatus {
@@ -85,8 +91,12 @@ export async function deleteMeteorMapsKey(): Promise<MeteorMapsKeyStatus> {
   return request<MeteorMapsKeyStatus>('DELETE', '/api/meteor/maps-key')
 }
 
+export interface MeteorMapResult extends MapResult {
+  approximate?: boolean
+}
+
 export interface MeteorPlaceSearchResponse {
-  results: MapResult[]
+  results: MeteorMapResult[]
   source: 'amap' | 'builtin'
   warning?: string
 }
@@ -410,8 +420,9 @@ export interface RankedLocationCandidate {
   address: string
   location: TaskLocation
   score: number
-  reasonTag: 'saved' | 'hint' | 'recent' | 'frequent' | 'match'
+  reasonTag: 'saved' | 'hint' | 'recent' | 'frequent' | 'approximate' | 'match'
   reasonParam?: string
+  approximate?: boolean
 }
 
 export function rankLocationCandidates(
@@ -419,7 +430,7 @@ export function rankLocationCandidates(
   hint: string | undefined,
   ctx: InferredLocationContext,
   places: readonly Place[],
-  remoteResults: readonly MapResult[],
+  remoteResults: readonly MeteorMapResult[],
 ): RankedLocationCandidate[] {
   const q = query.trim()
   if (!q) return []
@@ -486,6 +497,11 @@ export function rankLocationCandidates(
       reasonParam = ctx.frequentArea
     }
 
+    if (r.approximate) {
+      reasonTag = 'approximate'
+      reasonParam = undefined
+    }
+
     out.push({
       key: `remote:${idx}:${coordKey}`,
       name: r.name || q,
@@ -494,6 +510,7 @@ export function rankLocationCandidates(
       score,
       reasonTag,
       reasonParam,
+      ...(r.approximate ? { approximate: true } : {}),
     })
   })
 

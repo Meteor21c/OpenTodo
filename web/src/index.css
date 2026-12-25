@@ -2174,6 +2174,9 @@ html[dir='rtl'][data-phone-nav]::view-transition-old(root), html[dir='rtl'][data
   /* And time-grid blocks on the calendar (issue #2669): their height encodes duration and their width
      encodes overlap lanes; clamping them to 44 px makes a 15–45 minute block look nearly an hour tall. */
   [data-drop-day] > :is([data-block], [data-event], [data-projected]) { min-height: 0; min-width: 0; }
+  /* MapLibre's compact attribution "i" button is a 24 px SVG background without no-repeat;
+     clamping it to 44 px stretches and tiles the disc 2x2 in the map corner. */
+  .ui-map .maplibregl-ctrl-attrib-button { min-height: 0; min-width: 0; }
   /* A hold on a group's or a board column's name is the start of a drag or nothing: not a text selection with Android's Copy and Share bar. */
   [data-group-label], [data-timeline-group], [data-timeline-name] { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   :where(input:not([type="checkbox"], [type="radio"], [type="hidden"], [type="range"], [type="color"]), textarea) { min-height: 44px; }
@@ -2472,6 +2475,8 @@ span.tabular-nums:dir(rtl) { direction: ltr; unicode-bidi: isolate; }
   }
 }
 .ui-map .maplibregl-ctrl-attrib .maplibregl-ctrl-attrib-button.maplibregl-ctrl-attrib-button {
+  background-repeat: no-repeat;
+  background-position: center;
   @variant dark {
     background-image: none;
     background-color: var(--ot-muted);

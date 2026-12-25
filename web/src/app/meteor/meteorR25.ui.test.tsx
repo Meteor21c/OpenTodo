@@ -3,13 +3,17 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, setMeta, useDatabase } from '../../lib/db'
 import { meteorCalendarSelection } from '../../lib/meteorCalendarAgent'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { setTaskLocation } from '../../lib/locations'
 import { createProject, createTask, resetDeviceId } from '../../lib/ops'
-import type { User } from '../../lib/types'
+import type { TaskLocation, User } from '../../lib/types'
 import { click, mockFetch, render, type, waitFor } from '../../ui/test-utils'
 import CalendarAgentBar from './CalendarAgentBar'
 import DraftLocationBar from './DraftLocationBar'
 import Footer from './Footer'
 import MeteorCalendarView from './MeteorCalendarView'
+import MeteorTaskLocationCard from './MeteorTaskLocationCard'
 import WaitlistView from './WaitlistView'
 
 const TEST_USER: User = {
@@ -212,5 +216,112 @@ describe('DraftLocationBar confirmation & MeteorCalendarView + Agent workflow', 
     await click(document.querySelector('[data-testid="meteor-calendar-rollback-btn"]')!)
     await waitFor(() => !document.querySelector('[data-testid="meteor-calendar-rollback-bar"]'), 'Rolled back')
     await r.unmount()
+  })
+
+  it('guards in-flight search, labels text-only drafts, and upgrades text-only locations in task detail (R37)', async () => {
+    let releaseSearch!: (val: unknown) => void
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const u = new URL(url, 'http://test.invalid')
+      if (u.pathname === '/api/meteor/places/search') {
+        if (u.searchParams.get('q') === '无坐标神秘小巷') {
+          const payload = await new Promise((resolveFn) => { releaseSearch = resolveFn })
+          return Response.json(payload)
+        }
+        return Response.json({
+          source: 'builtin',
+          results: [{
+            name: '萍姐火锅·公路夜市(总店)',
+            address: '四川省成都市成华区玉双路9号3栋1层',
+            lat: 30.656219,
+            lon: 104.096021,
+            approximate: true,
+          }],
+        })
+      }
+      return Response.json({})
+    })
+
+    // 1. In-flight draft confirm waits until search finishes, then explicitly labels text-only save.
+    let savedLoc: TaskLocation | null | undefined
+    const rDraft = await render(
+      <DraftLocationBar
+        task={{
+          title: '去小巷吃面',
+          notes: '',
+          project: '',
+          due: '2026-12-27T12:00',
+          reminderMinutes: null,
+          urgent: false,
+          locationQuery: '无坐标神秘小巷',
+          locationState: 'pending',
+        }}
+        locationContext={{ recentCities: [], frequentArea: '', savedPlaces: [] }}
+        busy={false}
+        onChange={(patch) => { if ('resolvedLocation' in patch) savedLoc = patch.resolvedLocation }}
+      />,
+    )
+    const confirmBtn = document.querySelector<HTMLButtonElement>('[data-testid="meteor-location-confirm-btn"]')!
+    await waitFor(() => confirmBtn.disabled && !!confirmBtn.textContent?.includes('正在匹配地图坐标'), 'Confirm disabled while searching')
+    releaseSearch({ source: 'builtin', results: [] })
+    await waitFor(() => !confirmBtn.disabled && !!confirmBtn.textContent?.includes('仅保存文字地点'), 'Text-only label shown')
+    expect(document.querySelector('[data-testid="meteor-draft-location-textonly-hint"]')?.textContent).toContain('未匹配到地图坐标')
+    await click(confirmBtn)
+    expect(savedLoc).toEqual({ name: '无坐标神秘小巷' })
+
+    // Confirmed text-only pill displays the 无地图坐标 badge.
+    await rDraft.rerender(
+      <DraftLocationBar
+        task={{
+          title: '去小巷吃面',
+          notes: '',
+          project: '',
+          due: '2026-12-27T12:00',
+          reminderMinutes: null,
+          urgent: false,
+          locationQuery: '无坐标神秘小巷',
+          locationState: 'confirmed',
+          resolvedLocation: { name: '无坐标神秘小巷' },
+        }}
+        locationContext={{ recentCities: [], frequentArea: '', savedPlaces: [] }}
+        busy={false}
+        onChange={() => undefined}
+      />,
+    )
+    expect(document.querySelector('[data-testid="meteor-draft-location-nocoords"]')?.textContent).toBe('无地图坐标')
+    await rDraft.unmount()
+
+    // 2. Text-only task in MeteorTaskLocationCard shows external map search + 补全地图定位 and upgrades with road fallback.
+    const taskId = await createTask({ title: '周日火锅店集合' })
+    const rawVenue = '萍姐火锅·公路夜市(总店)（四川省成都市成华区玉双路9号3栋1层）'
+    await setTaskLocation(taskId, { name: rawVenue })
+    const task = (await db.tasks.get(taskId))!
+    let upgradedLoc: TaskLocation | null = task.location as TaskLocation
+    const rCard = await render(
+      <MeteorTaskLocationCard task={task} value={upgradedLoc} onChange={(loc) => { upgradedLoc = loc }} readOnly={false} />,
+    )
+    expect(document.querySelector('[data-testid="meteor-detail-location-nocoords"]')?.textContent).toContain('未关联地图坐标')
+    const extLink = document.querySelector<HTMLAnchorElement>('[data-testid="meteor-detail-location-external"]')!
+    expect(extLink.href).toContain('https://uri.amap.com/search?keyword=')
+
+    await click(document.querySelector('[data-testid="meteor-detail-location-locate"]')!)
+    await waitFor(
+      () => !!document.querySelector('[data-testid="meteor-detail-location-picker"]')?.textContent?.includes('附近道路定位 · 可点地图微调'),
+      'Approximate fallback candidate shown',
+    )
+    const candBtn = document.querySelector<HTMLButtonElement>('[data-testid="meteor-detail-location-picker"] .mt-loc-cand')!
+    await click(candBtn)
+    expect(upgradedLoc).toEqual({
+      name: '萍姐火锅·公路夜市(总店)',
+      address: '四川省成都市成华区玉双路9号3栋1层',
+      lat: 30.656219,
+      lon: 104.096021,
+    })
+    await rCard.unmount()
+
+    // 3. CSS contract: MapLibre attribution button exempt from 44px coarse clamp and non-repeating.
+    const indexCss = readFileSync(resolve(__dirname, '../../index.css'), 'utf8')
+    expect(indexCss).toContain('.ui-map .maplibregl-ctrl-attrib-button { min-height: 0; min-width: 0; }')
+    expect(indexCss).toContain('background-repeat: no-repeat;')
   })
 })
