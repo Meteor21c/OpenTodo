@@ -439,11 +439,16 @@ describe('hosted in the native frame', () => {
     const el = document.querySelector<HTMLElement>('#content')!
     Object.defineProperty(el, 'scrollHeight', { value: 3000, configurable: true })
     Object.defineProperty(el, 'clientHeight', { value: 600, configurable: true })
+    // Control the same quiet timer as the web bar, so a slow render cannot restore it before we check.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     el.scrollTop = 80
     await act(async () => { el.dispatchEvent(new Event('scroll')) })
     // On a list the add button adds a task, so the frame may open its own sheet (native-quick-add D4).
     expect(chrome[0]).toEqual({ shown: true, minimised: false, add: true, addTask: true })
     expect(chrome.at(-1)).toEqual({ shown: true, minimised: true, add: true, addTask: true })
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESTORE_AFTER_MS) })
+    expect(chrome.at(-1)).toEqual({ shown: true, minimised: false, add: true, addTask: true })
+    vi.useRealTimers()
     await act(async () => { frameActions()!.tab('today', false) })
     await waitFor(() => location.pathname === '/today', 'Today open')
     await act(async () => { frameActions()!.openQuickAdd() })
