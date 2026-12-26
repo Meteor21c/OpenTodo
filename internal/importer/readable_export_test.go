@@ -208,3 +208,14 @@ func TestSplitLabelCell(t *testing.T) {
 		}
 	}
 }
+
+// A schedule preference may opt into disclosure to a model. Treat an
+// external export as data, never as consent to save or share a rule.
+func TestExportDoesNotImportMeteorMemory(t *testing.T) {
+	doc := `{"format":"opentodo-export","version":1,"tasks":[{"id":"a","title":"ok"}],
+		"meteor_memory":[{"id":"r","value":"{\"v\":1,\"share\":true}"}]}`
+	parsed, err := (opentodoProfile{}).Read(strings.NewReader(doc), Options{})
+	if err != nil || len(parsed.Rows) != 1 || parsed.Rows[0].Kind != KindTask {
+		t.Fatalf("unexpected import of personal schedule rules: %v", err)
+	}
+}

@@ -1,3 +1,5 @@
+import { planning as memoryCopy } from './memoryCopy'
+import { matchingRules, type ScheduleMemory } from '../../lib/meteorMemoryRules'
 import { useMemo, useState } from 'react'
 import { instantToLocalDue } from '../../lib/dates'
 import { useEncryption } from '../../lib/e2ee'
@@ -22,7 +24,7 @@ const copy = {
   which: (name: string, count: number) => count ? `哪个是${name}？` : `${name}未找到，请核对地点`,
   margin: (label: string, min: number) => min < 0 ? `${label}预计迟到 ${-min} 分钟` : `${label}抵达后还剩 ${min} 分钟`,
   arrival: (time: string, car: boolean) => `预计 ${time} 到达，${car ? '未计等车及进楼时间' : '建议另留 5 分钟进楼'}。`,
-  leaveBy: (time: string, unknown: boolean) => `${unknown ? '上一场结束时间未知。' : ''}预留 5 分钟，建议 ${time} 前出发。`,
+  leaveBy: (time: string, unknown: boolean, extra: number) => `${unknown ? '上一场结束时间未知。' : ''}预留 ${5 + extra} 分钟，建议 ${time} 前出发。`,
   forecast: (w: Forecast) => `${w.area} · ${w.date.slice(5)} 白天${w.day} ${w.dayTemp}°，夜间${w.night} ${w.nightTemp}°`,
   published: (time: string) => {
     const at = instantToLocalDue(Date.parse(time), 'Asia/Shanghai')
@@ -33,7 +35,7 @@ const copy = {
   delay: (due: string) => `推迟到 ${due.slice(11)}`, minutes: (n: number) => ` ${n} 分钟`,
 }
 
-type Common = { drafts: readonly CaptureTask[]; places: readonly Place[]; zone: string; onChange?: (index: number, next: CaptureTask) => void }
+type Common = { rules?: ScheduleMemory[]; drafts: readonly CaptureTask[]; places: readonly Place[]; zone: string; onChange?: (index: number, next: CaptureTask) => void }
 type Props = Common & { existing: readonly Task[]; text: string; range?: { from: string; to: string } }
 type LoadState = { pending: boolean; stopped: boolean; error?: string; cancel: () => void; retry: () => void }
 
@@ -72,7 +74,7 @@ function OriginPicker({ places, choose, skip }: { places: readonly Place[]; choo
   </div>
 }
 
-function TripCard({ trip, places, zone, onChange, drafts }: Common & { trip: Trip }) {
+function TripCard({ rules, trip, places, zone, onChange, drafts }: Common & { trip: Trip }) {
   const { slot, previous, day } = trip
   const draft = slot.index === undefined ? undefined : drafts[slot.index]
   const [corrected, setCorrected] = useState<TravelPoint>()
@@ -96,7 +98,8 @@ function TripCard({ trip, places, zone, onChange, drafts }: Common & { trip: Tri
     const d = instantToLocalDue(ms, zone)
     return d.date === slot.due.slice(0, 10) ? d.time! : `${d.date.slice(5)} ${d.time}`
   }
-  const timing = selected.value && tripTiming(trip, selected.value.minutes, zone, draft)
+  const extra = draft?.shared ? 0 : matchingRules(rules ?? [], day, '通勤', '').find(r => r.kind === 'buffer')?.minutes ?? 0
+  const timing = selected.value && tripTiming(trip, selected.value.minutes, zone, draft, extra)
   const margin = timing?.margin
   const late = margin !== undefined && margin < 0
   const start = origin.resolved, end = dest.resolved
@@ -115,8 +118,9 @@ function TripCard({ trip, places, zone, onChange, drafts }: Common & { trip: Tri
       <strong className={late ? 'is-late' : ''}>{margin !== undefined
         ? copy.margin(label, margin)
         : same ? copy.same : `${day.slice(5)} · ${end?.label}`}</strong>
+      {!!extra && timing && <span>{memoryCopy.buffer(extra)}</span>}
       {timing?.arrival !== undefined && <span>{copy.arrival(time(timing.arrival), mode === 'driving')}</span>}
-      {timing && !previous?.end && <span>{copy.leaveBy(time(timing.leaveBy), !!previous)}</span>}
+      {timing && !previous?.end && <span>{copy.leaveBy(time(timing.leaveBy), !!previous, extra)}</span>}
     </div>
     <Choices query={dest} name={copy.destination} choose={setPicked} />
     {!b && <button type="button" onClick={() => setDismissed(true)}>{copy.skipDest}</button>}
@@ -148,13 +152,13 @@ function TripCard({ trip, places, zone, onChange, drafts }: Common & { trip: Tri
   </article>
 }
 
-export function PlanningTravel({ drafts, existing, places, onChange, zone, text, range }: Props) {
+export function PlanningTravel({ rules, drafts, existing, places, onChange, zone, text, range }: Props) {
   const mapsOn = useMapsOn()
   const enc = useEncryption()
   const trips = useMemo(() => planTrips(drafts, existing, places, zone, text, range), [drafts, existing, places, zone, text, range])
   if (!mapsOn || enc.enabled || enc.recordMissing || enc.migration || !trips.length) return null
   return <div className="mt-trips">{trips.length > 3 && <small>{copy.limited}</small>}{trips.slice(0, 3).map(trip => <TripCard
     key={JSON.stringify([trip.slot.index, trip.slot.task?.id, trip.day, trip.origin, trip.dest])}
-    trip={trip} drafts={drafts} places={places} zone={zone} onChange={onChange} />)}
+    rules={rules} trip={trip} drafts={drafts} places={places} zone={zone} onChange={onChange} />)}
   </div>
 }

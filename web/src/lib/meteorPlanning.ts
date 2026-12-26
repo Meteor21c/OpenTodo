@@ -1,6 +1,7 @@
 // Local, reversible scheduling. No model, storage or network dependency. A time
 // proposal is only a suggestion until the owner sends it through normal review.
 import { addDaysISO, dueToInstant, instantToLocalDue, localDueOf } from './dates'
+import { matchingRules, memoryLabel, type ScheduleMemory } from './meteorMemoryRules'
 import { shownLocation } from './locations'
 import { canEditTask } from './sharing'
 import { draftIntervals, existingIntervals, visibleForPlanning } from './meteorIntervals'
@@ -99,6 +100,8 @@ interface Work {
   earliest?: number
   minutes: number
   assumed: boolean
+  durationRule?: number
+  reminderRule?: number
   priority: number
   blocked: string[]
   waiting: boolean
@@ -106,6 +109,8 @@ interface Work {
 }
 
 interface PlanningInput {
+  rules?: readonly ScheduleMemory[]
+  isShared?: (task: Task) => boolean
   drafts: readonly CaptureTask[]
   existing: readonly Task[]
   day: string
@@ -170,9 +175,23 @@ export function planLocalDay(input: PlanningInput, relaxed = false) {
   const prefs = /(?:优先|尽量|安排在|只在|偏好)(?:在)?(早上|上午|下午|晚上|傍晚)/.exec(text)?.[1]
   const hours = prefs === '上午' || prefs === '早上' ? ['08:00', '12:00'] : prefs === '下午' ? ['13:00', '18:00'] : prefs ? ['18:00', '21:00'] : ['09:00', '21:00']
   const windows: Span[] = []
+  const pauses: Span[] = []
+  const rules = input.rules ?? []
+  const used = new Set<string>()
+  const remember = (rule: ScheduleMemory) => used.add(memoryLabel(rule))
   for (let date = from; date <= to; date = addDaysISO(date, 1)) {
-    const start = Math.max(at(date, hours[0]), Math.ceil(begin / (5 * MIN)) * 5 * MIN)
-    const endTime = at(date, hours[1])
+    const daily = matchingRules(rules, date, '', text)
+    const workHours = !prefs && daily.find(r => r.kind === 'hours')
+    if (workHours) {
+      remember(workHours)
+      if (from === to) hours.splice(0, 2, workHours.start!, workHours.end!)
+    }
+    for (const pause of daily.filter(r => r.kind === 'break')) {
+      pauses.push({ start: at(date, pause.start!), end: at(date, pause.end!) })
+      remember(pause)
+    }
+    const start = Math.max(at(date, workHours ? workHours.start! : hours[0]), Math.ceil(begin / (5 * MIN)) * 5 * MIN)
+    const endTime = at(date, workHours ? workHours.end! : hours[1])
     if (start < endTime) windows.push({ start, end: endTime })
   }
   const draftSlots = draftIntervals(drafts, zone)
@@ -186,6 +205,7 @@ export function planLocalDay(input: PlanningInput, relaxed = false) {
     ...draftSlots,
   ].filter(s => s.start < end && (s.end ?? s.start + DEFAULT_MINUTES * MIN) > begin)
   const busy = timed.map(s => ({ start: s.start, end: s.end ?? s.start + DEFAULT_MINUTES * MIN }))
+  busy.push(...pauses)
   const finished = new Map<string, number>()
   for (const t of existing) if (t.completed_at || t.deleted_at || t.skipped) finished.set(t.id, 0)
   for (const row of timed) {
@@ -239,7 +259,8 @@ export function planLocalDay(input: PlanningInput, relaxed = false) {
       break
     }
     const [item] = pending.splice(i, 1)
-    const { date, deadline, title, minutes } = item
+    const { date, deadline, title } = item
+    let minutes = item.minutes
     if (item.waiting) { held.push({ title, reason: '等待条件尚未满足' }); continue }
     if (deadline && (date ?? from) > deadline) { held.push({ title, reason: '已超过截止日期，请先调整期限' }); continue }
     const earliest = Math.max(begin, item.earliest ?? 0, ...item.blocked.map(id => finished.get(id)!))
@@ -249,7 +270,53 @@ export function planLocalDay(input: PlanningInput, relaxed = false) {
       const start = Math.max(v.start, earliest, item.evening ? at(on, '18:00') : 0)
       return v.end > start ? [{ start, end: v.end }] : []
     })
-    const blocks = reserve(free, minutes * MIN, split, relaxed)
+    // Fit each candidate on its own date. A Monday default must never be
+    // carried over when the first available slot turns out to be Tuesday.
+    let blocks: Span[] = []
+    const draft = item.index == null ? undefined : drafts[item.index]
+    const personal = rules.some(r => r.kind === 'duration' || r.kind === 'reminder' || r.kind === 'prefer') &&
+      !draft?.shared && !(item.task && input.isShared?.(item.task))
+    if (personal) {
+      const choices = free.map(gap => {
+        const on = instantToLocalDue(gap.start, zone).date
+        const matches = matchingRules(rules, on, title, text)
+        const duration = item.assumed && matches.find(r => r.kind === 'duration')
+        const reminder = draft && !targetIds[item.index!] && draft.reminderMinutes == null && !draft.reminderAt && matches.find(r => r.kind === 'reminder')
+        const prefer = !prefs && matches.find(r => r.kind === 'prefer')
+        const length = duration ? duration.minutes! : minutes
+        const range = prefer && (prefer.period === 'morning' ? ['00:00', '12:00'] : prefer.period === 'afternoon' ? ['12:00', '18:00'] : ['18:00', '23:59'])
+        const start = range ? Math.max(gap.start, at(on, range[0])) : gap.start
+        const end = range ? Math.min(gap.end, at(on, range[1])) : gap.end
+        const preferred = !!range && start + length * MIN <= end
+        return { ...(preferred ? { start, end } : gap), length, duration, reminder, prefer: preferred && prefer }
+      }).filter(c => c.start + c.length * MIN <= c.end)
+      const pick = choices.sort((a, b) => Number(!!b.prefer) - Number(!!a.prefer) ||
+        (relaxed ? b.end - b.start - (a.end - a.start) : a.start - b.start))[0]
+      if (pick) {
+        blocks = reserve([pick], pick.length * MIN, false, relaxed)
+        if (pick.duration) {
+          item.durationRule = item.minutes = pick.length
+          item.assumed = false
+          remember(pick.duration)
+        }
+        if (pick.reminder) { item.reminderRule = pick.reminder.minutes; remember(pick.reminder) }
+        if (pick.prefer) remember(pick.prefer)
+      }
+    }
+    if (!blocks.length) {
+      const common = item.assumed && personal && matchingRules(rules, date || from, title, text).find(r => r.kind === 'duration')
+      if (common && (date || from === to)) {
+        item.durationRule = item.minutes = minutes = common.minutes!
+        item.assumed = false
+        remember(common)
+      }
+      if (!personal || split) {
+        // Don't split a multi-day task across incompatible duration defaults.
+        const compatible = !item.assumed || !personal || !free.some(v =>
+          matchingRules(rules, instantToLocalDue(v.start, zone).date, title, text).some(r => r.kind === 'duration'))
+        if (compatible) blocks = reserve(free, minutes * MIN, split, relaxed)
+      }
+    }
     if (!blocks.length) {
       const capacity = split ? free.reduce((sum, v) => sum + (v.end - v.start >= 15 * MIN ? v.end - v.start : 0), 0) : Math.max(0, ...free.map(v => v.end - v.start))
       const missing = Math.max(0, Math.ceil(minutes - capacity / MIN))
@@ -266,7 +333,7 @@ export function planLocalDay(input: PlanningInput, relaxed = false) {
   }
   const remaining = gaps(windows, busy)
   return {
-    from, to, hours, scheduled: scheduled.sort((a, b) => a.blocks[0].start - b.blocks[0].start), held,
+    from, to, hours, used: [...used], scheduled: scheduled.sort((a, b) => a.blocks[0].start - b.blocks[0].start), held,
     assumed: work.some(w => w.assumed) || timed.some(t => !t.end), locked: timed.length,
     gap: relaxed ? [...remaining].sort((a, b) => b.end - b.start - (a.end - a.start))[0] : remaining[0],
   }

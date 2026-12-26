@@ -12230,6 +12230,9 @@
                   "memory": [
                     {}
                   ],
+                  "meteor_memory": [
+                    {}
+                  ],
                   "places": [
                     {}
                   ],
@@ -12337,6 +12340,12 @@
                       },
                       "type": "array"
                     },
+                    "meteor_memory": {
+                      "items": {
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "places": {
                       "items": {
                         "type": "object"
@@ -12401,6 +12410,7 @@
                     "forms",
                     "habit_tallies",
                     "memory",
+                    "meteor_memory",
                     "places",
                     "project_prefs",
                     "resurface",
@@ -46294,6 +46304,12 @@
                     },
                     "type": "array"
                   },
+                  "meteorMemoryAfter": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "ops": {
                     "items": {
                       "properties": {
@@ -46501,6 +46517,9 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "meteorMemoryNext": {
+                      "type": "string"
                     },
                     "ops": {
                       "items": {

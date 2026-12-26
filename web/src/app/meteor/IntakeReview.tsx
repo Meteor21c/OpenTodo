@@ -1,3 +1,4 @@
+import type { ScheduleMemory } from '../../lib/meteorMemoryRules'
 import { useRef, useState, type ReactNode } from 'react'
 import { ExistingMovePreview } from './ExistingMovePreview'
 import { visibleForPlanning } from '../../lib/meteorIntervals'
@@ -91,9 +92,9 @@ export function MaterialQuestion({ text, question, actions, replies, photos, bus
   </section>
 }
 
-export function ReviewInsights({ mode, drafts, existing, zone, text, selectedDay, disclosure, effort, places, travel, onChange,
+export function ReviewInsights({ isShared, rules, mode, drafts, existing, zone, text, selectedDay, disclosure, effort, places, travel, onChange,
   onPreviewExisting, canEditExisting, targetIds, refToTaskId, children }: {
-  mode?: IntakeMode; drafts: readonly CaptureTask[]; existing: readonly Task[]; zone: string; text: string; selectedDay?: string
+  isShared?: (task: Task) => boolean; rules?: ScheduleMemory[]; mode?: IntakeMode; drafts: readonly CaptureTask[]; existing: readonly Task[]; zone: string; text: string; selectedDay?: string
   disclosure?: string; effort?: string; places: readonly Place[]; travel: boolean; onChange?: (index: number, next: CaptureTask) => void
   onPreviewExisting?: (id: string, due: string) => void; canEditExisting?: (t: Task) => boolean; targetIds?: readonly (string | undefined)[]
   refToTaskId?: ReadonlyMap<string, string>; children?: ReactNode
@@ -109,9 +110,9 @@ export function ReviewInsights({ mode, drafts, existing, zone, text, selectedDay
     {mode && <div className="mt-intake-meta"><b>{modeNames[mode]}</b>{disclosure && <span>{disclosure}</span>}
       {disclosure && <span>{({ low: '低推理', medium: '中推理', high: '高推理' } as Record<string, string>)[effort || ''] || intakeCopy.model}</span>}</div>}
     {children}
-    {(mode === 'check' || mode === 'plan') && <PlanningReview {...{ mode, drafts, existing, zone, day, text, onChange, canEditExisting, onPreviewExisting, targetIds, refToTaskId }} />}
+    {(mode === 'check' || mode === 'plan') && <PlanningReview {...{ isShared, rules, mode, drafts, existing, zone, day, text, onChange, canEditExisting, onPreviewExisting, targetIds, refToTaskId }} />}
     {mode === 'plan' && move && existing.some(t => t.id === move.task.id && canEditExisting?.(t)) && <ExistingMovePreview task={move.task} due={move.due} zone={zone} onClose={() => setMove(null)} />}
-    {mode === 'plan' && travel && <PlanningTravel drafts={drafts} existing={selectPlanningTasks(existing, day, zone, text)} places={places}
+    {mode === 'plan' && travel && <PlanningTravel rules={rules} drafts={drafts} existing={selectPlanningTasks(existing, day, zone, text)} places={places}
       onChange={onChange} zone={zone} text={text} range={{ from: day, to }} />}
   </div>
 }

@@ -1,0 +1,1 @@
+Meteor can sync confirmed personal planning preferences between devices and suggest defaults from repeated manual corrections. Each rule stays on your devices for planning unless you also allow it as AI context.

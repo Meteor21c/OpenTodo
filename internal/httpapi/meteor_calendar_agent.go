@@ -38,6 +38,7 @@ type meteorWritableProject struct {
 
 type meteorCalendarAgentInput struct {
 	meteorControls
+	ScheduleHints     []meteorScheduleHint    `json:"scheduleHints,omitempty"`
 	PendingDraftCount int                     `json:"pendingDraftCount,omitempty"`
 	Connection        string                  `json:"connection,omitempty"`
 	Text              string                  `json:"text"`

@@ -2,7 +2,7 @@
 title: Meteor distribution
 summary: How the optional Meteor workspace, reviewed capture, desktop client and stable release channel fit together.
 audience: admin
-specs: [meteor-workspace, meteor-capture, meteor-phone, meteor-desktop, meteor-desktop-client, meteor-email-signup]
+specs: [meteor-workspace, meteor-capture, meteor-phone, meteor-desktop, meteor-desktop-client, meteor-email-signup, meteor-schedule-memory]
 screens: []
 order: 72
 ---
@@ -33,6 +33,16 @@ Submitting a reply or typing a reminder change with AI on can incur another mode
 The time check treats back-to-back sessions as separate. It labels estimated durations and flags nearby start times when an end is unknown. For planning, the app reserves 30 minutes when a duration is missing. Filling a draft leaves it open for review. Moving an existing task needs a separate preview and confirmation. Undo that move within 90 seconds, before another edit, while the task and permissions are unchanged.
 
 With maps and location sharing enabled, Plan can automatically use relevant saved locations to check daily forecasts and walking or driving times. Configure a personal **高德 Web 服务 Key** in map settings. These checks use Amap through your server. Place lookup uses a name or address, and routing uses the two points and travel mode. The device does not need to share a live GPS reading. You can change the starting point or skip the route. Driving estimates exclude pickup time. If the date is outside the forecast or the service is unavailable, you can still review and save the schedule.
+
+## Schedule memory
+
+In the Meteor profile, open **日程记忆** to add a duration, reminder, work or rest window, preferred time of day, or commute buffer. Set weekdays and optional first and last dates. The planner checks the date being planned. A change to a timetable belongs on the calendar. Pausing or deleting a preference leaves scheduled tasks alone. Deletion syncs a tombstone. It cannot recall earlier requests or erase values in previous backups. Exporting `agent.md` creates a readable copy of confirmed preferences only. The general file importer does not restore these rules or AI permissions.
+
+Confirmed preferences and suppressed suggestions sync with the personal account, including across offline edits. Each preference is one record. Concurrent edits to that record converge to one value. Only the signed-in account should have access to personal exports. Upgrade the server and clients together for this feature. Encrypted accounts can manage preferences when unlocked, but cannot learn from edits or send preferences to a model.
+
+Local learning looks for consistent manual duration or reminder changes on at least three different days within six weeks. It keeps at most 160 observations per account on this device. Confirm a suggestion before using it. You can skip the suggestion, suppress the category across devices, or disable learning and clear this device’s observations. The app does not infer home addresses, routes, or occupations.
+
+Planning uses matching preferences locally. Quick entry and regular checks send no preferences. Advanced planning can send up to three matching typed hints when both the individual rule and related-calendar sharing permit it. Custom keywords stay on the device during inference. Selected-only requests and unverified sync state omit hints. Choose **这次不用** to skip memory for the request. There is no separate model call to select rules. Review any suggested time before saving.
 
 ## Email registration
 

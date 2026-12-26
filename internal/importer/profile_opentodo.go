@@ -65,6 +65,8 @@ func (opentodoProfile) Read(r io.Reader, opts Options) (*Parsed, error) {
 		Objectives []map[string]json.RawMessage `json:"objectives"`
 		// Memory is what the assistant remembers (assistant-memory D1), tombstones included.
 		Memory []map[string]json.RawMessage `json:"memory"`
+		// Intentionally omit meteor_memory: external files cannot confirm a
+		// planning preference or authorize its disclosure to a model.
 		// UserID is the exporting account.
 		UserID string `json:"userId"`
 		// UserPrefs is the exporting account's date and time preferences row

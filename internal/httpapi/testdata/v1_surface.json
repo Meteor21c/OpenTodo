@@ -2932,6 +2932,7 @@
       "habit_tallies": "array",
       "labels": "array",
       "memory": "array",
+      "meteor_memory": "array",
       "notes": "array",
       "objectives": "array",
       "places": "array",
@@ -3876,6 +3877,11 @@
       "deleted_at": "nullable_number",
       "position": "number",
       "text": "memory_text"
+    },
+    "meteor_memory": {
+      "created_at": "number",
+      "deleted_at": "nullable_number",
+      "value": "meteor_memory_value"
     },
     "note": {
       "created_at": "number",
@@ -5325,6 +5331,7 @@
         "forms": "array",
         "habit_tallies": "array",
         "memory": "array",
+        "meteor_memory": "array",
         "places": "array",
         "project_prefs": "array",
         "resurface": "array",
@@ -12383,6 +12390,7 @@
         "cursor": "number",
         "device": "string",
         "features": "array?",
+        "meteorMemoryAfter": "string|null?",
         "ops": "array",
         "ops[].actor": "string",
         "ops[].device": "string",
@@ -12420,6 +12428,7 @@
         "memberships[].ownerId": "string",
         "memberships[].projectId": "string",
         "memberships[].role": "string",
+        "meteorMemoryNext": "string",
         "ops": "array",
         "ops[].actor": "string",
         "ops[].device": "string",

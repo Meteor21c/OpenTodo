@@ -1,0 +1,107 @@
+/* Personal schedule rules use the same surfaces and touch targets as the Meteor sheets. */
+.meteor-ui .mt-memory, .meteor-ui .mt-memory-footer, .meteor-ui .mt-memory-suggestion {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.meteor-ui .mt-memory { --ot-accent: var(--solid); --ot-focus: var(--blue); }
+.meteor-ui .mt-memory .mt-note { margin: 0; }
+.meteor-ui .mt-memory-shortcuts { display: flex; align-items: center; gap: 8px; }
+.meteor-ui .mt-memory-shortcuts .mt-memory-link { font-size: 13px; }
+.meteor-ui .mt-memory-privacy, .meteor-ui .mt-memory-suggestion {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--soft);
+}
+.meteor-ui .mt-memory-privacy { padding: 0 4px 2px; }
+.meteor-ui .mt-memory-privacy strong { color: var(--fg); font-weight: 550; }
+.meteor-ui .mt-memory-privacy > svg, .meteor-ui .mt-memory-suggestion > svg {
+  color: var(--blue);
+  margin-top: 2px;
+}
+.meteor-ui .mt-memory-suggestion {
+  background: var(--ai-bg);
+  color: var(--fg);
+  border-radius: 17px;
+  padding: 12px 14px;
+}
+.meteor-ui .mt-memory-suggestion > div { min-width: 0; }
+.meteor-ui.mt-footer .mt-memory-suggestion { margin-top: 5px; }
+@media (min-width: 68rem) {
+  .meteor-ui.mt-footer .mt-memory-suggestion, .meteor-ui.mt-footer .mt-memory-suggestion > div {
+    display: flex; align-items: center;
+  }
+  .meteor-ui.mt-footer .mt-memory-suggestion > div { flex: 1; justify-content: space-between; gap: 10px; }
+  .meteor-ui.mt-footer .mt-memory-suggestion .mt-chip-row { flex: none; margin-top: 0; }
+}
+.meteor-ui .mt-memory-suggestion .mt-chip-row { margin-top: 9px; }
+.meteor-ui .mt-memory-suggestion .mt-chip { padding-inline: 10px; }
+.meteor-ui .mt-memory-suggestion .mt-chip:last-child { background: transparent; border-color: transparent; color: var(--soft); }
+.meteor-ui .mt-memory-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 10px;
+  padding-block: 12px;
+  color: var(--dim);
+}
+.meteor-ui .mt-memory-item:first-child { padding-top: 2px; }
+.meteor-ui .mt-memory-item:last-child { padding-bottom: 1px; }
+.meteor-ui .mt-memory-item + .mt-memory-item { border-top: 1px solid var(--hair); }
+.meteor-ui .mt-memory-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  color: var(--blue);
+  background: var(--tint);
+}
+.meteor-ui .mt-memory-summary {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+  color: var(--soft);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.meteor-ui .mt-memory-summary strong { font-size: 15px; font-weight: 570; color: var(--fg); }
+.meteor-ui .mt-memory-state { font-size: 12px; color: var(--soft); }
+.meteor-ui .mt-memory-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.meteor-ui .mt-memory-pair > div, .meteor-ui .mt-memory input { min-width: 0; max-width: 100%; }
+.meteor-ui .mt-memory input[type="date"], .meteor-ui .mt-memory input[type="time"] { min-height: 40px; padding-inline: 8px; }
+.meteor-ui .mt-memory-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.meteor-ui .mt-memory-week .mt-chip { padding-inline: 0; min-height: 40px; }
+.meteor-ui .mt-memory-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.meteor-ui .mt-memory-footer { width: 100%; font-size: 13px; }
+.meteor-ui .mt-memory-footer [role="status"] { padding: 0 5px 8px; }
+.meteor-ui .mt-memory-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-height: 36px;
+  gap: 5px;
+  padding-inline: 4px;
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 540;
+}
+.meteor-ui .mt-memory-link[aria-pressed="true"] { border-radius: 10px; padding-inline: 10px; background: var(--tint); }
+.meteor-ui .mt-memory-export { text-align: center; }
+.meteor-ui .mt-memory-controls { padding-inline: 8px; }
+.meteor-ui .mt-memory-remove, .meteor-ui .mt-memory-footer [role="alert"], .meteor-ui .mt-memory-suggestion [role="alert"] {
+  color: light-dark(#b63230, #ff9186);
+}
+.meteor-ui .mt-memory-footer [role="alert"] { padding: 0 5px 10px; }
+@media (pointer: coarse) {
+  .meteor-ui .mt-memory-link, .meteor-ui .mt-memory-week .mt-chip { min-height: 44px; }
+}
+@media (max-width: 370px) {
+  .meteor-ui .mt-memory-pair { grid-template-columns: minmax(0, 1fr); }
+  .meteor-ui .mt-memory-item { gap: 6px; }
+}

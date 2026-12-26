@@ -48,6 +48,9 @@ const OPEN_TIMEOUT_MS = 10_000
 const EVENTS_PATH = '/api/v1/sync/events'
 /** Meta key: this device is making its first copy of the account (notes-compaction-at-scale D3). */
 export const FIRST_COPY_META = 'firstCopy'
+// An existing cursor may be ahead of rules an older app silently skipped.
+// Store the last complete row, or true once the one-time replay is done.
+const MEMORY_REPLAY_META = 'meteorMemoryReplay'
 
 interface Snapshot {
   state: SyncState
@@ -98,6 +101,7 @@ let syncAccount: string | null = null
 
 /** Remember which account this session is signed in as (App, on every status read). */
 export function setSyncAccount(id: string | null): void {
+  if (id !== syncAccount) invalidateMemorySync()
   syncAccount = id
 }
 
@@ -115,10 +119,47 @@ let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let openTimer: ReturnType<typeof setTimeout> | null = null
 let attempts = 0
 
-function publish(patch: Partial<Snapshot>) {
+// A resume or reconnect invalidates even a recent successful pull. Keep
+// this separate from the ordinary indicator: an exchange that was already
+// in flight cannot clear the requirement to catch up after resuming. Other
+// tabs observe the same boundaries on the existing status messages.
+type MemoryPhase = 'begin' | 'complete'
+let memoryRound: { epoch: number; database: typeof db } | undefined
+let memoryReady: typeof memoryRound
+
+function invalidateMemorySync() {
+  memoryRound = memoryReady = undefined
+}
+
+function observeMemorySync(phase?: MemoryPhase) {
+  if (phase === 'begin') {
+    memoryReady = undefined
+    memoryRound = { epoch: localEpoch(), database: db }
+  } else if (phase === 'complete') {
+    memoryReady = memoryRound
+    memoryRound = undefined
+  }
+}
+
+/** A private planning hint may only use this session's current, settled copy. */
+export function memorySyncReady(): boolean {
+  const s = status.get()
+  if (isOffline()) {
+    invalidateMemorySync()
+    return false
+  }
+  if (memoryReady?.epoch !== localEpoch() || memoryReady.database !== db || s.state !== 'idle' || s.pending ||
+      s.error || s.rejected || s.lastSyncedAt === null) return false
+  const age = Date.now() - s.lastSyncedAt
+  return s.live || (age >= 0 && age < 60_000)
+}
+
+function publish(patch: Partial<Snapshot>, memoryPhase?: MemoryPhase) {
+  if (memoryPhase === 'complete' && !memoryRound) memoryPhase = undefined
+  observeMemorySync(memoryPhase)
   status.update((cur) => ({ ...cur, ...patch }))
   // The tabs that do not sync show the leader's status (one tab syncs).
-  if (leader && channel) post({ type: 'status', snapshot: status.get() })
+  if (leader && channel) post({ type: 'status', snapshot: status.get(), memoryPhase })
 }
 
 export const useSyncStatus = status.use
@@ -189,6 +230,7 @@ export function pushPendingNotes(): void {
 }
 
 export function requestSync(delay = 250): void {
+  invalidateMemorySync()
   // Another tab runs the sync loop: ask it (one tab syncs).
   if (started && !leader && channel) {
     post({ type: 'sync' })
@@ -232,6 +274,7 @@ function isSyncResponse(v: unknown): v is SyncResponse {
     && typeof r.cursor === 'number' && Number.isFinite(r.cursor) && typeof r.hasMore === 'boolean'
     && (r.serverTime === undefined || typeof r.serverTime === 'number')
     && (r.backfillSeq === undefined || typeof r.backfillSeq === 'number')
+    && (r.meteorMemoryNext === undefined || typeof r.meteorMemoryNext === 'string')
     && list(r.rejected) && list(r.memberships) && list(r.purged) && list(r.workspaces)
     && ((r.rejected ?? []) as unknown[]).every((x) => typeof x === 'object' && x !== null && typeof (x as { id?: unknown }).id === 'string' && typeof (x as { reason?: unknown }).reason === 'string')
 }
@@ -305,7 +348,7 @@ async function exchange(alive: () => void, signal: AbortSignal): Promise<void> {
   try {
     const pending = (await db.outbox.count()) + (await heldCount())
     alive()
-    publish({ pending })
+    publish({ pending }, 'begin')
     if (isOffline()) {
       publish({ state: 'offline' })
       return
@@ -320,7 +363,7 @@ async function exchange(alive: () => void, signal: AbortSignal): Promise<void> {
       return
     }
     publish({ state: 'syncing', error: null })
-    const device = await getDeviceId()
+    const [device, initialReplay] = await Promise.all([getDeviceId(), getMeta<true | string>(MEMORY_REPLAY_META, '')])
     alive()
     // Ops a server limit held back (multi-tenant-host D5) are offered again
     // now and then; the server refuses them again while the limit holds.
@@ -335,6 +378,7 @@ async function exchange(alive: () => void, signal: AbortSignal): Promise<void> {
     let received = needNotifications
     let skewRounds = 0
     let seriesOps: Op[] = []
+    let memoryReplay = initialReplay
     // The requests still to send from one read of the outbox (sync-batch-groups):
     // each carries whole entities, since the server places an entity by the
     // request that first carries it. Ops queued meanwhile go in the next plan.
@@ -358,7 +402,8 @@ async function exchange(alive: () => void, signal: AbortSignal): Promise<void> {
       if (cursor === 0 && !(await getMeta<boolean>(FIRST_COPY_META, false))) await setMeta(FIRST_COPY_META, true)
       const firstCopy = await getMeta<boolean>(FIRST_COPY_META, false)
       alive()
-      const res: unknown = await api.sync(device, cursor, wireOps, -new Date().getTimezoneOffset(), backfillAck, signal, firstCopy)
+      const replay: [string?] = cursor > 0 && memoryReplay !== true ? [memoryReplay] : []
+      const res: unknown = await api.sync(device, cursor, wireOps, -new Date().getTimezoneOffset(), backfillAck, signal, firstCopy, ...replay)
       alive()
       // A proxy or captive portal can answer 200 with a page of its own: nothing
       // was synced, so the outbox stays as it is (client-data-safety).
@@ -492,6 +537,14 @@ async function exchange(alive: () => void, signal: AbortSignal): Promise<void> {
         continue
       }
       alive()
+      // A new copy from zero already reads every rule. On upgrade, only
+      // acknowledge a page after normal decryption, merge and purge handling.
+      // Older servers omit the answer: do not assume any replay took place.
+      if (memoryReplay !== true && (cursor === 0 || res.meteorMemoryNext !== undefined)) {
+        memoryReplay = res.meteorMemoryNext || true
+        await setMeta(MEMORY_REPLAY_META, memoryReplay)
+        alive()
+      }
       await setMeta('cursor', res.cursor)
       if (firstCopy && !res.hasMore) await setMeta(FIRST_COPY_META, false)
       // Confirms a page of a joined project's history once it was applied (sync-convergence).
@@ -548,7 +601,7 @@ async function afterPull(alive: () => void, received: boolean): Promise<void> {
     publish({ state: heldReason === UNKNOWN_FIELD_REASON ? 'error' : 'limited', lastSyncedAt: Date.now(), error: limitMessage(heldReason ?? ''), pending: (await db.outbox.count()) + held })
   } else {
     heldReason = null
-    publish({ state: 'idle', lastSyncedAt: Date.now(), error: null })
+    publish({ state: 'idle', lastSyncedAt: Date.now(), error: null }, 'complete')
   }
   markFirstSyncIdle()
   // Files wait for their rows to reach the server (attachments D3): send them now.
@@ -829,6 +882,7 @@ export function startSync(): void {
   const idb = platform.indexedDB()
   if (idb) void sweepInbox(idb).catch(() => undefined)
   const offMutation = onLocalMutation(({ push }) => {
+    invalidateMemorySync()
     // Reflect the pending edit immediately so the indicator never claims "Synced"
     // while an op is still waiting in the debounce window (or the note's pause).
     if (status.get().state === 'idle') publish({ state: 'syncing', pending: status.get().pending + 1 })
@@ -889,6 +943,7 @@ function lead(): void {
 }
 
 export function stopSync(): void {
+  invalidateMemorySync()
   // A new epoch: the running exchange stops at its next step and its request is
   // aborted, so nothing more is written for this session (client-sync-robustness).
   bumpLocalEpoch()
@@ -972,7 +1027,7 @@ type Message =
   // Is the leader still there (sync-leader-takeover D1)? An active exchange must also be progressing.
   | { type: 'ping'; id: string }
   | { type: 'pong'; id: string }
-  | { type: 'status'; snapshot: Snapshot }
+  | { type: 'status'; snapshot: Snapshot; memoryPhase?: MemoryPhase }
   | { type: 'signout' }
   | { type: 'presence'; data: string }
 
@@ -1025,6 +1080,7 @@ function onMessage(msg: Message): void {
     return
   }
   if (msg.type === 'status') {
+    observeMemorySync(msg.memoryPhase)
     status.set(msg.snapshot)
   } else if (msg.type === 'done') {
     waiting.get(msg.id)?.()

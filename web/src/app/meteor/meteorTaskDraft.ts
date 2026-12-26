@@ -2,6 +2,7 @@
 // atomic diff-only commit helper for MeteorTaskDetail (R29 + P0-1 + P0-3 + P1-2 + P1-8).
 import { dueToInstant, localDueOf, logicalToday } from '../../lib/dates'
 import { locationOf } from '../../lib/locations'
+import { learnSavedEdits } from '../../lib/meteorLearning'
 import { formatRecurrenceChinese } from '../../lib/meteorRecurrence'
 import type { MeteorSchedulePrefs } from '../../lib/meteorPrefs'
 import {
@@ -636,8 +637,12 @@ export async function commitTaskDetailDraft({
   if (isChanged('priority') && draft.priority !== liveBase.priority) {
     await priorityUndoable(targetTaskId, draft.priority)
   }
+  let duration: number | undefined
+  let lead: number | undefined
+  let fireAtEdited: number | undefined
   if (isChanged('estimateMinutes') && draft.estimateMinutes !== liveBase.estimateMinutes) {
-    await estimateUndoable(targetTaskId, draft.estimateMinutes)
+    const saved = await estimateUndoable(targetTaskId, draft.estimateMinutes)
+    if (saved.entry && draft.estimateMinutes) duration = draft.estimateMinutes
   }
 
   // 6. Reminders merge by ID (skip completely if reminders were not yet loaded!).
@@ -679,6 +684,8 @@ export async function commitTaskDetailDraft({
       if (useRelative && effectiveDue) {
         const leadMin = resolveRelativeLeadMinutes(item, effectiveDue, zone)
         const offsetMinutes = leadMin === 0 ? 0 : -leadMin
+        if (remindersDirty && item.kind === 'relative' && baseItem?.offsetMinutes !== item.offsetMinutes
+          && prev?.offset_minutes !== offsetMinutes) lead = leadMin
         if (!prev) {
           await addReminder(targetTaskId, {
             kind: 'relative',
@@ -696,6 +703,8 @@ export async function commitTaskDetailDraft({
         }
       } else {
         const fireAt = parseAbsoluteReminderAt(item.civil, zone) ?? Date.now() + 3_600_000
+        if (remindersDirty && baseItem?.civil !== item.civil && prev?.fire_at !== fireAt
+          && item.civil !== defaultReminderCivilForDue(effectiveDue, zone)) fireAtEdited = fireAt
         if (!prev) {
           await addReminder(targetTaskId, {
             kind: 'absolute',
@@ -729,5 +738,13 @@ export async function commitTaskDetailDraft({
     await toggleComplete({ ...task, id: targetTaskId })
   }
 
+  // Only after the entire manual edit succeeded. Moving, changing series and
+  // merging several reminders cannot identify an independent preference.
+  if (targetTaskId === task.id && !isChanged('projectId') && !recurrenceChanged && !task.series_id && !task.recurrence) {
+    const single = draft.reminders.length === 1
+    if (duration || (single && (lead || fireAtEdited))) {
+      void learnSavedEdits([{ taskId: task.id, duration, ...(single ? { lead, fireAt: fireAtEdited } : {}) }])
+    }
+  }
   return targetTaskId
 }

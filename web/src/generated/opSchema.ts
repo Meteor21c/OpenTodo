@@ -2,7 +2,7 @@
 // Declare a field in internal/sync/ops.go, then run
 // UPDATE_OP_SCHEMA=1 go test ./internal/sync -run TestGeneratedOpSchema
 import type {
-  Attachment, Comment, CustomTheme, Due, Entity, FieldDef, Form, FormField, FormPresets, Frame, Geo, Goal, GoalLink, GoalMetricEntry, HabitTally, Label, MemoryItem, Note, Objective, OnDropRule, Origin, Place, Priority, Project, ProjectPrefs, Reminder, ReminderKind, Requester, Resurface, Review, RoutineStep, Rule, RuleActions, RuleCondition, RuleTrigger, Section, Slot, SplitFrom, Task, TaskLocation, ThemeDocument, TimeEntry, UserPrefs, View,
+  Attachment, Comment, CustomTheme, Due, Entity, FieldDef, Form, FormField, FormPresets, Frame, Geo, Goal, GoalLink, GoalMetricEntry, HabitTally, Label, MemoryItem, MeteorMemoryItem, Note, Objective, OnDropRule, Origin, Place, Priority, Project, ProjectPrefs, Reminder, ReminderKind, Requester, Resurface, Review, RoutineStep, Rule, RuleActions, RuleCondition, RuleTrigger, Section, Slot, SplitFrom, Task, TaskLocation, ThemeDocument, TimeEntry, UserPrefs, View,
 } from '../lib/types'
 
 /**
@@ -1569,6 +1569,19 @@ export interface MemoryItemFields {
 }
 
 /**
+ * Independent personal schedule preferences and suppressions (meteor-schedule-memory).
+ * Never read by the generic assistant. An edit changes the whole rule but
+ * cannot implicitly clear a deletion made on another device.
+ * A row written before a field existed lacks it, so every field is optional here; the entity type may require it.
+ */
+export interface MeteorMemoryItemFields {
+  /** One JSON object encoded as text (up to 4 KiB), or its E2EE envelope. */
+  value?: string
+  created_at?: number
+  deleted_at?: number | null
+}
+
+/**
  * resurface: when a note comes back in Resurface (OpenSpec change
  * notes-resurface, design D1). One row per note the user has decided on,
  * entityId = the note's id. Like review and project_prefs it resolves to the
@@ -1719,6 +1732,9 @@ export const OP_DEFAULTS = {
   memory: {
     text: '', position: 0, created_at: 0, deleted_at: null,
   } satisfies Omit<MemoryItem, 'id' | '_clock'>,
+  meteor_memory: {
+    value: '', created_at: 0, deleted_at: null,
+  } satisfies Omit<MeteorMemoryItem, 'id' | '_clock'>,
   resurface: {
     next_day: '', step: 0, seen_day: '',
   } satisfies Omit<Resurface, 'id' | '_clock'>,
@@ -1749,5 +1765,6 @@ export const OP_CONTENT_FIELDS: Partial<Record<Entity, readonly string[]>> = {
   goal: ['title', 'metric_unit'],
   goal_metric_entry: ['note'],
   memory: ['text'],
+  meteor_memory: ['value'],
   review: ['tomorrow_note'],
 }

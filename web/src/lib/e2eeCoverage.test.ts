@@ -57,8 +57,8 @@ vi.mock('./api', () => ({
 
 import { OP_CONTENT_FIELDS } from '../generated/opSchema'
 import { encryptValue, isEnvelope, ITERATION_LIMITS } from './crypto'
-import { db, getMeta, setMeta, tableOf, useDatabase } from './db'
-import { currentKey, disableEncryption, enableEncryption, loadEncryptionState } from './e2ee'
+import { clearLocalData, db, getMeta, hasLocalData, setMeta, tableOf, useDatabase } from './db'
+import { currentKey, disableEncryption, enableEncryption, loadEncryptionState, refreshFromServer, unlock } from './e2ee'
 import { CONTENT_PREFIXES } from './e2eeEnvelope'
 import { catchUpEncryption, MIGRATION_ORDER, startMigration } from './e2eeSync'
 import { mutate, resetDeviceId } from './ops'
@@ -90,6 +90,7 @@ function current(entity: string, id: string, field: string): unknown {
 
 /** The secret text of each kind the job used to miss, one row each. */
 const SECRET: { entity: Entity; id: string; field: string; text: string; row: Record<string, unknown> }[] = [
+  { entity: 'meteor_memory', id: 'm1', field: 'value', text: '{"minutes":45}', row: { value: '{"minutes":45}', created_at: 1 } },
   { entity: 'note', id: 'n1', field: 'title', text: 'Divorce lawyer', row: { title: 'Divorce lawyer', description: 'Call Monday', project_id: null, position: 1, created_at: 1, deleted_at: null } },
   { entity: 'time_entry', id: 'te1', field: 'note', text: 'Therapy session', row: { task_id: 't1', user_id: ME, started_at: 1, ended_at: 2, note: 'Therapy session', created_at: 1, deleted_at: null } },
   { entity: 'rule', id: 'r1', field: 'name', text: 'Pay the debt collector', row: { name: 'Pay the debt collector', project_id: null, created_at: 1, deleted_at: null } },
@@ -132,6 +133,44 @@ describe('the re-write job covers every content kind', () => {
     expect(missing).toEqual([])
     expect(MIGRATION_ORDER.every((e) => ENTITIES.includes(e))).toBe(true)
     expect(new Set(MIGRATION_ORDER).size).toBe(MIGRATION_ORDER.length)
+  })
+
+  it('converges encrypted schedule rules across offline devices without reviving deletions or entering assistant memory', async () => {
+    await on('desktop')
+    await enableEncryption(PASS, FAST)
+    await mutate('meteor_memory', 'a', { value: '{"minutes":20}', created_at: 1 })
+    await mutate('meteor_memory', 'b', { value: '{"minutes":25}', created_at: 2 })
+    await syncNow()
+    await on('phone')
+    await refreshFromServer()
+    await syncNow()
+    expect(await db.meteorMemories.count()).toBe(0)
+    await unlock(PASS, 'passphrase')
+    await syncNow()
+    expect(await db.meteorMemories.get('a')).toMatchObject({ value: '{"minutes":20}', created_at: 1, deleted_at: null })
+    await mutate('meteor_memory', 'b', { value: '{"minutes":30}' })
+    await on('desktop')
+    await mutate('meteor_memory', 'a', { deleted_at: 3 })
+    await syncNow()
+    await on('phone')
+    // This device has not seen the deletion and edits a different field.
+    await mutate('meteor_memory', 'a', { value: '{"minutes":45}' })
+    await syncNow()
+    await on('desktop')
+    await syncNow()
+    for (const name of ['desktop', 'phone']) {
+      await on(name)
+      expect(await db.meteorMemories.get('a')).toMatchObject({ deleted_at: 3 })
+      expect(await db.meteorMemories.get('b')).toMatchObject({ value: '{"minutes":30}', deleted_at: null })
+      expect(await db.memories.count()).toBe(0)
+      expect(await db.outbox.count()).toBe(0)
+    }
+    expect(server.log.filter((o) => o.field === 'value').every((o) => isEnvelope(o.value))).toBe(true)
+    expect(current('meteor_memory', 'a', 'deleted_at')).toBe(3)
+    expect(await hasLocalData()).toBe(true)
+    await clearLocalData()
+    expect(await db.meteorMemories.count()).toBe(0)
+    expect(await hasLocalData()).toBe(false)
   })
 
   it('turning encryption on encrypts the existing text of every kind', async () => {

@@ -162,6 +162,8 @@ const (
 	// design D1): 1 to MaxMemoryText characters after trimming, on one line, or
 	// an encrypted account's ciphertext string in its place.
 	kMemoryText
+	// kMeteorMemory is one serialised personal rule, or ciphertext.
+	kMeteorMemory
 	// kRequester is a desk request's requester (OpenSpec change desk-forms,
 	// design D1): null, ciphertext, or {name, email} checked in forms.go.
 	kRequester
@@ -230,6 +232,7 @@ var kindChecks = map[kind]func(raw json.RawMessage) error{
 	kObjectivePeriod: checkObjectivePeriod,
 	kRadius:          orNull(checkRadius),
 	kMemoryText:      checkMemoryText,
+	kMeteorMemory:    checkMeteorMemory,
 	kRequester:       orNull(checkRequester),
 	kFormFields:      checkFormFields,
 	kFormPresets:     orNull(checkFormPresets),
@@ -294,6 +297,22 @@ func checkMemoryText(raw json.RawMessage) error {
 	v = strings.TrimSpace(v)
 	if v == "" || utf8.RuneCountInString(v) > MaxMemoryText || strings.ContainsAny(v, "\r\n") {
 		return fmt.Errorf("must be one line of 1 to %d characters", MaxMemoryText)
+	}
+	return nil
+}
+
+// The device owns the versioned rule format. Bound the plaintext object
+// independently of JSON escaping on the wire, without inspecting ciphertext.
+func checkMeteorMemory(raw json.RawMessage) error {
+	var v string
+	if err := json.Unmarshal(raw, &v); err != nil || IsNull(raw) {
+		return errors.New("must be a string")
+	}
+	if e2ee.IsEnvelope(v) {
+		return nil
+	}
+	if len(v) > 4096 || !strings.HasPrefix(strings.TrimSpace(v), "{") || !json.Valid([]byte(v)) {
+		return errors.New("must encode a JSON object of at most 4096 bytes")
 	}
 	return nil
 }

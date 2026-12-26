@@ -46,6 +46,7 @@ var kindNames = map[kind]string{
 	kSector:          "sector",
 	kObjectiveTitle:  "objective_title",
 	kMemoryText:      "memory_text",
+	kMeteorMemory:    "meteor_memory_value",
 	kObjectivePeriod: "objective_period",
 	kRadius:          "radius",
 	kRequester:       "requester",

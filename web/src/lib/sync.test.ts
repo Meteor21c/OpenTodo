@@ -37,7 +37,7 @@ import { ApiError } from './api'
 import { markTaskNotificationsRead } from './notifications'
 
 import { describeRejected } from './sharing'
-import { dismissRejected, startSync, stopSync, stopSyncAndWait, syncNow, syncSnapshot } from './sync'
+import { dismissRejected, memorySyncReady, startSync, stopSync, stopSyncAndWait, syncNow, syncSnapshot } from './sync'
 import { NetworkError, RequestTimeoutError } from './http'
 
 // The unread notifications in the cache, newest first, and their number.
@@ -1183,5 +1183,80 @@ describe('upload batches keep an entity together (sync-batch-groups)', () => {
     const reqs = requests().filter((ops) => ops.length > 0)
     expect(reqs.map((ops) => ops.length)).toEqual([1000, 200])
     expect(reqs[0].some((o) => o.field === 'project_id')).toBe(true)
+  })
+})
+
+describe('freshness for private schedule hints', () => {
+  it('waits for an exchange after each return online or to the foreground, without changing the ordinary status', async () => {
+    expect(memorySyncReady()).toBe(false)
+    await startConnected()
+    await syncNow()
+    expect(memorySyncReady()).toBe(true)
+    vi.stubGlobal('navigator', { onLine: false })
+    expect(memorySyncReady()).toBe(false)
+    vi.stubGlobal('navigator', { onLine: true })
+    const snapshot = syncSnapshot()
+    window.dispatchEvent(new Event('online'))
+    expect(memorySyncReady()).toBe(false)
+    expect(syncSnapshot()).toEqual(snapshot)
+    await tick(0)
+    await syncNow()
+    expect(memorySyncReady()).toBe(true)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(memorySyncReady()).toBe(false)
+    await tick(0)
+    await syncNow()
+    expect(memorySyncReady()).toBe(true)
+    await mutate('meteor_memory', 'r', { value: '{}' })
+    expect(memorySyncReady()).toBe(false)
+    stopSync()
+    expect(memorySyncReady()).toBe(false)
+  })
+
+  it('an exchange already in flight when the tab resumes cannot authorize sharing', async () => {
+    await startConnected()
+    let release!: () => void
+    const waiting = new Promise<void>((resolve) => { release = resolve })
+    let hit = false
+    syncCalls.mockImplementationOnce(async () => {
+      hit = true
+      await waiting
+      return { applied: 0, ops: [], cursor: 5, hasMore: false, serverTime: Date.now() }
+    })
+    const stale = syncNow()
+    await until(() => hit, 'an exchange in progress')
+    document.dispatchEvent(new Event('visibilitychange'))
+    release()
+    await stale
+    expect(syncSnapshot().state).toBe('idle')
+    expect(memorySyncReady()).toBe(false)
+    await tick(0)
+    await syncNow()
+    expect(memorySyncReady()).toBe(true)
+  })
+
+  it('expires a disconnected copy after a minute and blocks failed exchanges even when recent', async () => {
+    await syncNow()
+    expect(memorySyncReady()).toBe(true)
+    vi.setSystemTime(Date.now() + 60_000)
+    expect(memorySyncReady()).toBe(false)
+    await syncNow()
+    expect(memorySyncReady()).toBe(true)
+    syncCalls.mockRejectedValueOnce(new Error('unavailable'))
+    await syncNow()
+    expect(memorySyncReady()).toBe(false)
+    await syncNow()
+    const seen = syncSnapshot().lastSyncedAt
+    expect(memorySyncReady()).toBe(true)
+    await clearLocalData()
+    expect(syncSnapshot().lastSyncedAt).toBe(seen)
+    expect(memorySyncReady()).toBe(false)
+  })
+
+  it('a live connection keeps a settled copy current after one minute', async () => {
+    await startConnected()
+    await syncNow()
+    vi.setSystemTime(Date.now() + 61_000)
+    expect(memorySyncReady()).toBe(true)
   })
 })

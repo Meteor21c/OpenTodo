@@ -92,6 +92,7 @@ describe('one tab syncs', () => {
     expect(syncRequests.count).toBeGreaterThan(before)
     // B shows the status A broadcasts.
     await until(() => b.syncSnapshot().state === 'idle' && b.syncSnapshot().lastSyncedAt !== null, 'the leader status in B')
+    expect(b.memorySyncReady()).toBe(true)
     // B settled as a follower while A leads.
     expect(b.isSyncLeader()).toBe(false)
 

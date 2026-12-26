@@ -159,3 +159,42 @@ describe('local plan previews', () => {
     expect(planLocalDay({ ...opts, now: Date.parse('2027-01-04T12:00:00+08:00') }).scheduled).toHaveLength(0)
   })
 })
+
+describe('R38 local rules are suggestions on the planned day', () => {
+  const base = { id: 'r', createdAt: 1, source: 'manual' as const, share: false, paused: false, activity: '' }
+  const length = { ...base, activity: '备课', minutes: 45, kind: 'duration' as const }
+  const alert = { ...length, minutes: 15, kind: 'reminder' as const }
+  const work = { ...base, kind: 'hours' as const, start: '10:30', end: '16:00' }
+  const lunch = { ...base, kind: 'break' as const, start: '12:00', end: '13:15' }
+  const afternoon = { ...base, kind: 'prefer' as const, period: 'afternoon' as const }
+  it('uses preferred hours after lunch and preserves explicit values, locked items and existing meetings', () => {
+    const rules = [length, alert, work, lunch, afternoon]
+    const existing = [task('occupied', { due: due('13:15'), estimate_minutes: 30 })]
+    const drafts = [draft('备课')]
+    const plan = planLocalDay({ ...defaultPlan, rules, drafts, existing })
+    expect(plan.scheduled[0].item).toMatchObject({ durationRule: 45, reminderRule: 15, assumed: false })
+    expect(hhmm(plan.scheduled[0].blocks[0].start)).toBe('13:45')
+    expect(hhmm(plan.scheduled[0].blocks[0].end)).toBe('14:30')
+    expect(drafts[0].due).toBe('')
+    expect(existing[0].due?.time).toBe('13:15')
+    const other = planLocalDay({ ...defaultPlan, rules, drafts: [draft('备课', { durationMinutes: 25, reminderMinutes: 5 }), draft('备课', { fixedDate: true })] })
+    expect(other.scheduled).toHaveLength(1)
+    expect(other.scheduled[0].item.minutes).toBe(25)
+    expect(other.scheduled[0].item.reminderRule).toBeUndefined()
+  })
+  it('does not carry an expired long estimate to the following day or shrink it to fit today', () => {
+    const rules = [{ ...length, minutes: 90, until: day }, { ...work, end: '11:15' }]
+    const input = { ...defaultPlan, rules, drafts: [draft('备课')] }
+    expect(planLocalDay(input).held[0].missing).toBe(45)
+    const next = planLocalDay({ ...input, text: '规划近两天' }).scheduled[0]
+    expect(instantToLocalDue(next.blocks[0].start, zone).date).toBe('2027-01-05')
+    expect(next.item.minutes).toBe(30)
+  })
+  it('does not learn or apply an estimate to a shared draft and keeps the explicit schedule', () => {
+    const plan = planLocalDay({ ...defaultPlan, rules: [length, alert], drafts: [draft('备课', { shared: true }), draft('备课', when('13:00'))] })
+    expect(plan.scheduled).toHaveLength(1)
+    expect(plan.scheduled[0].item.minutes).toBe(30)
+    expect(plan.used).toEqual([])
+    expect(plan.locked).toBe(1)
+  })
+})

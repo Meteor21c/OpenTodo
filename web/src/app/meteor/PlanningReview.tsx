@@ -1,3 +1,5 @@
+import { planning as memoryCopy } from './memoryCopy'
+import { matchingRules, memoryLabel, type ScheduleMemory } from '../../lib/meteorMemoryRules'
 import { useMemo, useState } from 'react'
 import { formatTime, instantToLocalDue } from '../../lib/dates'
 import { compactDate } from '../../lib/meteorAgenda'
@@ -11,6 +13,8 @@ import { Icon } from '../../ui'
 import './planningReview.css'
 
 interface Props {
+  rules?: ScheduleMemory[]
+  isShared?: (task: Task) => boolean
   mode: 'check' | 'plan'
   drafts: readonly CaptureTask[]
   existing: readonly Task[]
@@ -24,7 +28,7 @@ interface Props {
   canEditExisting?: (task: Task) => boolean
 }
 
-type Undo = { index: number; title: string; before: string; after: string; zone?: string }
+type Undo = { duration?: number; reminder?: number; index: number; title: string; before: string; after: string; zone?: string }
 
 const copy = {
   title: '时间核对', plan: '建议安排', earliest: '尽早完成', relaxed: '留出缓冲',
@@ -68,22 +72,28 @@ function LocalSchedule(props: Props) {
   const [expanded, setExpanded] = useState(false)
   const [edits, setEdits] = useState<Undo[]>([])
   const now = useMinuteNow(true)
-  const plan = useMemo(() => planLocalDay({ text, day, drafts, existing, zone, targetIds, refToTaskId, canEditExisting, now }, relaxed),
-    [text, day, drafts, existing, zone, targetIds, refToTaskId, canEditExisting, now, relaxed])
+  const plan = useMemo(() => planLocalDay({ rules: props.rules, isShared: props.isShared, text, day, drafts, existing, zone, targetIds, refToTaskId, canEditExisting, now }, relaxed),
+    [props.rules, props.isShared, text, day, drafts, existing, zone, targetIds, refToTaskId, canEditExisting, now, relaxed])
   const activeEdits = edits.filter(row => {
     const draft = drafts[row.index]
     return draft && draft.title === row.title && draft.due === row.after && draft.zone === row.zone && !draft.fixedDate && !draft.recurrence
   })
-  function previewTime(index: number, start: number) {
+  function applyDefaults(index: number, after: string, duration?: number, reminder?: number) {
     const draft = drafts[index]
-    const due = instantToLocalDue(start, draft.zone || zone)
-    const after = [due.date, due.time].join('T')
-    setEdits([...activeEdits.filter(e => e.index !== index), { index, title: draft.title, before: draft.due, after, zone: draft.zone }])
-    onChange?.(index, { ...draft, due: after })
+    setEdits([...activeEdits.filter(e => e.index !== index), { index, title: draft.title, before: draft.due, after, zone: draft.zone, duration, reminder }])
+    onChange?.(index, { ...draft, due: after, ...(duration != null ? { durationMinutes: duration } : {}),
+      ...(reminder != null ? { reminderMinutes: reminder } : {}) })
+  }
+  function previewTime(index: number, start: number, duration?: number, reminder?: number) {
+    const due = instantToLocalDue(start, drafts[index].zone || zone)
+    applyDefaults(index, [due.date, due.time].join('T'), duration, reminder)
   }
   function undo(row: Undo) {
     setEdits(activeEdits.filter(e => e !== row))
-    onChange?.(row.index, { ...drafts[row.index], due: row.before })
+    const draft = drafts[row.index]
+    onChange?.(row.index, { ...draft, due: row.before,
+      ...(row.duration != null && draft.durationMinutes === row.duration ? { durationMinutes: undefined } : {}),
+      ...(row.reminder != null && draft.reminderMinutes === row.reminder ? { reminderMinutes: null } : {}) })
   }
   return <div className="mt-local-schedule">
     <div className="mt-local-head"><Icon name="calendar-clock" /><strong>{copy.plan}</strong>
@@ -93,8 +103,22 @@ function LocalSchedule(props: Props) {
       {[false, true].map(value => <button key={String(value)} type="button" aria-pressed={relaxed === value} onClick={() => choose(value)}>{value ? copy.relaxed : copy.earliest}</button>)}
     </div>
     <div className="mt-local-summary">{formatTime(plan.hours[0])}–{formatTime(plan.hours[1])}{plan.locked > 0 && ` · ${plan.locked} 项${copy.locked}`}
+      {plan.used.length > 0 && <div data-testid="meteor-memory-used">{memoryCopy.local}{plan.used.join('、')}</div>}
       {plan.assumed && <div>{copy.assumed}</div>}
     </div>
+    {onChange && !!props.rules?.length && drafts.map((draft, index) => {
+      if (!draft.due.includes('T') || draft.needsAnswer || draft.shared || draft.recurrence || draft.relative || draft.fixedDate ||
+          targetIds?.[index] || activeEdits.some(e => e.index === index)) return null
+      const date = draft.due.slice(0, 10)
+      const matches = matchingRules(props.rules ?? [], date, draft.title, text)
+      const duration = !draft.durationMinutes ? matches.find(r => r.kind === 'duration') : undefined
+      const reminder = draft.reminderMinutes == null && !draft.reminderAt ? matches.find(r => r.kind === 'reminder') : undefined
+      if (!duration && !reminder) return null
+      return <div key={index} className="mt-local-row">
+        <div><strong>{draft.title}</strong><small>{memoryCopy.local}{[duration, reminder].flatMap(r => r ? [memoryLabel(r)] : []).join('、')}</small></div>
+        <button type="button" onClick={() => applyDefaults(index, draft.due, duration?.minutes, reminder?.minutes)}>{memoryCopy.fill}</button>
+      </div>
+    })}
     {activeEdits.map(row => <div key={row.index} className="mt-local-row is-preview">
       <div><strong>{row.title}</strong><small>{copy.previewed} · {compactDate(row.after.slice(0, 10))} {formatTime(row.after.slice(11))}</small></div>
       {onChange && <button type="button" onClick={() => undo(row)}><Icon name="undo-2" size={14} />{copy.undo}</button>}
@@ -106,9 +130,9 @@ function LocalSchedule(props: Props) {
       return <div key={item.id} className="mt-local-row">
         <div><strong>{item.title}</strong>
           {blocks.map(block => <span key={block.start} className="mt-local-time">{blockTime(block, zone)}</span>)}
-          <small>{reason}{!single && ` · ${copy.split}`}</small>
+          <small>{reason}{item.reminderRule != null && memoryCopy.reminder(item.reminderRule)}{!single && ` · ${copy.split}`}</small>
         </div>
-        {single && index !== undefined && onChange && <button type="button" onClick={() => previewTime(index, blocks[0].start)}>{copy.add}</button>}
+        {single && index !== undefined && onChange && <button type="button" onClick={() => previewTime(index, blocks[0].start, item.durationRule, item.reminderRule)}>{copy.add}</button>}
         {single && task && canEditExisting?.(task) && onPreviewExisting && <button type="button" onClick={() => onPreviewExisting(task.id, [due.date, due.time].join('T'))}>{copy.preview}</button>}
       </div>
     })}

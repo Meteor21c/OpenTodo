@@ -523,3 +523,9 @@ describe('every content field (design D1)', () => {
     expect(n).toBeGreaterThan(300)
   })
 })
+
+it('never imports a schedule rule or model sharing permission from an external file', () => {
+  const split = splitOwnExport({ format: 'opentodo-export', version: 1, meteor_memory: [{ id: 'rule', value: '{"shared":true}' }] })
+  expect(split.structure).not.toHaveProperty('meteor_memory')
+  expect(split.values).toEqual([])
+})

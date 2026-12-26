@@ -49,7 +49,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 		"comments": []opsync.Entity(nil), "attachments": []opsync.Entity(nil),
 		"time_entries": []opsync.Entity(nil), "habit_tallies": []opsync.Entity(nil),
 		"places": []opsync.Entity(nil), "themes": []opsync.Entity(nil),
-		"memory": []opsync.Entity(nil), "user_prefs": []opsync.Entity(nil),
+		"memory": []opsync.Entity(nil), "meteor_memory": []opsync.Entity(nil), "user_prefs": []opsync.Entity(nil),
 		"review": []opsync.Entity(nil), "resurface": []opsync.Entity(nil), "project_prefs": []opsync.Entity(nil), "forms": []opsync.Entity(nil),
 		"workspaces": []map[string]any(nil), "encryption": (*e2ee.KeyRecord)(nil),
 	})
@@ -91,6 +91,18 @@ type exportMember struct {
 	entity string                               // "" for a whole value
 	prep   func([]opsync.Entity) ([]any, error) // a collection's per-page transform
 	value  any                                  // a whole value
+}
+
+// Both generic assistant memory and private schedule rules include deletion
+// markers in an account backup. Read and agent tokens get neither collection.
+func privateMemoryExports(ctx context.Context, prep func([]opsync.Entity) ([]any, error)) []exportMember {
+	if !auth.FullAccess(httpx.TokenFrom(ctx).Scope) {
+		return nil
+	}
+	return []exportMember{
+		{key: "memory", entity: "memory", prep: prep},
+		{key: "meteor_memory", entity: "meteor_memory", prep: prep},
+	}
 }
 
 // streamExport writes the export document to w as a JSON object, each collection
@@ -174,12 +186,7 @@ func (s *Server) streamExport(ctx context.Context, r *http.Request, w io.Writer,
 			return out, nil
 		}})
 	}
-	// What the in-app assistant remembers (assistant-memory D1): personal, deleted
-	// ones included, but never to read or agent tokens, which MCP clients and other
-	// AI agents hold — memory stays with the person.
-	if auth.FullAccess(httpx.TokenFrom(ctx).Scope) {
-		members = append(members, exportMember{key: "memory", entity: "memory", prep: identity})
-	}
+	members = append(members, privateMemoryExports(ctx, identity)...)
 	// Workspaces (OpenSpec change workspaces): the caller's role on each; for the
 	// ones they own, the members' ids and roles and the groups. Small — whole.
 	workspaces, err := s.exportWorkspaces(ctx, uid)

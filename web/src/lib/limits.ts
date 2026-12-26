@@ -120,6 +120,9 @@ async function fateOf(op: Op, tables: ReadonlySet<string>): Promise<'send' | 'dr
   if (!row) return 'send'
   const c = ((row._clock ?? {}) as Clock)[op.field]
   if (c && wins(c.ts, c.device, op)) return 'drop'
-  if (op.field !== 'deleted_at' && row.deleted_at != null) return 'keep'
+  // Schedule rules have no Trash to restore from. Retry all surviving
+  // fields with their original stamps: the tombstone wins independently
+  // and a subsequent explicit undo still has the rule on every device.
+  if (op.entity !== 'meteor_memory' && op.field !== 'deleted_at' && row.deleted_at != null) return 'keep'
   return 'send'
 }

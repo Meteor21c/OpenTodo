@@ -1,3 +1,5 @@
+import { usePersonalRules } from '../../lib/meteorMemory'
+import { PlanningMemory } from './PlanningMemory'
 import { intakeMode, independentText, reminderChange, type IntakeChoice } from '../../meteor/intake'
 import { intakeCopy, MaterialQuestion, ModeSelector, ReviewInsights, type Supplement } from './IntakeReview'
 // Concise, low-context Calendar Management Agent bar for Meteor Calendar views:
@@ -940,6 +942,9 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
   const useAI = access.available && access.choice === 'ai'
   const activeChoice = scope?.choice ?? choice
   const requestMode = intakeMode(choice, text, !!resolved.totalTasks)
+  const [omitMemory, setOmitMemory] = useState(false)
+  const rules = usePersonalRules(!!wsState && !wsState.all && !selectedOnly && !resolved.totalTasks && !scope?.selectedIds.length)
+  useEffect(() => { if (!text && !outcome && !busy) setOmitMemory(false) }, [text, outcome, busy])
   const omit = omitNotesAndLocation || !share || !useAI
   const hideLocation = omit || !!scope?.omit || !meteorPrefs.autoLocation || scope?.autoLocation === false || scope?.share === false
   const locationContext = useMemo(
@@ -988,7 +993,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         actions: next.share ? ['choose_source', 'paste'] : ['paste'],
       }) : planCalendarAgentRequest({
         text: sentence, images, pendingReminders, useAI: send, connection: access.connection, zone,
-        modeChoice: next.mode, sourceProvided: next.sourceProvided, shareCandidates: next.share,
+        omitMemory, modeChoice: next.mode, sourceProvided: next.sourceProvided, shareCandidates: next.share,
         selectedDays: next.selectedDays, selectedTasks: selected, allTasks: liveTasks ?? [], projects, labels, places, memberships,
         visibleFrom: next.visibleFrom, visibleTo: next.visibleTo, autoLocation: next.autoLocation,
         locationContext, omitNotesAndLocation: next.omit, selectedOnly: next.selectedOnly, signal, onJobId, onPhase,
@@ -1065,7 +1070,7 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
       {question && outcome && <div className="mt-agent-card"><MaterialQuestion key={JSON.stringify([activeText, question])} question={question} actions={outcome.actions || ['reply']} replies={outcome.quickReplies}
         text={activeText} source={outcome.questionSource ?? outcome.source} mode={mode} disclosure={outcome.disclosure} lockedQuick={activeChoice === 'quick'} photos={photoState} busy={busy} enabled={useAI} existing={scope?.needsSource ? allTasks : existing} zone={zone} showPhotos={false} share={share && scope?.share !== false && activeChoice !== 'quick'}
         submit={v => handleSubmit(v)} close={() => setOutcome(null)} /></div>}
-      {(preview || planning) && <ReviewInsights mode={mode} drafts={outcome?.mode === 'create' ? outcome.drafts : []} existing={mode === 'quick' ? [] : existing}
+      {(preview || planning) && <ReviewInsights isShared={t => !!t.project_id && !!memberships?.has(t.project_id)} rules={omitMemory ? [] : rules} mode={mode} drafts={outcome?.mode === 'create' ? outcome.drafts : []} existing={mode === 'quick' ? [] : existing}
         places={places} zone={zone} text={activeText} selectedDay={scope?.day} disclosure={outcome?.disclosure} effort={outcome?.effort}
         travel={!planning && !hideLocation && !!scope?.share} canEditExisting={t => !busy && canEditTask(t, memberships)}
         onChange={(idx, next) => setOutcome(cur => cur?.mode === 'create' ? { ...cur, drafts: cur.drafts.map((d, i) => i === idx ? next : d) } : cur)} />}
@@ -1121,6 +1126,8 @@ export default function CalendarAgentBar({ user, route }: { user: User; route: R
         onStop={() => stopCalendarAgentJob(user.id)}
       />
 
+      {requestMode === 'plan' && <PlanningMemory rules={rules} text={text} day={selection.selectedDays[0]} zone={zone} omit={omitMemory}
+        onChange={setOmitMemory} share={share && useAI} busy={busy} />}
       <AgentEntryFooter
         intakeChoice={choice} chooseMode={chooseMode} limit={!share || requestMode === 'quick' ? 0 : requestMode === 'plan' ? 12 : 5}
         access={access}

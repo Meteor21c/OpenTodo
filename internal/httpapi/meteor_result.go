@@ -168,6 +168,7 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 	}
 	payload := in
 	payload.Images = nil
+	payload.ScheduleHints = in.allowedHints(in.ScheduleHints)
 	payload.meteorControls = meteorControls{}
 	payload.Connection = ""
 	payload.Consent = false
@@ -175,7 +176,7 @@ func (p *meteorParser) parse(ctx context.Context, in meteorInput, now time.Time)
 		payload.Text = "请识别图片中的课表或日程并整理为待办事项"
 	}
 	user, _ := json.Marshal(payload)
-	prompt := capturePrompt(in) + stamp
+	prompt := capturePrompt(in) + meteorHintPrompt(payload.ScheduleHints) + stamp
 	messages := []map[string]any{{"role": "system", "content": prompt}, buildMeteorUserMessage(string(user), in.Images)}
 	opt := p.modelOptions(in.meteorControls, in.Text+in.Instruction, len(in.Images), len(in.CurrentDrafts), len(in.Candidates), 3000)
 	candMap := make(map[string]meteorCandidate, len(in.Candidates))
@@ -243,6 +244,7 @@ func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAg
 	}
 	payload := in
 	payload.Images = nil
+	payload.ScheduleHints = in.allowedHints(in.ScheduleHints)
 	payload.meteorControls = meteorControls{}
 	payload.Connection = ""
 	payload.Consent = false
@@ -250,7 +252,7 @@ func (p *meteorParser) runCalendarAgent(ctx context.Context, in meteorCalendarAg
 		payload.Text = "请识别图片中的课表或日程并整理为待办事项"
 	}
 	user, _ := json.Marshal(payload)
-	messages := []map[string]any{{"role": "system", "content": calendarPrompt(in) + stamp}, buildMeteorUserMessage(string(user), in.Images)}
+	messages := []map[string]any{{"role": "system", "content": calendarPrompt(in) + meteorHintPrompt(payload.ScheduleHints) + stamp}, buildMeteorUserMessage(string(user), in.Images)}
 	opt := p.modelOptions(in.meteorControls, in.Text, len(in.Images), 0, len(in.Tasks), 2200)
 	content, err := p.callModel(ctx, messages, opt, len(in.Images) > 0, p.diag)
 	if err != nil {

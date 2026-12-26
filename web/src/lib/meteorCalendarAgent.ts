@@ -1,3 +1,5 @@
+import { planningHints } from './meteorMemory'
+import { memoryLabel } from './meteorMemoryRules'
 // Calendar selection state, grouped-by-day summary, local + AI Calendar Management
 // Agent planner, structured workflow preview/executor, and single-step short-window
 // rollback that automatically invalidates upon any subsequent outbox mutation.
@@ -1067,6 +1069,7 @@ export async function rollbackCalendarWorkflow(expectedId?: string): Promise<boo
 // ---- Local + AI Calendar Agent Planner ----
 
 export interface PlanCalendarAgentOptions {
+  omitMemory?: boolean
   modeChoice?: IntakeChoice
   shareCandidates?: boolean
   sourceProvided?: boolean
@@ -1659,10 +1662,15 @@ export async function planCalendarAgentRequest(opts: PlanCalendarAgentOptions): 
   }
   if (text.length > 2000) return { ...local, mode: 'answer', source: 'ai', failed: true, reply: '输入超过 2000 字，请分批处理。' }
   const context = calendarSharing(opts, requestMode, zone)
-  const meta = { requestMode, disclosure: context.disclosure }
+  const { viewFrom, viewTo } = context.payload
+  const hints = requestMode === 'plan' && !opts.omitMemory && !opts.selectedOnly && !opts.selectedTasks.length && opts.shareCandidates && viewFrom && viewTo
+    ? await planningHints(text, { from: viewFrom, to: viewTo }) : []
+  opts.signal?.throwIfAborted()
+  const disclosure = context.disclosure + (hints.length ? ' · 日程记忆 ' + hints.length + ' 条（' + hints.map(memoryLabel).join('、') + '）' : '')
+  const meta = { requestMode, disclosure }
   try {
     const res = await submitAndPollMeteorJob<ServerAgentResponse>({
-      jobsPath: '/api/meteor/calendar-agent/jobs', syncPath: '/api/meteor/calendar-agent', payload: context.payload,
+      jobsPath: '/api/meteor/calendar-agent/jobs', syncPath: '/api/meteor/calendar-agent', payload: hints.length ? { ...context.payload, shareMemory: true, scheduleHints: hints } : context.payload,
       syncTimeoutMs: hasImages ? 105_000 : 55_000, signal: opts.signal, onJobId: opts.onJobId, onPhase: opts.onPhase,
     })
     opts.signal?.throwIfAborted()

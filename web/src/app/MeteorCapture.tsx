@@ -1,6 +1,9 @@
 import { intakeMode, questionTitle, targetDay, type IntakeChoice } from '../meteor/intake'
 import { visibleForPlanning } from '../lib/meteorIntervals'
-import { planningCandidates } from '../lib/meteorPlanning'
+import { markLearningEdit, learnSavedDrafts } from '../lib/meteorLearning'
+import { planningHints, usePersonalRules } from '../lib/meteorMemory'
+import { PlanningMemory } from './meteor/PlanningMemory'
+import { planningCandidates, planningRange } from '../lib/meteorPlanning'
 import { intakeCopy, MaterialQuestion, ModeSelector, ReviewInsights, type Supplement } from './meteor/IntakeReview'
 import { OccurrenceReview } from './meteor/OccurrenceReview'
 // The composer never sends keystrokes. A submission may use AI only on an
@@ -93,6 +96,7 @@ import { targetChoices } from './meteor/targets'
 import { showBulkToast } from './bulk/toastStore'
 import { QUICK_ADD_DRAFT_KEYS, readQuickAddDraft, writeQuickAddDraft } from './quickadd/draft'
 
+const MeteorMemorySuggestion = lazy(() => import('./meteor/MeteorMemorySuggestion').then(m => ({ default: m.MeteorMemorySuggestion })))
 const ReminderGuideModal = lazy(() => import('./meteor/ReminderGuideModal'))
 
 const categories = ['科研', '教学', '学习', '工作', '生活', '其他']
@@ -591,6 +595,7 @@ async function executeSaveCapturePlan({
   capture.change({ saving: true, error: '' })
   try {
     const result = await applyCapturePlan(reviewed, scopeKey, refToTaskId, writeScope)
+    void learnSavedDrafts(reviewed, result.ids, result.undoId)
     if (sheet?.value && !sheet.notes && readQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet)?.value === sheet.value) {
       writeQuickAddDraft(QUICK_ADD_DRAFT_KEYS.sheet, { value: '' })
     }
@@ -680,6 +685,7 @@ function resolveTargetDestination(
 }
 
 async function runCaptureParseOrRefine(opts: {
+  omitMemory?: boolean
   intakeChoice?: IntakeChoice
   sourceProvided?: boolean
   priorAdvice?: string
@@ -745,7 +751,12 @@ async function runCaptureParseOrRefine(opts: {
   // Keep previous advice out of the user's editable text and local matching.
   const advice = mode === 'plan' && canSendCandidates && !target.targetTaskId && meteorPrefs.autoLocation
     ? opts.priorAdvice?.slice(0, Math.max(0, Math.min(360, 1986 - text.length))) : undefined
+  const scheduleHints = mode === 'plan' && canSendCandidates && !resumeJobId && !opts.omitMemory && !target.targetTaskId &&
+    writeScope.kind === 'all' && !target.projectId
+    ? await planningHints(queryText, planningRange(targetDay(queryText, target.day, zone), queryText)) : []
+  signal.throwIfAborted()
   const captureOpts = {
+    scheduleHints,
     mode, shareCandidates: canSendCandidates, shareNotes: mode === 'plan' && canSendCandidates, selectedOnly: !!target.targetTaskId, sourceProvided: !!opts.sourceProvided || (!!target.targetTaskId && canSendCandidates),
     text: advice ? `${text.trim()}\n上轮建议供参考：${advice}` : text.trim(),
     images,
@@ -922,10 +933,11 @@ function useCaptureRoundOps(opts: {
     })
   }
 
-  function revise(tasks: CaptureTask[]) {
+  function revise(tasks: CaptureTask[], manual = true) {
     if (!preview || busy || refining) return
     if (!tasks.length) { clearRoundsOnly(); setReviewedState(null); capture.change({ preview: null, error: '' }); return }
     if (tasks.length === reviewed.length) {
+      if (manual) tasks.forEach((task, i) => markLearningEdit(reviewed[i].task, task))
       const zone = viewerZone(), m = memberships ?? new Map()
       commitReviewed(reviewed.map((item, i) => tasks[i] === item.task ? item : refreshEditedDraft(item, tasks[i], visibleTasks, m, zone, meteorPrefs.weekendDefault)))
       return
@@ -1186,6 +1198,7 @@ function useCaptureRunnerBridge(opts: {
 }
 
 function useCaptureParseActions(opts: {
+  omitMemory?: boolean
   intakeChoice: IntakeChoice
   places: ReturnType<typeof useLivePlaces>
   reviewedState: ReviewedState | null
@@ -1286,7 +1299,7 @@ function useCaptureParseActions(opts: {
         fallbackError: smart.parseFailedError,
         run: ({ signal, onJobId, onPhase }) => runCaptureParseOrRefine({
           intakeChoice, places: opts.places, sourceProvided: supplement?.sourceProvided, text, useAI, userId, prefs, target, writeScope, allWorkspaces, options,
-          priorAdvice, shareCandidates: allowCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+          priorAdvice, omitMemory: opts.omitMemory, shareCandidates: allowCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
           writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
           images: wireImgs, signal, onJobId, onPhase,
         }),
@@ -1299,7 +1312,7 @@ function useCaptureParseActions(opts: {
     try {
       const { result, mapped, analyzed, warning, refToTaskId } = await runCaptureParseOrRefine({
         intakeChoice, places: opts.places, sourceProvided: supplement?.sourceProvided, text, useAI, userId, prefs, target, writeScope, allWorkspaces, options,
-        priorAdvice, shareCandidates: allowCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
+        priorAdvice, omitMemory: opts.omitMemory, shareCandidates: allowCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
         writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
         images: wireImgs, signal: controller.signal,
       })
@@ -1345,7 +1358,7 @@ function useCaptureParseActions(opts: {
       baseRoundIndex: safeRoundIndex,
       fallbackError: '本轮调整暂时失败，上一轮结果已保留，请重试。',
       run: ({ signal, onJobId, onPhase }) => runCaptureParseOrRefine({
-        intakeChoice: opts.intakeChoice, places: opts.places, text, instruction: clean, baseRound, history,
+        omitMemory: opts.omitMemory, intakeChoice: opts.intakeChoice, places: opts.places, text, instruction: clean, baseRound, history,
         useAI: true, userId, prefs, target, writeScope, allWorkspaces, options,
         shareCandidates, encrypted, visibleTasks, projects, memberships, labelNames,
         writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
@@ -1466,7 +1479,12 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     memberships, labelNames, writableSharedProjects, defaultCollabProject, locationContext, meteorPrefs, connection,
   })
 
+  const [omitMemory, setOmitMemory] = useState(false)
+  const personal = !state.all && writeScope.kind === 'all' && !target.projectId && !target.targetTaskId
+  const rules = usePersonalRules(personal)
+  useEffect(() => { if (!text && !preview && !busy) setOmitMemory(false) }, [text, preview, busy])
   const { close, stopRefine, clearRoundsOnly, parse, refine } = useCaptureParseActions({
+    omitMemory,
     intakeChoice, places, reviewedState, inline, ready, canAI, busy, refining, encrypted, text, preview, effectiveRounds, safeRoundIndex,
     userId: user.id, runnerDraftKey, scopeKey, route, prefs, target, writeScope, allWorkspaces: !!state.all,
     options, shareCandidates, visibleTasks, projects, memberships, labelNames, writableSharedProjects,
@@ -1495,9 +1513,13 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     ? !!(target.day || target.label || target.targetTaskId)
     : !!(target.day || target.projectId || target.label || target.targetTaskId)
 
-  const modeControl = <ModeSelector value={intakeChoice} onChange={choice => capture.change({ choice })} busy={!!busy || refining} />
   const zone = viewerZone()
   const mayShare = !encrypted && shareCandidates && !state.all && canAI && access.choice === 'ai'
+  const modeControl = <>
+    <ModeSelector value={intakeChoice} onChange={choice => capture.change({ choice })} busy={!!busy || refining} />
+    {intakeMode(intakeChoice, text) === 'plan' && <PlanningMemory rules={rules} text={text} day={target.day} zone={zone} omit={omitMemory}
+      onChange={setOmitMemory} share={mayShare} busy={!!busy || refining} />}
+  </>
   const allowLocationBias = !encrypted && shareCandidates && !state.all
   const safeLocationContext = allowLocationBias
     ? { ...locationContext, disableRemote: false }
@@ -1524,11 +1546,11 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     actions={preview.actions} replies={preview.quickReplies} mode={preview.mode} disclosure={preview.disclosure} lockedQuick={intakeChoice === 'quick'} photos={photoState} busy={!!busy}
     existing={preview.reason === 'source_unavailable' ? visibleTasks : existing} zone={zone}
     submit={supplement} enabled={canAI && access.choice === 'ai'} lost={preview.hasImages} share={mayShare && intakeChoice !== 'quick'} /> : preview && <>
-    <ReviewInsights mode={preview.mode} drafts={preview.tasks} existing={preview.lockedQuick ? [] : existing} zone={zone} text={text} selectedDay={target.day}
+    <ReviewInsights isShared={t => !!t.project_id && !!memberships?.has(t.project_id)} rules={omitMemory ? [] : rules} mode={preview.mode} drafts={preview.tasks} existing={preview.lockedQuick ? [] : existing} zone={zone} text={text} selectedDay={target.day}
       places={places} travel={mayShare && meteorPrefs.autoLocation && preview.source === 'ai' && active && !minimised} effort={preview.effort}
       canEditExisting={t => !!memberships && isTaskWritableInScope(t, memberships, writeScope)} disclosure={preview.disclosure}
       refToTaskId={reviewedState?.refToTaskId} targetIds={reviewed.map(r => r.action === 'update' ? r.matchedTaskId : undefined)}
-      onChange={(idx, next) => revise(preview.tasks.map((t, i) => i === idx ? next : t))}>
+      onChange={(idx, next) => revise(preview.tasks.map((t, i) => i === idx ? next : t), false)}>
       {preview.mode === 'quick' && <div className="mt-intake-actions"><button type="button" disabled={!!busy || refining} onClick={checkLocally}><Icon name="calendar-days" size={15} />{intakeCopy.check}</button></div>}
       {preview.answer && <p className="mt-intake-answer">{preview.answer}</p>}
       {preview.hasImages && !photoState.photos.length && <small>{intakeCopy.missingImage}</small>}
@@ -1542,9 +1564,9 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
     })}
   </>
   const pendingPlan = parsing && scopedJob?.usedAI && intakeMode(intakeChoice, text) === 'plan' && !preview && (!target.targetTaskId || existing.some(visibleForPlanning))
-    ? <div className="mt-intake-calendar"><ReviewInsights mode="plan" drafts={[]} existing={existing} zone={zone} text={text} selectedDay={target.day}
+    ? <div className="mt-intake-calendar"><ReviewInsights isShared={t => !!t.project_id && !!memberships?.has(t.project_id)} rules={omitMemory ? [] : rules} mode="plan" drafts={[]} existing={existing} zone={zone} text={text} selectedDay={target.day}
         places={places} travel={false} /></div> : null
-  if (inline) return <CaptureCards modeControl={modeControl} extras={extras} pendingPlan={pendingPlan} active={active} userId={user.id} text={text} changeText={setText} contextText={contextText}
+  if (inline) return <><CaptureCards modeControl={modeControl} extras={extras} pendingPlan={pendingPlan} active={active} userId={user.id} text={text} changeText={setText} contextText={contextText}
     sharedProject={sharedProject} scopeNote={scopeBadge}
     clearContext={() => setText(text, writeScope.kind === 'project' ? { projectId: writeScope.projectId, shared: !!memberships?.has(writeScope.projectId) } : {})}
     photos={photoState.photos} photoPreparing={photoState.preparing} photoError={photoState.photoError} imagesUnsupported={photoState.imagesUnsupported}
@@ -1566,6 +1588,8 @@ export default function MeteorCapture({ user, fromSheet, inline = false, scopeKe
       locationContext={safeLocationContext} writeScope={writeScope}
       change={change} remove={remove} rememberedRules={meteorPrefs.categoryRules} onRememberCategory={handleRememberCategory}
       onSelectMode={onSelectMode} onOpenGuide={onOpenGuide} /></>} />
+    {active && personal && !busy && !preview && !text && <Suspense fallback={null}><MeteorMemorySuggestion /></Suspense>}
+  </>
 
   return <ModalCaptureDialog modeControl={modeControl} extras={extras} userId={user.id} text={text} setText={setText} setError={setError} preview={preview} busy={busy} ready={ready}
     canAI={canAI} privacy={privacy} error={error} choices={choices} locationContext={safeLocationContext} suggestions={suggestions} preferences={preferences}

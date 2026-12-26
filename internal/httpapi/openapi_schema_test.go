@@ -88,6 +88,8 @@ var kindSchemas = map[string]schema{
 	"requester":        {"description": "Who opened a desk request: {name, email}, ciphertext on an end-to-end encrypted account, or null."},
 	"form_fields":      {"description": "A request form's fields: [{key, target, label, help?, required?, kind?}] (docs/api.md \"Service desks\")."},
 	"form_presets":     {"description": "What every request from a form starts with: {labels?, section_id?, assignee_id?, priority?, billable?}, or null."},
+	// Private scheduling preferences are encoded as one content field.
+	"meteor_memory_value": {"type": "string", "description": "A JSON-encoded personal schedule rule of at most 4096 bytes, or its ciphertext."},
 }
 
 // kindComponents are the compound value shapes the kinds refer to.

@@ -138,6 +138,11 @@
       "position",
       "text"
     ],
+    "meteor_memory": [
+      "created_at",
+      "deleted_at",
+      "value"
+    ],
     "note": [
       "created_at",
       "day",
@@ -523,6 +528,9 @@
     ],
     "memory": [
       "text"
+    ],
+    "meteor_memory": [
+      "value"
     ],
     "note": [
       "description",

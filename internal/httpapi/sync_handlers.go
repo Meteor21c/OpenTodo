@@ -28,6 +28,9 @@ type syncRequest struct {
 	Features []string `json:"features,omitempty"`
 	// BackfillAck echoes the backfillSeq of the last backfill page applied.
 	BackfillAck int64 `json:"backfillAck,omitempty"`
+	// Present only for a device upgrading with an existing cursor. Empty
+	// string starts a bounded replay of personal schedule rules.
+	MeteorMemoryAfter *string `json:"meteorMemoryAfter,omitempty"`
 }
 
 func (in syncRequest) supports(feature string) bool {
@@ -107,6 +110,31 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 	// The server's value of every refused field travels with the response, so the
 	// device restores it without another round trip (project-sharing design D3).
 	ops = append(ops, res.Restore...)
+	var memoryNext string
+	var memoryServed bool
+	// Drain ordinary and project backfill pages first. A device with a large
+	// backlog must not fetch the same private snapshot on every full page.
+	if in.MeteorMemoryAfter != nil && !more {
+		page, next, err := s.sync.MeteorMemoryPage(r.Context(), uid, *in.MeteorMemoryAfter)
+		if err != nil {
+			s.internal(w, err)
+			return
+		}
+		// A full ordinary page takes priority. The next request retries
+		// this same memory page alongside the next regular batch.
+		size := 0
+		for _, o := range ops {
+			size += len(o.Value)
+		}
+		for _, o := range page {
+			size += len(o.Value)
+		}
+		if len(ops)+len(page) <= opsync.MaxOpsPerRequest && size <= opsync.MaxPullBytes {
+			ops = append(ops, page...)
+			memoryNext, memoryServed = next, true
+		}
+		more = more || !memoryServed || next != ""
+	}
 	memberships, err := s.sync.Memberships(r.Context(), uid)
 	if err != nil {
 		s.internal(w, err)
@@ -144,6 +172,9 @@ func (s *Server) handleSync(w http.ResponseWriter, r *http.Request) {
 		// devices delete locally, and the Trash retention in days (0 = never).
 		"purged":             purged,
 		"trashRetentionDays": s.cfg.TrashRetentionDays,
+	}
+	if memoryServed {
+		out["meteorMemoryNext"] = memoryNext
 	}
 	if pull.BackfillSeq > 0 {
 		// Additive (sync-convergence): echoed as backfillAck once applied.

@@ -118,17 +118,18 @@ export function planTrips(drafts: readonly CaptureTask[], existing: readonly Tas
 
 /** Keep the raw margin separate from the precautionary five minutes. Only a
  * movable, non-series draft can be shifted within the same reviewed day. */
-export function tripTiming(trip: Trip, minutes: number, zone: string, draft?: CaptureTask) {
+export function tripTiming(trip: Trip, minutes: number, zone: string, draft?: CaptureTask, extra = 0) {
   const { previous, slot, busy } = trip
-  const leaveBy = slot.start - (minutes + 5) * MINUTE
+  const buffer = 5 + extra
+  const leaveBy = slot.start - (minutes + buffer) * MINUTE
   if (previous?.end === undefined) return { leaveBy }
   const arrival = previous.end + minutes * MINUTE
   const margin = Math.floor((slot.start - arrival) / MINUTE)
-  const next = Math.ceil((arrival + 5 * MINUTE) / (5 * MINUTE)) * 5 * MINUTE
+  const next = Math.ceil((arrival + buffer * MINUTE) / (5 * MINUTE)) * 5 * MINUTE
   const end = next + ((slot.end ?? slot.start) - slot.start)
   const local = instantToLocalDue(next, draft?.zone || zone)
   const newEnd = instantToLocalDue(end, draft?.zone || zone).date
-  const allowed = margin < 5 && draft && !draft.fixedDate && !draft.recurrence && !draft.relative && !draft.shared &&
+  const allowed = margin < buffer && draft && !draft.fixedDate && !draft.recurrence && !draft.relative && !draft.shared &&
     local.date === draft.due.slice(0, 10) && newEnd === local.date && (!draft.deadline || newEnd <= draft.deadline) &&
     !busy.some(s => s !== slot && (s.end ?? s.start + MINUTE) > next && s.start < Math.max(end, next + MINUTE)) &&
     !busy.some(s => s.start > slot.start && s.start <= next)

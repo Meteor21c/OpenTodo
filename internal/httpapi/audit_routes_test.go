@@ -368,7 +368,7 @@ func TestUserExportExcludesAudit(t *testing.T) {
 			// quarterly and weekly objectives (plan-objectives).
 			"objectives",
 			// what the assistant remembers (assistant-memory).
-			"memory",
+			"memory", "meteor_memory",
 			// each device's count toward a day of an amount habit (habit-targets).
 			"habit_tallies",
 			// desks' request forms (desk-forms).

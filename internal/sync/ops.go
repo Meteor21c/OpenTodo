@@ -1164,6 +1164,15 @@ var Schema = map[string]map[string]Field{
 		"created_at": {Kind: kNumber, Default: `0`},
 		"deleted_at": {Kind: kNullableNumber, Default: `null`},
 	},
+	// Independent personal schedule preferences and suppressions (meteor-schedule-memory).
+	// Never read by the generic assistant. An edit changes the whole rule but
+	// cannot implicitly clear a deletion made on another device.
+	"meteor_memory": {
+		// One JSON object encoded as text (up to 4 KiB), or its E2EE envelope.
+		"value":      {Kind: kMeteorMemory, Default: `""`, Content: true},
+		"created_at": {Kind: kNumber, Default: `0`},
+		"deleted_at": {Kind: kNullableNumber, Default: `null`},
+	},
 	// resurface: when a note comes back in Resurface (OpenSpec change
 	// notes-resurface, design D1). One row per note the user has decided on,
 	// entityId = the note's id. Like review and project_prefs it resolves to the

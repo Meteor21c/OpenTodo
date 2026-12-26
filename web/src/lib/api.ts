@@ -345,9 +345,10 @@ export const api = {
   /** `tzOffset` (minutes east of UTC) lets REST writes recompute relative reminders in this zone. */
   // `features` tells the server which protocol additions this client handles
   // (sync-convergence): `clock_skew` refusals and confirmed backfill pages.
-  sync: (device: string, cursor: number, ops: Op[], tzOffset?: number, backfillAck = 0, signal?: AbortSignal, firstCopy = false) =>
+  sync: (device: string, cursor: number, ops: Op[], tzOffset?: number, backfillAck = 0, signal?: AbortSignal, firstCopy = false, meteorMemoryAfter?: string) =>
     request<SyncResponse>('POST', '/api/v1/sync', {
       device, cursor, ops, ...(tzOffset === undefined ? {} : { tzOffset }),
+      ...(meteorMemoryAfter === undefined ? {} : { meteorMemoryAfter }),
       features: firstCopy ? [...SYNC_FEATURES, FIRST_COPY_FEATURE] : SYNC_FEATURES, ...(backfillAck > 0 ? { backfillAck } : {}),
     }, false, { signal }),
   // Project sharing: membership is server-side authorization data, changed only through these routes.

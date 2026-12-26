@@ -337,3 +337,9 @@ describe('importer fixture', () => {
     }
   })
 })
+
+it('includes only the local decrypted schedule value in a readable account export', async () => {
+  const doc = { meteor_memory: [{ id: 'rule', value: 'untrusted server text' }] }
+  const result = await readableDocument(doc, { encrypted: true, read: async () => [{ id: 'rule', value: '{"minutes":25}' }] })
+  expect(result.doc.meteor_memory).toEqual([{ id: 'rule', value: '{"minutes":25}' }])
+})

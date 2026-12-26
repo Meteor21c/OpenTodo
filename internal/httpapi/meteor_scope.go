@@ -14,6 +14,7 @@ type meteorControls struct {
 	ResultVersion   int    `json:"resultVersion,omitempty"`
 	Mode            string `json:"mode,omitempty"`
 	OperationID     string `json:"operationId,omitempty"`
+	ShareMemory     bool   `json:"shareMemory,omitempty"`
 	ShareCandidates bool   `json:"shareCandidates,omitempty"`
 	ShareLocation   bool   `json:"shareLocation,omitempty"`
 	ShareNotes      bool   `json:"shareNotes,omitempty"`
@@ -29,7 +30,7 @@ func (c meteorControls) valid() bool {
 	}
 	switch c.ResultVersion {
 	case 0, 1:
-		return c.Mode == "" && !c.ShareCandidates && !c.ShareLocation && !c.ShareNotes && !c.SelectedOnly && !c.SourceProvided
+		return c.Mode == "" && !c.ShareMemory && !c.ShareCandidates && !c.ShareLocation && !c.ShareNotes && !c.SelectedOnly && !c.SourceProvided
 	case 2:
 		return c.Mode == "quick" || c.Mode == "check" || c.Mode == "plan"
 	}
@@ -64,6 +65,7 @@ func knownMeteorRefs(refs []string, allowed map[string]bool, self string) []stri
 }
 
 func (in *meteorInput) restrict() {
+	in.ScheduleHints = in.allowedHints(in.ScheduleHints)
 	if in.ResultVersion != 2 {
 		return
 	}
@@ -147,6 +149,7 @@ func (in meteorCalendarAgentInput) validPlanningWindow() bool {
 }
 
 func (in *meteorCalendarAgentInput) restrict() {
+	in.ScheduleHints = in.allowedHints(in.ScheduleHints)
 	if in.ResultVersion != 2 {
 		return
 	}

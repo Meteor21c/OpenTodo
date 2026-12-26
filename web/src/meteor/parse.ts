@@ -1,3 +1,4 @@
+import { memoryLabel, type ScheduleHint } from '../lib/meteorMemoryRules'
 import { intakeMode, missingMaterial, validActions, type ClarifyAction, type IntakeMode } from './intake'
 import { ApiError } from '../lib/api'
 import { NetworkError, RequestTimeoutError } from '../lib/http'
@@ -145,6 +146,7 @@ export interface CaptureTurn {
 }
 
 export interface CaptureOptions {
+  scheduleHints?: ScheduleHint[]
   mode?: IntakeMode
   shareCandidates?: boolean
   selectedOnly?: boolean
@@ -726,6 +728,8 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
       shareNotes: share && !!options.shareNotes, selectedOnly: !!options.selectedOnly, sourceProvided: !!options.sourceProvided,
       zone: options.zone, selectedDay: options.selectedDay, connection: options.connection,
     }
+    const hints = library && mode === 'plan' ? options.scheduleHints?.slice(0, 3) : undefined
+    if (hints?.length) { payload.scheduleHints = hints; payload.shareMemory = true }
     if (hasImages) payload.images = options.images
     if (options.autoLocation) payload.autoLocation = true
     if (library && location && options.locationContext && mode === 'check') payload.locationContext = options.locationContext
@@ -752,7 +756,7 @@ export async function parseCapture(options: CaptureOptions): Promise<CaptureResu
     signal?.throwIfAborted()
     const hydrated = hydrateServerDrafts(data, { ...options, mode }, projects, personalProjects)
     if (hydrated) {
-      const shared = [hasImages ? `图片 ${options.images!.length} 张` : '', hasRefine ? `草稿 ${options.currentDrafts!.length} 条` : '',
+      const shared = [hints?.length ? '日程记忆 ' + hints.length + ' 条（' + hints.map(memoryLabel).join('、') + '）' : '', hasImages ? `图片 ${options.images!.length} 张` : '', hasRefine ? `草稿 ${options.currentDrafts!.length} 条` : '',
         candidates?.length ? `候选 ${candidates.length} 条` : '未发送已有日程', candidates?.some(c => c.location) ? '地点标签' : '',
         candidates?.some(c => c.notes) ? '备注' : '', payload.locationContext ? '地点提示' : '', payload.projects ? '分类' : '',
         payload.personalProjects ? '个人项目名' : '', payload.history ? '本次近期对话' : '']

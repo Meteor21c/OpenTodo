@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie'
 import type { FocusState } from './focus/timer'
 import { platform } from './platform'
 import { forgetShellData } from './shell'
-import { ENTITIES, type Attachment, type Clock, type Entity, type FieldDef, type Form, type CalendarEvent, type CalendarSubscription, type EventCommand, type ActivityEntry, type AppNotification, type Comment, type Goal, type GoalLink, type GoalMetricEntry, type Label, type Membership, type Op, type Place, type Project, type Rule, type Frame, type CustomTheme, type MemoryItem, type Objective, type ProjectPrefs, type Reminder, type Resurface, type Review, type RowEncryption, type Note, type Section, type Slot, type Task, type TimeEntry, type HabitTally, type UserPrefs, type View, type Workspace, type WorkspaceGroup, type WorkspaceMember } from './types'
+import { ENTITIES, type Attachment, type Clock, type Entity, type FieldDef, type Form, type CalendarEvent, type CalendarSubscription, type EventCommand, type ActivityEntry, type AppNotification, type Comment, type Goal, type GoalLink, type GoalMetricEntry, type Label, type Membership, type Op, type Place, type Project, type Rule, type Frame, type CustomTheme, type MemoryItem, type MeteorMemoryItem, type Objective, type ProjectPrefs, type Reminder, type Resurface, type Review, type RowEncryption, type Note, type Section, type Slot, type Task, type TimeEntry, type HabitTally, type UserPrefs, type View, type Workspace, type WorkspaceGroup, type WorkspaceMember } from './types'
 import { createStore } from './store'
 
 export interface OutboxOp extends Op {
@@ -215,6 +215,7 @@ class OpenTodoDB extends Dexie {
   forms!: Table<Form, string>
   /** What the assistant remembers (OpenSpec assistant-memory): a synced entity, by position. */
   memories!: Table<MemoryItem, string>
+  meteorMemories!: Table<MeteorMemoryItem, string>
   /** The focus timer's state (focus-mode D2): one row "current", the working copy of the session whose shared part syncs as user_prefs.focus_run (sync-focus-sessions D2); cleared at sign-out. */
   focus!: Table<FocusState, string>
   /** The account's workspaces, their members and groups (workspaces D8): replaced from every sync response, never ops. */
@@ -273,6 +274,7 @@ class OpenTodoDB extends Dexie {
     this.version(35).stores({ goals: 'id, parent_id, position', goalLinks: 'id, goal_id, target_id', goalMetricEntries: 'id, goal_id, date' }) // v35 (goals): synced goal entities.
     this.version(36).stores({ resurface: 'id' }) // v36 (notes-resurface): the synced personal `resurface` rows, by note id.
     this.version(37).stores({ comments: 'id, task_id, note_id' }) // v37 (note-passage-comments): comments on a standalone note's passages, by note.
+    this.version(38).stores({ meteorMemories: 'id' }) // v38: private schedule rules, one row per rule.
   }
 }
 
@@ -350,7 +352,7 @@ function tableMap(d: OpenTodoDB) {
   return {
     project: d.projects, task: d.tasks, label: d.labels, view: d.views, reminder: d.reminders, section: d.sections,
     field: d.fields, comment: d.comments, project_prefs: d.prefs, user_prefs: d.userPrefs, attachment: d.attachments, review: d.review,
-    time_entry: d.timeEntries, place: d.places, rule: d.rules, frame: d.frames, slot: d.slots, note: d.notes, theme: d.themes, objective: d.objectives, memory: d.memories, habit_tally: d.habitTallies, form: d.forms, goal: d.goals, goal_link: d.goalLinks, goal_metric_entry: d.goalMetricEntries, resurface: d.resurface,
+    time_entry: d.timeEntries, place: d.places, rule: d.rules, frame: d.frames, slot: d.slots, note: d.notes, theme: d.themes, objective: d.objectives, memory: d.memories, meteor_memory: d.meteorMemories, habit_tally: d.habitTallies, form: d.forms, goal: d.goals, goal_link: d.goalLinks, goal_metric_entry: d.goalMetricEntries, resurface: d.resurface,
   } satisfies Record<Entity, Table<unknown, string>>
 }
 

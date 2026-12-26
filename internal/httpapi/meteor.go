@@ -75,6 +75,7 @@ type meteorTurn struct {
 
 type meteorInput struct {
 	meteorControls
+	ScheduleHints    []meteorScheduleHint   `json:"scheduleHints,omitempty"`
 	Connection       string                 `json:"connection,omitempty"`
 	Text             string                 `json:"text"`
 	Images           []assistant.Image      `json:"images,omitempty"`
